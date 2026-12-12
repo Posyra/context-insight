@@ -1,0 +1,41 @@
+<Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.3">
+
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <!-- Chat attachments check the host template anchors at runtime. -->
+    <EverywhereHostVersion>[1.0.0-canary.20261211.38,1.0.0]</EverywhereHostVersion>
+    <EverywhereModId>posyra.context-insight</EverywhereModId>
+    <EverywhereModCategory>productivity</EverywhereModCategory>
+    <EverywhereModEntryType>Posyra.ContextInsight.ContextInsightMod</EverywhereModEntryType>
+    <EverywhereModAuthor>Posyra</EverywhereModAuthor>
+    <EverywhereModLicense>Apache-2.0</EverywhereModLicense>
+    <EverywhereModLicenseFile>LICENSE</EverywhereModLicenseFile>
+    <EverywhereModIcon>Assets/Icon.svg</EverywhereModIcon>
+    <EverywhereEnableI18N>true</EverywhereEnableI18N>
+    <EverywhereI18NNamespace>Posyra.ContextInsight.I18N</EverywhereI18NNamespace>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Core/**/*.cs;Services/**/*.cs;Ui/**/*.cs;Views/**/*.cs;Mod/**/*.cs;Tools/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EverywhereModLocalization Include="en">
+      <Name>Context Insight</Name>
+      <Description>See what your agent carries: context composition, a per-request timeline, a context browser, events, files, commands, subagents and a cross-session dashboard.</Description>
+      <Readme>README.md</Readme>
+    </EverywhereModLocalization>
+    <EverywhereModLocalization Include="zh-hans">
+      <Name>上下文洞察</Name>
+      <Description>看清智能体携带了什么：九类上下文构成、逐请求时间线、上下文浏览器、事件、文件、命令、子代理，以及跨会话洞察页。</Description>
+    </EverywhereModLocalization>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="README.md" />
+  </ItemGroup>
+
+</Project>

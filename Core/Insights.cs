@@ -1,0 +1,92 @@
+using System.Collections.Immutable;
+using Posyra.ContextInsight.Services;
+
+namespace Posyra.ContextInsight.Core;
+
+internal enum Severity { Info, Good, Warn, Critical }
+
+/// <summary>A short, actionable reading derived from the numbers. <c>Target</c> names the view that explains it.</summary>
+internal sealed record Insight(Severity Severity, string Title, string Detail, string? Target = null);
+
+internal static class InsightRules
+{
+    public static ImmutableArray<Insight> Evaluate(SessionAnalysis a, WindowInsight w, int warningPercent)
+    {
+        var list = new List<Insight>();
+        var cur = a.Current;
+        var total = cur.Total;
+
+        if (w is { Used: > 0, Capacity: > 0 } && !w.AwaitingMeasurement)
+        {
+            var ratio = (double)w.Used.Value / w.Capacity.Value;
+            var threshold = (w.CompressionPercent ?? 80) / 100d;
+            if (ratio >= threshold)
+                list.Add(new(Severity.Critical, Tr.Of("已到自动压缩线", "Compaction threshold reached"),
+                    Tr.Of($"窗口占用 {ratio:P1}，下一次请求前宿主会压缩较早的对话。", $"The window is {ratio:P1} full. The host will compact earlier turns before the next request."), "overview"));
+            else if (ratio >= warningPercent / 100d)
+                list.Add(new(Severity.Warn, Tr.Of("窗口占用偏高", "Window is filling up"),
+                    Tr.Of($"已用 {ratio:P1}，距自动压缩线还有 {(long)(w.Capacity.Value * threshold - w.Used.Value):N0} 词元。",
+                        $"{ratio:P1} used; {(long)(w.Capacity.Value * threshold - w.Used.Value):N0} tokens remain before automatic compaction."), "overview"));
+        }
+
+        if (total > 4000)
+        {
+            var top = Cats.All.OrderByDescending(c => cur[c]).First();
+            var share = cur.Share(top);
+            if (share >= 0.5 && top is Cat.ToolResults or Cat.Tools or Cat.Injected or Cat.Skills && share >= 0.5)
+            {
+                var detail = top == Cat.ToolResults && a.Tools.OrderByDescending(t => t.ResultTokens).FirstOrDefault() is { ResultTokens: > 0 } heavy
+                    ? Tr.Of($"其中 {heavy.Name} 的 {heavy.Calls} 次调用累计返回约 {heavy.ResultTokens:N0} 词元。", $"{heavy.Name} alone returned about {heavy.ResultTokens:N0} tokens over {heavy.Calls} calls.")
+                    : Tr.Of("可在浏览器页展开该类别，查看最大的条目。", "Open the browser tab to see its largest items.");
+                list.Add(new(Severity.Info, Tr.Of($"{Tr.Name(top)}占当前上下文的 {share:P0}", $"{Tr.Name(top)} take {share:P0} of the context"), detail, "browser"));
+            }
+            var biggest = a.ItemsAt(a.Head).Where(i => i.NodeId is not null).OrderByDescending(i => i.Tokens).FirstOrDefault();
+            if (biggest is not null && w.Capacity is > 0 && biggest.Tokens >= w.Capacity.Value * 0.08)
+                list.Add(new(Severity.Warn, Tr.Of("存在超大单条内容", "One item is very large"),
+                    Tr.Of($"{biggest.Title}（{Tr.Name(biggest.Cat)}）约 {biggest.Tokens:N0} 词元，占窗口 {(double)biggest.Tokens / w.Capacity.Value:P1}。",
+                        $"{biggest.Title} ({Tr.Name(biggest.Cat)}) is about {biggest.Tokens:N0} tokens, {(double)biggest.Tokens / w.Capacity.Value:P1} of the window."), "browser"));
+        }
+
+        var measured = a.Steps.Where(s => s.Actual?.CacheRatio is not null && s.Actual.Input > 8000).TakeLast(6).ToArray();
+        if (measured.Length >= 3)
+        {
+            var hit = measured.Average(s => s.Actual!.CacheRatio!.Value);
+            if (hit < 0.4)
+                list.Add(new(Severity.Warn, Tr.Of("近期缓存命中偏低", "Recent cache hits are low"),
+                    Tr.Of($"最近 {measured.Length} 次请求平均命中 {hit:P0}。切换模型、修改系统提示或工具集会让前缀缓存失效。",
+                        $"The last {measured.Length} requests averaged {hit:P0}. Switching models or changing the prompt or tools resets the prefix cache."), "timeline"));
+            else if (hit >= 0.9)
+                list.Add(new(Severity.Good, Tr.Of("缓存复用良好", "Cache reuse is healthy"),
+                    Tr.Of($"最近 {measured.Length} 次请求平均命中 {hit:P0}。", $"The last {measured.Length} requests averaged {hit:P0}."), "timeline"));
+        }
+
+        if (a.ToolCalls >= 5 && a.FailedTools * 5 >= a.ToolCalls)
+            list.Add(new(Severity.Warn, Tr.Of("工具失败率偏高", "Many tool calls fail"),
+                Tr.Of($"{a.ToolCalls} 次调用中有 {a.FailedTools} 次失败。失败的调用同样占用上下文。", $"{a.FailedTools} of {a.ToolCalls} calls failed. Failed calls still occupy context."), "activity"));
+
+        var reread = a.Files.Where(f => f.Reads >= 3).OrderByDescending(f => f.Reads).FirstOrDefault();
+        if (reread is not null)
+            list.Add(new(Severity.Info, Tr.Of("同一文件被重复读取", "A file is read repeatedly"),
+                Tr.Of($"{reread.Name} 已读取 {reread.Reads} 次，每次的结果都会留在上下文中。", $"{reread.Name} was read {reread.Reads} times; every result stays in context."), "activity"));
+
+        var compactions = a.Events.Count(e => e.Kind == EventKind.Compaction);
+        if (compactions >= 2)
+            list.Add(new(Severity.Info, Tr.Of($"本会话已压缩 {compactions} 次", $"Compacted {compactions} times"),
+                Tr.Of("多次压缩后早期细节只保留在摘要中，长任务可考虑拆分到新会话或子代理。", "After repeated compaction early details survive only in summaries. Consider a new chat or subagents for long tasks."), "timeline"));
+
+        if (a.Coverage.Unloaded > 0)
+            list.Add(new(Severity.Info, Tr.Of("部分历史尚未加载", "Some history is not loaded"),
+                Tr.Of($"有 {a.Coverage.Unloaded} 个节点的正文未加载，估算未包含它们。向上滚动聊天记录即可加载。", $"{a.Coverage.Unloaded} nodes are not loaded and are excluded from estimates. Scroll the chat to load them."), "diagnostics"));
+
+        var last = a.Steps.LastOrDefault(s => s.Actual?.Input is > 2000);
+        if (last is not null && last.Context.Total > 0)
+        {
+            var drift = (double)last.Context.Total / last.Actual!.Input!.Value;
+            if (drift is < 0.7 or > 1.35)
+                list.Add(new(Severity.Info, Tr.Of("估算与实际用量存在偏差", "Estimates differ from actual usage"),
+                    Tr.Of($"最近一步估算 {last.Context.Total:N0}，服务商上报 {last.Actual.Input.Value:N0}。图像、请求封装和未加载内容不在估算内。",
+                        $"The last step estimated {last.Context.Total:N0} against {last.Actual.Input.Value:N0} reported. Images, request framing and unloaded content are not estimated."), "diagnostics"));
+        }
+        return [.. list.OrderByDescending(i => i.Severity == Severity.Critical).ThenByDescending(i => i.Severity == Severity.Warn)];
+    }
+}

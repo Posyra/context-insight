@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <EverywhereHost>/Applications/Everywhere.app</EverywhereHost>
+  </PropertyGroup>
+</Project>

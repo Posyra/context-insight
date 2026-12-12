@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="Mod_Name" xml:space="preserve">
+    <value>上下文洞察</value>
+  </data>
+  <data name="Mod_Description" xml:space="preserve">
+    <value>丰富的上下文洞察：窗口压力、Token 构成、缓存经济性、成本、逐轮明细与趋势。</value>
+  </data>
+
+  <data name="Sidebar_Title" xml:space="preserve">
+    <value>上下文洞察</value>
+  </data>
+  <data name="Section_Overview" xml:space="preserve">
+    <value>会话概览</value>
+  </data>
+  <data name="Section_TurnDetails" xml:space="preserve">
+    <value>逐轮明细</value>
+  </data>
+  <data name="Section_Composition" xml:space="preserve">
+    <value>上下文构成</value>
+  </data>
+  <data name="Section_ToolAttribution" xml:space="preserve">
+    <value>工具归因</value>
+  </data>
+  <data name="Section_Performance" xml:space="preserve">
+    <value>性能趋势</value>
+  </data>
+  <data name="Section_VisualContext" xml:space="preserve">
+    <value>视觉上下文</value>
+  </data>
+  <data name="Section_Heatmap" xml:space="preserve">
+    <value>热力图</value>
+  </data>
+  <data name="Section_Diagnostics" xml:space="preserve">
+    <value>异常与限额</value>
+  </data>
+
+  <data name="Metric_WindowPressure" xml:space="preserve">
+    <value>窗口压力</value>
+  </data>
+  <data name="Metric_TokenComposition" xml:space="preserve">
+    <value>Token 构成</value>
+  </data>
+  <data name="Metric_CacheEconomy" xml:space="preserve">
+    <value>缓存经济性</value>
+  </data>
+  <data name="Metric_Cost" xml:space="preserve">
+    <value>成本</value>
+  </data>
+  <data name="Metric_Compaction" xml:space="preserve">
+    <value>压缩</value>
+  </data>
+
+  <data name="Action_CompactNow" xml:space="preserve">
+    <value>立即压缩上下文</value>
+  </data>
+  <data name="Action_OpenSidebar" xml:space="preserve">
+    <value>打开完整洞察</value>
+  </data>
+  <data name="Action_ExportCsv" xml:space="preserve">
+    <value>导出 CSV</value>
+  </data>
+
+  <data name="Badge_Reported" xml:space="preserve">
+    <value>已上报</value>
+  </data>
+  <data name="Badge_Estimated" xml:space="preserve">
+    <value>估算</value>
+  </data>
+  <data name="Badge_Database" xml:space="preserve">
+    <value>数据库</value>
+  </data>
+  <data name="Badge_Unavailable" xml:space="preserve">
+    <value>暂无数据</value>
+  </data>
+</root>

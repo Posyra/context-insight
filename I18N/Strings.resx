@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="Mod_Name" xml:space="preserve">
+    <value>Context Insight</value>
+  </data>
+  <data name="Mod_Description" xml:space="preserve">
+    <value>Rich context insight: window pressure, token composition, cache economy, cost, per-turn details and trends.</value>
+  </data>
+
+  <data name="Sidebar_Title" xml:space="preserve">
+    <value>Context Insight</value>
+  </data>
+  <data name="Section_Overview" xml:space="preserve">
+    <value>Overview</value>
+  </data>
+  <data name="Section_TurnDetails" xml:space="preserve">
+    <value>Per-turn Details</value>
+  </data>
+  <data name="Section_Composition" xml:space="preserve">
+    <value>Context Composition</value>
+  </data>
+  <data name="Section_ToolAttribution" xml:space="preserve">
+    <value>Tool Attribution</value>
+  </data>
+  <data name="Section_Performance" xml:space="preserve">
+    <value>Performance Trends</value>
+  </data>
+  <data name="Section_VisualContext" xml:space="preserve">
+    <value>Visual Context</value>
+  </data>
+  <data name="Section_Heatmap" xml:space="preserve">
+    <value>Heatmap</value>
+  </data>
+  <data name="Section_Diagnostics" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+
+  <data name="Metric_WindowPressure" xml:space="preserve">
+    <value>Window pressure</value>
+  </data>
+  <data name="Metric_TokenComposition" xml:space="preserve">
+    <value>Token composition</value>
+  </data>
+  <data name="Metric_CacheEconomy" xml:space="preserve">
+    <value>Cache economy</value>
+  </data>
+  <data name="Metric_Cost" xml:space="preserve">
+    <value>Cost</value>
+  </data>
+  <data name="Metric_Compaction" xml:space="preserve">
+    <value>Compaction</value>
+  </data>
+
+  <data name="Action_CompactNow" xml:space="preserve">
+    <value>Compact context now</value>
+  </data>
+  <data name="Action_OpenSidebar" xml:space="preserve">
+    <value>Open full insight</value>
+  </data>
+  <data name="Action_ExportCsv" xml:space="preserve">
+    <value>Export CSV</value>
+  </data>
+
+  <data name="Badge_Reported" xml:space="preserve">
+    <value>reported</value>
+  </data>
+  <data name="Badge_Estimated" xml:space="preserve">
+    <value>estimated</value>
+  </data>
+  <data name="Badge_Database" xml:space="preserve">
+    <value>db</value>
+  </data>
+  <data name="Badge_Unavailable" xml:space="preserve">
+    <value>no data</value>
+  </data>
+</root>

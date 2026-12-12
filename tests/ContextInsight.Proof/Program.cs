@@ -1,0 +1,210 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Everywhere.Harness;
+using Everywhere.Modding.Testing;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Proof;
+using Posyra.ContextInsight.Services;
+using Posyra.ContextInsight.Tools;
+using Posyra.ContextInsight.Ui;
+using Posyra.ContextInsight.Views;
+
+// Usage: ContextInsight.Proof <output-directory> [--dashboard]
+// Runs logic checks against a synthetic conversation, then renders every surface to PNG in both themes.
+var output = Path.GetFullPath(args.Length > 0 ? args[0] : "proof-out");
+Directory.CreateDirectory(output);
+var realData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library/Application Support/Everywhere");
+var profile = Directory.CreateTempSubdirectory("ci-proof-").FullName;
+Environment.SetEnvironmentVariable("EVERYWHERE_DATA_DIR", Path.Combine(profile, "data"));
+Environment.SetEnvironmentVariable("EVERYWHERE_USER_DIR", Path.Combine(profile, "user"));
+Environment.SetEnvironmentVariable("EVERYWHERE_CACHE_DIR", Path.Combine(profile, "cache"));
+var failures = 0;
+void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS  " : "FAIL  ") + name); if (!ok) failures++; }
+
+try
+{
+    await ModTestHost.RunAsync(async host =>
+    {
+        // PROOF_ANIM=1 keeps motion on and waits for it to settle, exercising every animated path.
+        var animated = Environment.GetEnvironmentVariable("PROOF_ANIM") == "1";
+        Anim.Enabled = animated;
+        ProofOptions.SettleMs = animated ? 2400 : 250;
+        var counter = new TokenCounter();
+        var data = Scenario.Build();
+        var prefix = Scenario.Prefix();
+        var raw = new ConversationAnalyzer(counter).Analyze(data, prefix);
+
+        // ---- logic ----
+        var sections = ConversationAnalyzer.Run_SplitPrompt(prefix.SystemPrompt!);
+        Check(sections.Count == 5 && sections[2].Name == "skills", $"system prompt splits into prose + 4 tagged sections ({sections.Count})");
+        var patch = ConversationAnalyzer.Run_PatchFiles("*** Begin Patch\n*** Update File: a.cs\n@@\n-x\n+y\n+z\n*** Delete File: b.cs\n*** Add File: c.cs\n+1\n*** End Patch");
+        Check(patch.Count == 3 && patch[0] == ("a.cs", 2, 1) && patch[2].Added == 1, "patch grammar yields per-file line counts");
+        var programs = ConversationAnalyzer.Run_Programs("cd a && FOO=1 dotnet build 2>&1 | tee log; echo ok > out.txt # done");
+        Check(programs.SequenceEqual(["cd", "dotnet", "tee", "echo"]), "shell line yields programs: " + string.Join(",", programs));
+        Check(TokenCounter.Json(new Dictionary<string, object?> { ["a"] = 1, ["b"] = "x\"y", ["c"] = new[] { "p", "q" }, ["d"] = null }) == "{\"a\":1,\"b\":\"x\\\"y\",\"c\":[\"p\",\"q\"],\"d\":null}", "argument JSON writer");
+        Check(raw.Steps.Length > 12 && raw.Turns.Length == 5, $"steps and turns reconstructed ({raw.Steps.Length} steps, {raw.Turns.Length} turns)");
+        var consistent = true;
+        for (var i = 0; i <= raw.Head; i++)
+        {
+            var sum = raw.ItemsAt(i).Sum(x => (long)x.Tokens);
+            if (sum != raw.MixAt(i).Total) { consistent = false; Console.WriteLine($"      request {i}: items {sum} vs mix {raw.MixAt(i).Total}"); break; }
+        }
+        Check(consistent, "every request's mix equals the sum of the items present in it");
+        Check(raw.Steps.All(s => s.Context.Total == raw.Steps.Take(s.Index + 1).Aggregate(0L, (acc, x) => acc + x.Delta.Total)), "deltas accumulate to the total");
+        var compaction = raw.Events.FirstOrDefault(e => e.Kind == EventKind.Compaction);
+        Check(compaction is { TokenDelta: < 0 }, $"compaction recorded with a negative delta ({compaction?.TokenDelta})");
+        Check(raw.Items.Any(i => i.Kind == ItemKind.Summary && i.To == ContextItem.Open) && raw.Items.Any(i => i.To != ContextItem.Open && i.NodeId is not null), "compaction closes covered items and adds a summary");
+        Check(raw.Items.Where(i => i.NodeId is null).All(i => i.To == ContextItem.Open), "prefix items survive compaction");
+        Check(raw.ToolCalls == raw.Items.Count(i => i.Kind == ItemKind.ToolCall) && raw.ToolCalls > 8, $"tool statistics match call items ({raw.ToolCalls})");
+        Check(raw.Files.Length > 0 && raw.Files.Any(f => f.Writes > 0 && f.Added > 0), "file activity with line counts");
+        Check(raw.Commands.Length > 0 && raw.Commands.All(c => c.Programs.Length > 0), "command executions with programs");
+        Check(raw.Current[Cat.Skills] > 0 && raw.Prefix.ToolCount == prefix.Tools.Count, "skills catalog and tool schemas counted");
+        Check(Math.Abs(raw.Timing.Total - (raw.Timing.Waiting + raw.Timing.Thinking + raw.Timing.Answering + raw.Timing.ToolArgs + raw.Timing.ToolRuns + raw.Timing.Other)) < 1e-6 && raw.Timing.Total > 0, "timing partitions add up");
+        Check(Fmt.Tokens(12_345, true) == "12.3k" && Fmt.Tokens(1_234_567, true) == "1.23M" && Fmt.Percent(0.0004) == "<0.1%" && Fmt.Duration(75) == "1m15s" && Fmt.Usd(0.0123) == "$0.012", "number formats");
+
+        var analysis = Scenario.WithActuals(raw);
+        var snapshot = Scenario.Snapshot(analysis);
+        Check(snapshot.Insights.Length > 0, $"insights produced ({snapshot.Insights.Length})");
+        Check(SessionReport.Markdown(snapshot).Contains("## Current context") && SessionReport.Csv(analysis).Split('\n').Length == analysis.Steps.Length + 2, "report exports");
+        Check(InspectContextPlugin.Describe(analysis, snapshot.History, ContextUsageSnapshot.NotMeasured, 5, "demo").Contains("Estimated composition"), "describe_context text");
+
+        // ---- rendering ----
+        var settings = new InsightSettings();
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            Application.Current!.RequestedThemeVariant = theme;
+            var tag = theme == ThemeVariant.Dark ? "dark" : "light";
+            var targets = theme == ThemeVariant.Light
+                ? new[] { "overview", "timeline", "browser", "activity:files" }
+                : new[] { "activity:commands", "activity:tools", "fleet", "diagnostics" };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+            var keep = new List<IDisposable>();
+            foreach (var target in targets)
+            {
+                var engine = new SessionEngine(settings, output);
+                engine.Preview(snapshot);
+                var sidebar = new SidebarView(engine);
+                keep.Add(sidebar);
+                sidebar.Root.Width = 372; sidebar.Root.Height = 1030;
+                row.Children.Add(Frame(sidebar.Root));
+                var where = target;
+                sidebar.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => sidebar.Navigate(where));
+            }
+            await Shot(host, row, Path.Combine(output, $"sidebar-{tag}.png"));
+
+            var extras = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+            var ringEngine = new SessionEngine(settings, output);
+            ringEngine.Preview(snapshot);
+            var ring = new RingView(ringEngine); ring.Root.Width = 360;
+            var footerEngine = new SessionEngine(settings, output);
+            footerEngine.Preview(snapshot);
+            var footer = new FooterView(footerEngine, analysis.Steps[^1].NodeId); footer.Root.Width = 660;
+            extras.Children.Add(Frame(ring.Root)); extras.Children.Add(Frame(footer.Root));
+            footer.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => Expand(footer.Root));
+            await Shot(host, extras, Path.Combine(output, $"surfaces-{tag}.png"));
+            foreach (var item in keep) item.Dispose();
+        }
+
+        if (args.Contains("--dashboard") && Directory.Exists(Path.Combine(realData, "db")))
+        {
+            DashboardPage.DatabaseDirectoryOverride = Path.Combine(realData, "db");
+            DashboardPage.CacheDirectoryOverride = Path.Combine(realData, "cache");
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+            var page = new DashboardPage(settings, host.Services, CancellationToken.None) { Width = 1240, Height = 1040 };
+            await Shot(host, page, Path.Combine(output, "dashboard-light.png"), 1500);
+            page.Dispose();
+        }
+
+        if (args.Contains("--integration"))
+        {
+            // The packaged mod is loaded by the real mod engine and must mount itself on the host's chat window.
+            Anim.Enabled = false;
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+            ChatThemes.Install(Application.Current!);
+            var zip = Path.GetFullPath("bin/Release/net11.0/posyra.context-insight-1.0.0.zip");
+            var imported = await ((Everywhere.Modding.IModManager)host.ModManager).ImportZipAsync(zip);
+            Check(host.Mods.IsAvailable("posyra.context-insight"), $"packaged mod activates in the test host ({imported})");
+            var chat = (Everywhere.Views.ChatWindow)host.Services.GetService(typeof(Everywhere.Views.ChatWindow))!;
+            chat.Width = 1220; chat.Height = 860;
+            chat.Show();
+            for (var i = 0; i < 5; i++) { await host.DrainUIAsync(); await Task.Delay(60); }
+            chat.Width = 1220; chat.Height = 860;
+            chat.PlatformImpl!.Resize(new Size(1220, 860), WindowResizeReason.User);
+            for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(60); }
+            var manager = (Everywhere.Chat.IChatContextManager)host.Services.GetService(typeof(Everywhere.Chat.IChatContextManager))!;
+            var root = manager.CreateChat(isTemporary: true);
+            await root.DispatchAsync(() => Scenario.Build(root.Data));
+            var usage = new Everywhere.Chat.ChatUsageDetails();
+            usage.Update(new Microsoft.Extensions.AI.ChatResponse(new Microsoft.Extensions.AI.ChatMessage(Microsoft.Extensions.AI.ChatRole.Assistant, "ok"))
+            { Usage = new Microsoft.Extensions.AI.UsageDetails { InputTokenCount = 17_100, CachedInputTokenCount = 15_900, OutputTokenCount = 620, TotalTokenCount = 17_720 } });
+            await root.ReportContextUsageAsync(usage, Scenario.Model, 200_000);
+            for (var i = 0; i < 50; i++) { await host.DrainUIAsync(); await Task.Delay(80); }
+            bool Has(string name) => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(chat).OfType<Control>().Any(c => c.Name == name);
+            Check(Has("ContextInsightDrawer"), "drawer is mounted in the chat window");
+            Check(Has("ContextInsightOpen"), "title-bar entry is mounted");
+            Check(Has("ContextInsightTurn"), "reply footers are mounted");
+            var size = new PixelSize((int)Math.Max(chat.Bounds.Width, chat.ClientSize.Width), (int)Math.Max(chat.Bounds.Height, chat.ClientSize.Height));
+            using (var bitmap = new RenderTargetBitmap(size, new Vector(96, 96)))
+            {
+                bitmap.Render(chat);
+                bitmap.Save(Path.Combine(output, "chat-window.png"), PngBitmapEncoderOptions.Default);
+                Console.WriteLine($"SHOT  chat-window.png {size.Width}x{size.Height}");
+            }
+            var unloaded = await host.ModManager.SetEnabledAsync("posyra.context-insight", isEnabled: false);
+            for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
+            Check(!Has("ContextInsightDrawer") && !Has("ContextInsightOpen") && !Has("ContextInsightTurn"), "disabling removes every mounted surface");
+            Check(unloaded.Status.ToString() is "Applied" or "RestartRequired", $"unload status {unloaded.Status}; restart required: {host.ModManager.IsRestartRequired}");
+            chat.Close();
+        }
+    }, new ModTestHostOptions { HostDirectory = "/Applications/Everywhere.app", IsOnlyDevMods = true, ShouldAutoLoadStagedMods = false });
+}
+catch (Exception error)
+{
+    Console.WriteLine("ERROR " + error);
+    failures++;
+}
+finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
+Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} FAILURE(S)");
+return failures == 0 ? 0 : 1;
+
+static Border Frame(Control content)
+{
+    var frame = new Border { Child = content, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), ClipToBounds = true };
+    frame.Bind(Border.BackgroundProperty, "WindowBackgroundColor");
+    frame.Bind(Border.BorderBrushProperty, "BorderColor");
+    return frame;
+}
+
+static void Expand(Control root)
+{
+    // Open the first clickable row of the footer so its detail card is part of the picture.
+    if (root is Border { Child: StackPanel { Children: [Border pill, ..] } })
+        pill.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+}
+
+static async Task Shot(IModTestContext host, Control content, string path, int extraMs = 0)
+{
+    var settleMs = ProofOptions.SettleMs + extraMs;
+    var surface = new Border { Child = content, Padding = new Thickness(20) };
+    surface.Bind(Border.BackgroundProperty, "DialogBackgroundColor");
+    var window = new Window { Content = surface, SizeToContent = SizeToContent.WidthAndHeight };
+    window.Show();
+    for (var i = 0; i < 24; i++) { await host.DrainUIAsync(); await Task.Delay(settleMs / 24); }
+    window.UpdateLayout();
+    var size = new PixelSize(Math.Max(1, (int)Math.Ceiling(surface.Bounds.Width)), Math.Max(1, (int)Math.Ceiling(surface.Bounds.Height)));
+    using var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
+    bitmap.Render(surface);
+    bitmap.Save(path, PngBitmapEncoderOptions.Default);
+    Console.WriteLine($"SHOT  {Path.GetFileName(path)} {size.Width}x{size.Height}");
+    window.Close();
+}
+
+internal static class ProofOptions
+{
+    public static int SettleMs = 250;
+}

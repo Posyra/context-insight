@@ -1,0 +1,271 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Services;
+using Posyra.ContextInsight.Ui;
+using Tabler.Avalonia;
+using static Posyra.ContextInsight.Ui.Kit;
+
+namespace Posyra.ContextInsight.Views;
+
+/// <summary>The insight drawer beside the chat: a header, six animated tabs and a status line.</summary>
+internal sealed class SidebarView : IDisposable
+{
+    private static readonly string[] Keys = ["overview", "timeline", "browser", "activity", "fleet", "diagnostics"];
+    private readonly SessionEngine _engine;
+    private readonly IPage?[] _pages = new IPage?[Keys.Length];
+    private readonly ScrollViewer?[] _scrolls = new ScrollViewer?[Keys.Length];
+    private readonly long[] _seen = new long[Keys.Length];
+    private readonly PageHost _host = new();
+    private readonly Segmented _tabs;
+    private readonly TextBlock _subtitle = Text(null, 11, K.Muted), _status = Text(null, 11, K.Muted, wrap: true);
+    private readonly Border _busy = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Background = Palette.Solid(Palette.Green) };
+    private readonly Button _compact;
+    private int _tab;
+    private bool _disposed;
+    public Border Root { get; } = new() { ClipToBounds = true };
+
+    public SidebarView(SessionEngine engine)
+    {
+        _engine = engine;
+        Root.Named("Sidebar");
+        var title = Text(Tr.Of("上下文洞察", "Context Insight"), 15, K.Ink, FontWeight.SemiBold);
+        var refresh = IconButton(TablerIconKind.Refresh, Tr.Of("刷新统计", "Refresh"));
+        refresh.Click += (_, _) => _engine.Refresh();
+        _compact = IconButton(TablerIconKind.ArrowsMinimize, Tr.Of("压缩上下文", "Compact context"));
+        _compact.Click += (_, _) => _engine.Compact();
+        var export = IconButton(TablerIconKind.Download, Tr.Of("导出会话报告", "Export session report"));
+        export.Click += async (_, _) => await ExportAsync();
+        var tile = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(9), Background = Palette.Solid(Palette.Fade(Palette.Indigo, 0.15)),
+            Child = new TablerIcon { Kind = TablerIconKind.ChartDonut, Size = 17, Width = 17, Height = 17, Foreground = Palette.Solid(Palette.Indigo) } };
+        var header = Cols("Auto,*,Auto", 9, tile, Col(0, title, Row(5, _busy, _subtitle)), Row(1, _compact, export, refresh));
+        header.Margin = new Thickness(14, 12, 10, 8);
+
+        _tabs = new Segmented(
+            [Tr.Of("概览", "Overview"), Tr.Of("时间线", "Timeline"), Tr.Of("浏览", "Browse"), Tr.Of("活动", "Activity"), Tr.Of("编队", "Fleet"), Tr.Of("诊断", "Health")],
+            0, null, true, 11.5) { Margin = new Thickness(12, 0, 12, 8) };
+        _tabs.Changed += Select;
+
+        var foot = new Border { Padding = new Thickness(14, 6), BorderThickness = new Thickness(0, 1, 0, 0), Child = _status, IsVisible = false };
+        foot.Bind(Border.BorderBrushProperty, K.Line60);
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
+        layout.Children.Add(header.At(0, 0)); layout.Children.Add(_tabs.At(0, 1)); layout.Children.Add(_host.At(0, 2)); layout.Children.Add(foot.At(0, 3));
+        Root.Child = layout;
+
+        _engine.Changed += Changed;
+        _engine.InspectStepRequested += ShowStep;
+        _engine.NavigateRequested += Navigate;
+        Root.AttachedToVisualTree += (_, _) => { Show(_tab, 0); Refresh(); };
+        Root.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && Root.IsVisible) Refresh(); };
+    }
+
+    private IPage Page(int index) => _pages[index] ??= index switch
+    {
+        0 => new OverviewPage(_engine), 1 => new TimelinePage(_engine), 2 => new BrowserPage(_engine), 3 => new ActivityPage(_engine),
+        4 => new FleetPage(_engine), _ => new DiagnosticsPage(_engine)
+    };
+
+    private void Select(int index) { var direction = index > _tab ? 1 : -1; Show(index, direction); }
+
+    private void Show(int index, int direction)
+    {
+        _tab = index;
+        var page = Page(index);
+        var scroll = _scrolls[index] ??= WrapPage(page);
+        _host.Show(scroll, direction);
+        Refresh();
+    }
+
+    private static ScrollViewer WrapPage(IPage page)
+    {
+        page.Root.Margin = new Thickness(12, 2, 14, 16);
+        return Scroll(page.Root);
+    }
+
+    private void Changed()
+    {
+        if (_disposed) return;
+        if (Dispatcher.UIThread.CheckAccess()) Refresh(); else Dispatcher.UIThread.Post(Refresh, DispatcherPriority.Background);
+    }
+
+    private void Refresh()
+    {
+        if (_disposed || !Root.IsEffectivelyVisible) return;
+        var s = _engine.Snapshot;
+        _subtitle.Text = s.ChatId is null ? Tr.Of("暂无活动会话", "No active chat") : s.Window.Model ?? s.Title;
+        _subtitle.Tip(s.Title);
+        _busy.IsVisible = s.Busy;
+        _compact.IsEnabled = s.CanCompact;
+        _status.Text = s.Notice ?? (s.Loading ? Tr.Of("正在读取…", "Loading…") : null);
+        ((Border)_status.Parent!).IsVisible = !string.IsNullOrEmpty(_status.Text);
+        if (_seen[_tab] == s.Version) return;
+        _seen[_tab] = s.Version;
+        Page(_tab).Update(s);
+    }
+
+    public void ShowStep(int index)
+    {
+        _tabs.Select(1, false); Show(1, 1);
+        (Page(1) as TimelinePage)?.Pin(index);
+    }
+
+    public void Navigate(string target)
+    {
+        var parts = target.Split(':');
+        var index = Array.IndexOf(Keys, parts[0]);
+        if (index < 0) return;
+        var direction = index >= _tab ? 1 : -1;
+        _tabs.Select(index, false); Show(index, direction);
+        if (parts.Length > 1 && int.TryParse(parts[1], out var step))
+        {
+            if (Page(index) is BrowserPage browser) browser.ShowRequest(step);
+            else if (Page(index) is TimelinePage timeline) timeline.Pin(step);
+        }
+        else if (parts.Length > 1 && Page(index) is ActivityPage activity) activity.ShowSection(parts[1]);
+    }
+
+    private async Task ExportAsync()
+    {
+        var path = await SessionReport.WriteAsync(_engine.DataDirectory, _engine.Snapshot);
+        _status.Text = path is null ? Tr.Of("当前没有可导出的会话。", "Nothing to export yet.") : Tr.Of($"已导出到 {path}", $"Exported to {path}");
+        ((Border)_status.Parent!).IsVisible = true;
+        if (path is not null && TopLevel.GetTopLevel(Root)?.Clipboard is { } clipboard)
+            try { await clipboard.SetTextAsync(path); } catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _engine.Changed -= Changed;
+        _engine.InspectStepRequested -= ShowStep;
+        _engine.NavigateRequested -= Navigate;
+        Root.Child = null;
+    }
+}
+
+/// <summary>Headline numbers for the session: the window, what to watch, token and time breakdowns.</summary>
+internal sealed class OverviewPage : IPage
+{
+    private readonly SessionEngine _engine;
+    private readonly ContextCard _context = new();
+    private readonly Border _insights = new(), _tiles = new(), _tokenLegend = new(), _timeLegend = new(), _tokenNote = new(), _timeNote = new();
+    private readonly Ui.Charts.DonutChart _tokens = new(92), _time = new(92);
+    private readonly Ui.Charts.SpanStrip _strip = new(7);
+    private readonly Ui.Charts.TimelineChart _recent = new() { Compact = true, Height = 54 };
+    private readonly Border _insightCard, _recentCard;
+    private object? _insightKey, _tileKey, _tokenKey, _timeKey, _recentKey;
+    public Control Root { get; }
+
+    public OverviewPage(SessionEngine engine)
+    {
+        _engine = engine;
+        _insightCard = Card(Col(8, Header(TablerIconKind.Bulb, Tr.Of("值得关注", "Worth a look"), null, Palette.Amber), _insights));
+        var tokenCard = Card(Col(10, Header(TablerIconKind.Coins, Tr.Of("Token 统计", "Token stats"), _tokenNote, Palette.Blue),
+            Cols("Auto,*", 12, _tokens, _tokenLegend)));
+        _tokenLegend.VerticalAlignment = _timeLegend.VerticalAlignment = VerticalAlignment.Center;
+        var timeCard = Card(Col(10, Header(TablerIconKind.Clock, Tr.Of("耗时统计", "Timing stats"), _timeNote, Palette.Violet),
+            Cols("Auto,*", 12, _time, _timeLegend), _strip));
+        var open = Action(Tr.Of("时间线", "Timeline"), "Ghost", TablerIconKind.ArrowRight);
+        open.Click += (_, _) => _engine.Navigate("timeline");
+        _recentCard = Card(Col(8, Header(TablerIconKind.ChartBar, Tr.Of("最近 20 步增量", "Last 20 steps"), open, Palette.Teal), _recent));
+        _recent.Picked += index => { if (_recent.Tag is int first) _engine.InspectStep(first + index); };
+        Root = Col(10, _context.Root.Enter(0), _insightCard.Enter(1), _tiles.Enter(2), tokenCard.Enter(3), timeCard.Enter(4), _recentCard.Enter(5));
+    }
+
+    public void Update(SessionSnapshot s)
+    {
+        var a = s.Analysis; var settings = _engine.Settings;
+        _context.Update(s, settings.WarningPercent);
+
+        if (!ReferenceEquals(_insightKey, (object)s.Insights) && !s.Insights.Equals(_insightKey))
+        {
+            _insightKey = s.Insights;
+            _insightCard.IsVisible = s.Insights.Length > 0;
+            var list = Col(2);
+            foreach (var insight in s.Insights.Take(5))
+            {
+                var target = insight.Target;
+                var row = Cols("Auto,*", 8, Dot(Shared.Of(insight.Severity), 7, 4).Margin(0, 5), Col(1, Text(insight.Title, 12, K.Ink, FontWeight.Medium, true), Text(insight.Detail, 11, K.Muted, wrap: true)));
+                ((Control)row.Children[0]).VerticalAlignment = VerticalAlignment.Top;
+                list.Children.Add(target is null ? row : Clickable(row, () => _engine.Navigate(target), 5));
+            }
+            _insights.Child = list;
+        }
+
+        var compactions = a.Events.Count(e => e.Kind == EventKind.Compaction);
+        var tileKey = (a.Turns.Length, a.Steps.Length, a.ToolCalls, a.FailedTools, a.Agents.Length, compactions, s.Cost, a.SkillLoads, s.History?.Calls);
+        if (!tileKey.Equals(_tileKey))
+        {
+            _tileKey = tileKey;
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 8, RowSpacing = 8 };
+            void Tile(int column, int row, string caption, string value, string? note, Color color, string target, string? tip = null) =>
+                grid.Children.Add(Clickable(Stat(caption, value, note, color, 18), () => _engine.Navigate(target), 9, tip).Bind(Border.BackgroundProperty, K.Inset).At(column, row));
+            Tile(0, 0, Tr.Of("轮次", "Turns"), a.Turns.Length.ToString(), Tr.Of($"{a.Steps.Length} 步", $"{a.Steps.Length} steps"), Palette.Teal, "timeline");
+            Tile(1, 0, Tr.Of("工具调用", "Tool calls"), a.ToolCalls.ToString(), a.FailedTools > 0 ? Tr.Of($"{a.FailedTools} 次失败", $"{a.FailedTools} failed") : Tr.Of($"{a.Tools.Length} 种", $"{a.Tools.Length} kinds"), Palette.Blue, "activity:tools");
+            Tile(2, 0, Tr.Of("子代理", "Subagents"), a.Agents.Length.ToString(), a.Agents.Count(x => x.Running) is > 0 and var r ? Tr.Of($"{r} 个运行中", $"{r} running") : null, Palette.Indigo, "fleet");
+            Tile(0, 1, Tr.Of("压缩", "Compactions"), compactions.ToString(), Tr.Of($"{a.Events.Length} 个事件", $"{a.Events.Length} events"), Palette.Red, "activity:events");
+            Tile(1, 1, Tr.Of("技能加载", "Skill loads"), a.SkillLoads.ToString(), Tr.Of($"{a.Files.Length} 个文件", $"{a.Files.Length} files"), Palette.Orange, "activity:files");
+            Tile(2, 1, Tr.Of("预估费用", "Est. cost"), settings.ShowCostEstimates ? Fmt.Usd(s.Cost.Usd) : Fmt.None, s.Cost.Requests > 0 ? Tr.Of($"已计价 {s.Cost.Priced}/{s.Cost.Requests}", $"priced {s.Cost.Priced}/{s.Cost.Requests}") : null, Palette.Green, "diagnostics",
+                Tr.Of("按本地 models.dev 价目逐请求估算，含标题生成、工具审批等辅助调用；以服务商账单为准。", "Estimated per request from the local models.dev catalog, including auxiliary calls. Your provider's bill is authoritative."));
+            _tiles.Child = grid;
+        }
+
+        var coverage = s.History?.UsageCoverage;
+        if (!Equals(coverage, _tokenKey))
+        {
+            _tokenKey = coverage;
+            double cached = (double)(coverage?.Cache.First ?? 0), fresh = (double)(coverage?.Cache.Second ?? coverage?.Flow.First ?? 0);
+            double thinking = (double)(coverage?.Reasoning.First ?? 0), answer = (double)(coverage?.Reasoning.Second ?? coverage?.Flow.Second ?? 0);
+            var total = cached + fresh + thinking + answer;
+            (string, double, Color)[] rows = [(Tr.Of("缓存输入", "Cached input"), cached, Palette.Teal), (Tr.Of("未缓存输入", "Fresh input"), fresh, Palette.Blue),
+                (Tr.Of("模型思考", "Reasoning"), thinking, Palette.Violet), (Tr.Of("模型回复", "Answers"), answer, Palette.Pink)];
+            _tokens.Set([.. rows.Select(r => new Ui.Charts.DonutChart.Slice(r.Item1, r.Item2, r.Item3, $"{r.Item1} · {Fmt.Exact((long)r.Item2)} · {Fmt.Percent(total > 0 ? r.Item2 / total : null)}"))],
+                total > 0 ? Fmt.Tokens((long)total) : Fmt.None, Tr.Of("累计用量", "billed"));
+            _tokenLegend.Child = Col(0, [.. rows.Select(r => (Control)Kit.Legend(r.Item3, r.Item1, Fmt.Tokens((long)r.Item2), Fmt.Percent(total > 0 ? r.Item2 / total : null, 0)))]);
+            _tokenNote.Child = coverage?.Cache.FirstShare is { } hit && settings.ShowCache ? Chip(Tr.Of($"缓存命中 {Fmt.Percent(hit)}", $"Cache hit {Fmt.Percent(hit)}"), Palette.Teal) : null;
+        }
+
+        var timing = a.Timing;
+        var speed = a.Steps.Where(x => x.Actual is { Output: > 0, GenerationSeconds: > 0.05 }).ToArray();
+        var tps = speed.Length > 0 ? speed.Sum(x => (double)x.Actual!.Output!.Value) / speed.Sum(x => x.Actual!.GenerationSeconds!.Value) : (double?)null;
+        var timeKey = (timing, tps, a.Steps.Length);
+        if (!timeKey.Equals(_timeKey))
+        {
+            _timeKey = timeKey;
+            (string, double, Color)[] rows = [(Tr.Of("模型等待", "Waiting"), timing.Waiting, Palette.Blue), (Tr.Of("模型思考", "Thinking"), timing.Thinking, Palette.Violet),
+                (Tr.Of("模型回复", "Answering"), timing.Answering, Palette.Pink), (Tr.Of("工具参数", "Tool args"), timing.ToolArgs, Palette.Amber),
+                (Tr.Of("工具执行", "Tool runs"), timing.ToolRuns, Palette.Teal), (Tr.Of("其他开销", "Other"), timing.Other, Palette.Slate)];
+            _time.Set([.. rows.Select(r => new Ui.Charts.DonutChart.Slice(r.Item1, r.Item2, r.Item3, $"{r.Item1} · {Fmt.Duration(r.Item2)} · {Fmt.Percent(timing.Total > 0 ? r.Item2 / timing.Total : null)}"))],
+                Fmt.Duration(timing.Total), Tr.Of("活跃时长", "active"));
+            _timeLegend.Child = Col(0, [.. rows.Where(r => r.Item2 > 0 || r.Item1 == rows[0].Item1).Select(r => (Control)Kit.Legend(r.Item3, r.Item1, Fmt.Duration(r.Item2), Fmt.Percent(timing.Total > 0 ? r.Item2 / timing.Total : null, 0)))]);
+            _timeNote.Child = tps is { } v && settings.ShowPerformance ? Chip(Tr.Of($"输出速度 {Fmt.Rate(v)}", $"Output {Fmt.Rate(v)}"), Palette.Violet) : null;
+            var spans = new List<Ui.Charts.SpanStrip.Span>();
+            double cursor = 0;
+            foreach (var step in a.Steps)
+            {
+                var model = step.Seconds ?? 0; var tools = step.ToolSeconds;
+                if (model > 0) spans.Add(new(cursor, cursor + model, step.OutReasoning > step.OutAnswer ? Palette.Violet : Palette.Blue));
+                cursor += model;
+                if (tools > 0) spans.Add(new(cursor, cursor + tools, Palette.Teal));
+                cursor += tools;
+            }
+            _strip.IsVisible = cursor > 0;
+            _strip.Set(spans, cursor);
+        }
+
+        var first = Math.Max(0, a.Steps.Length - 20);
+        var recentKey = (a.Steps.Length, a.Steps.Length > 0 ? a.Steps[^1].Context : Mix.Zero, Palette.Accessible);
+        if (!recentKey.Equals(_recentKey))
+        {
+            _recentKey = recentKey;
+            _recentCard.IsVisible = a.Steps.Length > 1;
+            _recent.Tag = first;
+            _recent.TipOf = i => { var step = a.Steps[first + i]; return $"{Shared.StepName(a, step.Index)}\nΔ {Fmt.Signed(step.Delta.Total, false)} → ≈{Fmt.Exact(step.Context.Total)}"; };
+            _recent.Set([.. a.Steps.Skip(first).Select(x => new Ui.Charts.TimelineBar(string.Empty, x.Delta, null, [], x.Turn))], true);
+        }
+    }
+}

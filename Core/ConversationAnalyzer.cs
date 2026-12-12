@@ -1,0 +1,894 @@
+using System.Collections.Immutable;
+using System.Text;
+using System.Text.Json;
+using Everywhere.Chat;
+using Everywhere.Chat.Plugins;
+using Everywhere.Harness;
+using Everywhere.Prompting.Documents;
+
+namespace Posyra.ContextInsight.Core;
+
+internal sealed record ToolSchema(string Name, string Description, string Schema);
+
+/// <summary>The request prefix that precedes conversation messages. Text may be absent when only counts were kept.</summary>
+internal sealed record PrefixContent(PrefixSource Source, string? SystemPrompt, IReadOnlyList<ToolSchema> Tools,
+    int? SystemTokens = null, int? ToolTokens = null, int? ToolCount = null, string? Model = null, string? Note = null,
+    int MaxContextRounds = -1, int ContextLimit = 0)
+{
+    public static readonly PrefixContent None = new(PrefixSource.Unavailable, null, []);
+}
+
+/// <summary>
+/// Replays a branch the way the host assembles model input and records what each request carried.
+/// Reads only published snapshots, so it may run on any thread while the conversation streams.
+/// </summary>
+internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, ContextUsageSnapshot?>? usageOf = null)
+{
+    private const int MaxDepth = 3;
+    private const int RetainedUserTokens = 20_000;
+
+    private sealed class Draft
+    {
+        public required string Key; public required Cat Cat; public required ItemKind Kind; public required string Title;
+        public string? Detail, Tag; public int Tokens; public bool Measured = true; public int From, To = ContextItem.Open;
+        public int? OutputOf; public int Turn, Pos; public DateTimeOffset? Time; public Guid? NodeId; public bool? Ok;
+        public Func<ItemContent?>? Load;
+    }
+
+    private sealed class OpenStep
+    {
+        public int Index, Turn; public Guid NodeId; public DateTimeOffset Started; public DateTimeOffset? Finished; public Mix Context;
+        public int Reasoning, Answer, Calls, Tools; public double ToolSeconds; public List<string> Response = [];
+    }
+
+    // Entry points for the proof harness.
+    internal static List<(string Name, string Text)> Run_SplitPrompt(string prompt) => Run.SplitPrompt(prompt);
+    internal static List<(string Path, int Added, int Removed)> Run_PatchFiles(string patch) => [.. Run.PatchFiles(patch).Select(f => (f.Path, f.Added, f.Removed))];
+    internal static ImmutableArray<string> Run_Programs(string command) => Run.Programs(command);
+
+    public SessionAnalysis Analyze(ChatData data, PrefixContent prefix, CancellationToken token = default) =>
+        new Run(this, counter, usageOf, token).Execute(data, prefix, 0);
+
+    private sealed class Run(ConversationAnalyzer owner, TokenCounter counter, Func<ChatData, ContextUsageSnapshot?>? usageOf, CancellationToken token)
+    {
+        private readonly List<Draft> _drafts = [];
+        private readonly List<OpenStep> _steps = [];
+        private readonly List<Mix> _stepPending = [];
+        private readonly List<TurnInfo> _turns = [];
+        private readonly List<ContextEvent> _events = [];
+        private readonly Dictionary<string, List<FileOp>> _files = new(StringComparer.Ordinal);
+        private readonly List<CommandRun> _commands = [];
+        private readonly List<WebAccess> _web = [];
+        private readonly Dictionary<string, ToolStat> _tools = new(StringComparer.Ordinal);
+        private readonly List<AgentInfo> _agents = [];
+        private Mix _cur = Mix.Zero, _pending = Mix.Zero;
+        private OpenStep? _open;
+        private int _request, _turn = -1, _unloaded, _unmeasured, _images, _skillLoads;
+        private double _waiting, _thinking, _answering, _toolArgs, _toolRuns, _other;
+
+        public SessionAnalysis Execute(ChatData data, PrefixContent prefix, int depth)
+        {
+            var path = data.SelectedNodes;
+            AddPrefix(prefix);
+            for (var i = 1; i < path.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var node = path[i];
+                if (node.IsTurnStart)
+                {
+                    _turn++;
+                    _turns.Add(new(_turn, node.Id, node.CreatedAt, _request, 0, string.Empty, false));
+                }
+                if (!node.IsMessageLoaded) { if (node.MessageKind != ChatMessageKind.Root) _unloaded++; continue; }
+                ChatMessage message;
+                try { message = node.Message; } catch (InvalidOperationException) { _unloaded++; continue; }
+                switch (message)
+                {
+                    case UserChatMessage user: ReadUser(node, user, i); break;
+                    case UserActionChatMessage action when action.Content is { Length: > 0 } text:
+                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.User, Kind = ItemKind.UserText, Title = Tr.Of("用户动作", "User action"),
+                            Detail = Brief(text), Tokens = counter.CountText(action, text), Time = node.CreatedAt, NodeId = node.Id, Pos = i,
+                            Load = () => new(text) });
+                        SetTurnBrief(text);
+                        break;
+                    case AssistantChatMessage assistant: ReadAssistant(node, assistant, i, path, depth, data); break;
+                    case ContextCompressionChatMessage compression: ReadCompression(node, compression, i, path, prefix.ContextLimit); break;
+                    case VisualContextResetChatMessage reset:
+                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("视觉上下文重置", "Visual context reset"),
+                            Tokens = counter.CountText(reset, reset.Content), Time = node.CreatedAt, NodeId = node.Id, Pos = i, Load = () => new(reset.Content) });
+                        break;
+                    case BackgroundJobNotificationChatMessage job:
+                    {
+                        var text = job.ToString();
+                        var tokens = counter.CountText(job, text);
+                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("后台任务通知", "Background job"),
+                            Detail = job.Label, Tag = job.ToolName, Tokens = tokens, Time = node.CreatedAt, NodeId = node.Id, Pos = i, Ok = job.IsSuccess,
+                            Load = () => new(text) });
+                        Event(EventKind.BackgroundJob, node.CreatedAt, job.Label, job.ToolName, tokens, node.Id);
+                        break;
+                    }
+                    case ChatImageOffloadMessage offload:
+                        Event(EventKind.Prune, node.CreatedAt, Tr.Of($"卸载 {offload.Images.Count} 张图像以适配请求", $"Offloaded {offload.Images.Count} images to fit the request"), null, null, node.Id);
+                        break;
+                    case FunctionCallChatMessage legacy:
+                        _unmeasured++;
+                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.ToolResults, Kind = ItemKind.ToolResult, Title = Tr.Of("旧版工具记录", "Legacy tool record"),
+                            Measured = false, Time = node.CreatedAt, NodeId = node.Id, Pos = i, Load = () => new(legacy.Content ?? string.Empty) });
+                        break;
+                }
+            }
+            CloseStep(null);
+            var limited = ApplyRoundLimit(prefix.MaxContextRounds);
+            return Build(data, prefix, limited);
+        }
+
+        // ---- prefix ---------------------------------------------------------------------------------------
+
+        private void AddPrefix(PrefixContent prefix)
+        {
+            if (prefix.SystemPrompt is { Length: > 0 } system)
+            {
+                var n = 0;
+                foreach (var (name, text) in SplitPrompt(system))
+                {
+                    var isSkills = name.Equals("skills", StringComparison.OrdinalIgnoreCase);
+                    var body = text;
+                    Add(new() { Key = $"sys.{n++}", Cat = isSkills ? Cat.Skills : Cat.System, Kind = isSkills ? ItemKind.SkillCatalog : ItemKind.PromptSection,
+                        Title = isSkills ? Tr.Of("可用技能目录", "Skill catalog") : name.Length > 0 ? name : Tr.Of("正文", "Body"), Detail = name.Length > 0 ? null : Brief(text),
+                        Tokens = TokenCounter.Count(text), Pos = -1, Load = () => new(body) });
+                }
+            }
+            else if (prefix.SystemTokens is > 0 and { } tokens)
+                Add(new() { Key = "sys", Cat = Cat.System, Kind = ItemKind.PromptSection, Title = Tr.Of("系统提示词", "System prompt"),
+                    Detail = Tr.Of("仅保存了计数", "Only the count was kept"), Tokens = tokens, Pos = -1 });
+
+            if (prefix.Tools.Count > 0)
+            {
+                foreach (var tool in prefix.Tools)
+                {
+                    var t = tool;
+                    Add(new() { Key = "tool." + tool.Name, Cat = Cat.Tools, Kind = ItemKind.ToolSchema, Title = tool.Name, Detail = Brief(tool.Description, 96),
+                        Tag = ToolSource(tool.Name), Tokens = TokenCounter.Count(tool.Name) + TokenCounter.Count(tool.Description) + TokenCounter.Count(tool.Schema) + 8,
+                        Pos = -1, Load = () => new(t.Schema, [new(Tr.Of("描述", "Description"), t.Description)]) });
+                }
+            }
+            else if (prefix.ToolTokens is > 0 and { } tokens)
+                Add(new() { Key = "tools", Cat = Cat.Tools, Kind = ItemKind.ToolSchema, Title = Tr.Of($"工具定义 ×{prefix.ToolCount ?? 0}", $"Tool schemas ×{prefix.ToolCount ?? 0}"),
+                    Detail = Tr.Of("仅保存了计数", "Only the count was kept"), Tokens = tokens, Pos = -1 });
+        }
+
+        internal static string ToolSource(string name)
+        {
+            if (name.StartsWith("mcp__", StringComparison.Ordinal))
+            {
+                var rest = name.AsSpan(5);
+                var cut = rest.IndexOf("__");
+                return "mcp:" + (cut > 0 ? rest[..cut].ToString() : rest.ToString());
+            }
+            return name.StartsWith("mod__", StringComparison.Ordinal) ? "mod" : "builtin";
+        }
+
+        /// <summary>Splits a prompt into top-level <c>&lt;Tag&gt;…&lt;/Tag&gt;</c> sections and the prose between them.</summary>
+        internal static List<(string Name, string Text)> SplitPrompt(string prompt)
+        {
+            var parts = new List<(string, string)>();
+            var pos = 0;
+            while (pos < prompt.Length)
+            {
+                var open = FindOpenTag(prompt, pos, out var name, out var afterOpen);
+                if (open < 0) break;
+                var close = prompt.IndexOf("</" + name + ">", afterOpen, StringComparison.Ordinal);
+                if (close < 0) { pos = afterOpen; continue; }
+                var end = close + name.Length + 3;
+                AddProse(prompt[pos..open]);
+                parts.Add((name, prompt[open..end]));
+                pos = end;
+            }
+            if (parts.Count == 0) { parts.Add((string.Empty, prompt)); return parts; }
+            AddProse(prompt[Math.Min(pos, prompt.Length)..]);
+            return parts;
+
+            void AddProse(string text) { if (!string.IsNullOrWhiteSpace(text)) parts.Add((string.Empty, text.Trim())); }
+        }
+
+        private static int FindOpenTag(string s, int start, out string name, out int after)
+        {
+            for (var i = s.IndexOf('<', start); i >= 0 && i + 2 < s.Length; i = s.IndexOf('<', i + 1))
+            {
+                // Only a tag that begins its line is a section heading.
+                if (i > 0 && s[i - 1] != '\n') continue;
+                var j = i + 1;
+                while (j < s.Length && (char.IsLetterOrDigit(s[j]) || s[j] is '_' or '-')) j++;
+                if (j == i + 1 || j >= s.Length || s[j] != '>') continue;
+                name = s[(i + 1)..j]; after = j + 1;
+                return i;
+            }
+            name = string.Empty; after = s.Length;
+            return -1;
+        }
+
+        // ---- plumbing -------------------------------------------------------------------------------------
+
+        private void Add(Draft d)
+        {
+            d.Turn = Math.Max(0, _turn);
+            if (_open is null) { d.From = _request; _cur = _cur.Add(d.Cat, d.Tokens); }
+            else { d.From = _request + 1; d.OutputOf ??= null; _pending = _pending.Add(d.Cat, d.Tokens); }
+            if (!d.Measured) _unmeasured++;
+            _drafts.Add(d);
+        }
+
+        private OpenStep EnsureStep(ChatMessageNode node, DateTimeOffset at)
+        {
+            if (_open is not null) return _open;
+            _open = new() { Index = _request, Turn = Math.Max(0, _turn), NodeId = node.Id, Started = at, Context = _cur };
+            return _open;
+        }
+
+        private void CloseStep(DateTimeOffset? finished)
+        {
+            if (_open is not { } step) return;
+            step.Finished = finished;
+            _steps.Add(step);
+            _stepPending.Add(_pending);
+            _cur = _cur.Plus(_pending);
+            _pending = Mix.Zero;
+            _open = null;
+            _request++;
+        }
+
+        private void Event(EventKind kind, DateTimeOffset at, string title, string? detail, long? delta, Guid? node) =>
+            _events.Add(new(kind, at, _open?.Index ?? _request, Math.Max(0, _turn), title, detail, delta, node));
+
+        private void SetTurnBrief(string text)
+        {
+            if (_turns.Count > 0 && _turns[^1].UserBrief.Length == 0) _turns[^1] = _turns[^1] with { UserBrief = Brief(text, 200) };
+        }
+
+        internal static string Brief(string? text, int max = 120)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            var sb = new StringBuilder(Math.Min(text.Length, max));
+            var space = false;
+            foreach (var ch in text)
+            {
+                if (char.IsWhiteSpace(ch)) { space = sb.Length > 0; continue; }
+                if (space) { sb.Append(' '); space = false; }
+                sb.Append(ch);
+                if (sb.Length >= max) { sb.Append('…'); break; }
+            }
+            return sb.ToString();
+        }
+
+        // ---- user -----------------------------------------------------------------------------------------
+
+        private void ReadUser(ChatMessageNode node, UserChatMessage user, int pos)
+        {
+            var steer = !node.IsTurnStart;
+            if (steer && _turns.Count > 0)
+            {
+                _turns[^1] = _turns[^1] with { Steered = true };
+                Event(EventKind.Steer, node.CreatedAt, Tr.Of("轮内追加输入", "Mid-turn input"), Brief(user.Content, 80), null, node.Id);
+            }
+            var content = user.Content;
+            if (content.Length > 0)
+            {
+                Add(new() { Key = $"{node.Id:N}", Cat = Cat.User, Kind = ItemKind.UserText, Title = steer ? Tr.Of("追加输入", "Steered input") : Tr.Of("用户消息", "User message"),
+                    Detail = Brief(content), Tokens = counter.CountText(user, content), Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(content) });
+                if (!steer) SetTurnBrief(content);
+            }
+            if (user is UserStrategyChatMessage { Strategy.Body: { Length: > 0 } body } strategy)
+            {
+                _unmeasured++;
+                Add(new() { Key = $"{node.Id:N}.strategy", Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("策略模板", "Strategy template"),
+                    Detail = Tr.Of("按模板原文估算，渲染结果可能不同", "Estimated from the template; the rendered text may differ"),
+                    Tokens = counter.CountText(strategy.Strategy, body), Measured = false, Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(body) });
+            }
+            var attachments = user.Attachments;
+            long injected = 0;
+            for (var a = 0; a < attachments.Count; a++)
+            {
+                var d = AttachmentDraft(attachments[a], $"{node.Id:N}.a{a}", node, pos);
+                if (d is null) continue;
+                Add(d);
+                injected += d.Tokens;
+            }
+            if (attachments.Count > 0)
+                Event(EventKind.Inject, node.CreatedAt, Tr.Of($"附件 ×{attachments.Count}", $"Attachments ×{attachments.Count}"), null, injected, node.Id);
+        }
+
+        private Draft? AttachmentDraft(ChatAttachment attachment, string key, ChatMessageNode node, int pos)
+        {
+            try
+            {
+                switch (attachment)
+                {
+                    case TextSelectionAttachment s:
+                    {
+                        var element = Render(s.Content);
+                        var text = element.Length > 0 ? s.Text + "\n\n" + element : s.Text;
+                        return new() { Key = key, Cat = Cat.Injected, Kind = ItemKind.Attachment, Title = Tr.Of("选中文本", "Text selection"), Detail = Brief(s.Text, 80),
+                            Tokens = counter.CountText(s, text) + 24, Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(text) };
+                    }
+                    case VisualElementAttachment v:
+                    {
+                        var text = Render(v.Content);
+                        return new() { Key = key, Cat = Cat.Injected, Kind = ItemKind.Attachment, Title = Tr.Of("界面元素", "Visual element"), Detail = Brief(text, 80),
+                            Tokens = counter.CountText(v, text) + 12, Measured = v.Content is not null, Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(text) };
+                    }
+                    case TextAttachment t:
+                        return new() { Key = key, Cat = Cat.Injected, Kind = ItemKind.Attachment, Title = Tr.Of("文本附件", "Text attachment"), Detail = Brief(t.Text, 80),
+                            Tokens = counter.CountText(t, t.Text) + 12, Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(t.Text) };
+                    case FileAttachment f:
+                    {
+                        var name = Path.GetFileName(f.FilePath);
+                        var descriptor = $"{f.FilePath} {f.MimeType} {f.Description}";
+                        if (f.IsImage) _images++;
+                        return new() { Key = key, Cat = Cat.Injected, Kind = f.IsImage ? ItemKind.Image : ItemKind.Attachment, Title = name.Length > 0 ? name : f.MimeType,
+                            Detail = f.IsImage ? Tr.Of("图像像素未计入估算", "Image pixels are not estimated") : f.MimeType, Tag = Path.GetExtension(f.FilePath).TrimStart('.'),
+                            Tokens = counter.CountText(f, descriptor) + 28, Measured = !f.IsImage, Time = node.CreatedAt, NodeId = node.Id, Pos = pos,
+                            Load = () => new(descriptor) };
+                    }
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) { _unmeasured++; }
+            return null;
+        }
+
+        private static string Render(PromptNode? node)
+        {
+            try { return node?.ToString() ?? string.Empty; }
+            catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or NotSupportedException) { return string.Empty; }
+        }
+
+        // ---- assistant ------------------------------------------------------------------------------------
+
+        private void ReadAssistant(ChatMessageNode node, AssistantChatMessage message, int pos, IReadOnlyList<ChatMessageNode> path, int depth, ChatData data)
+        {
+            var spans = message.Items;
+            var cursor = message.CreatedAt;
+            double accounted = 0;
+            for (var s = 0; s < spans.Count; s++)
+            {
+                var span = spans[s];
+                var key = $"{node.Id:N}.{s}";
+                double Length() => span.FinishedAt is { } f && f > span.CreatedAt ? (f - span.CreatedAt).TotalSeconds : 0;
+                switch (span)
+                {
+                    case AssistantChatMessageReasoningSpan reasoning:
+                    {
+                        var step = Begin(span.CreatedAt);
+                        var buffer = reasoning.ReasoningMarkdownBuilder;
+                        var tokens = counter.Count(buffer);
+                        var hidden = buffer.Length == 0;
+                        step.Reasoning += tokens;
+                        Add(new() { Key = key, Cat = Cat.Reasoning, Kind = ItemKind.Thinking, Title = Tr.Of("思考", "Thinking"),
+                            Detail = hidden ? Tr.Of("受保护的推理内容", "Protected reasoning") : Brief(buffer.GetPrefix(160)), Tokens = tokens, Measured = !hidden,
+                            OutputOf = step.Index, Time = span.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(buffer.CaptureSnapshot().Text) });
+                        _thinking += Length(); accounted += Length();
+                        break;
+                    }
+                    case AssistantChatMessageTextSpan text:
+                    {
+                        var buffer = text.ContentMarkdownBuilder;
+                        if (buffer.Length == 0) break;
+                        var step = Begin(span.CreatedAt);
+                        var tokens = counter.Count(buffer);
+                        step.Answer += tokens;
+                        var brief = Brief(buffer.GetPrefix(200));
+                        step.Response.Add(brief);
+                        Add(new() { Key = key, Cat = Cat.Answer, Kind = ItemKind.Answer, Title = Tr.Of("回复", "Answer"), Detail = brief, Tokens = tokens,
+                            OutputOf = step.Index, Time = span.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(buffer.CaptureSnapshot().Text) });
+                        _answering += Length(); accounted += Length();
+                        break;
+                    }
+                    case AssistantChatMessageImageSpan { ImageOutput: { } image }:
+                    {
+                        var step = Begin(span.CreatedAt);
+                        _images++;
+                        Add(new() { Key = key, Cat = Cat.Answer, Kind = ItemKind.Image, Title = Tr.Of("生成的图像", "Generated image"), Detail = Path.GetFileName(image.FilePath),
+                            Measured = false, OutputOf = step.Index, Time = span.CreatedAt, NodeId = node.Id, Pos = pos });
+                        break;
+                    }
+                    case AssistantChatMessageVisualContextResetSpan reset:
+                        Add(new() { Key = key, Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("视觉上下文重置", "Visual context reset"),
+                            Tokens = counter.CountText(reset.Message, reset.Message.Content), Time = span.CreatedAt, NodeId = node.Id, Pos = pos,
+                            Load = () => new(reset.Message.Content) });
+                        break;
+                    case AssistantChatMessageFunctionCallSpan { Items.Count: > 0 } calls:
+                    {
+                        var step = Begin(span.CreatedAt);
+                        var groups = calls.Items;
+                        DateTimeOffset? first = null, last = null;
+                        var busy = false;
+                        for (var g = 0; g < groups.Count; g++)
+                        {
+                            var group = groups[g];
+                            if (group.Calls.IsDefaultOrEmpty) continue;
+                            ReadCalls(node, group, $"{key}.{g}", pos, step, depth, data);
+                            first = first is null || group.CreatedAt < first ? group.CreatedAt : first;
+                            if (group.IsBusy) busy = true;
+                            else last = last is null || group.FinishedAt > last ? group.FinishedAt : last;
+                        }
+                        if (first is { } start)
+                        {
+                            var args = Math.Clamp((start - span.CreatedAt).TotalSeconds, 0, 3600);
+                            _toolArgs += args; accounted += args;
+                            if (!busy && last is { } end && end > start)
+                            {
+                                var run = (end - start).TotalSeconds;
+                                step.ToolSeconds += run; _toolRuns += run; accounted += run;
+                            }
+                        }
+                        var finished = busy ? null : last ?? span.FinishedAt;
+                        CloseStep(finished);
+                        if (finished is { } done) cursor = done;
+                        break;
+                    }
+                }
+            }
+            var completed = !message.IsBusy && message.FinishedAt > message.CreatedAt;
+            CloseStep(completed ? message.FinishedAt : null);
+            if (completed) _other += Math.Max(0, (message.FinishedAt - message.CreatedAt).TotalSeconds - accounted - _waitingOf);
+            _waitingOf = 0;
+            if (message.IsCanceled) Event(EventKind.Canceled, message.FinishedAt, Tr.Of("回复已停止", "Reply stopped"), null, null, node.Id);
+            else if (message.ErrorMessageKey is not null || message.Error is not null)
+                Event(EventKind.Error, completed ? message.FinishedAt : node.CreatedAt, Tr.Of("回复出错", "Reply failed"), message.Error?.GetType().Name, null, node.Id);
+
+            OpenStep Begin(DateTimeOffset at)
+            {
+                if (_open is null)
+                {
+                    var wait = Math.Clamp((at - cursor).TotalSeconds, 0, 1800);
+                    _waiting += wait; accounted += 0; _waitingOf += wait;
+                }
+                return EnsureStep(node, at < cursor ? at : cursor);
+            }
+        }
+
+        private double _waitingOf;
+
+        private void ReadCalls(ChatMessageNode node, FunctionCallChatMessage group, string key, int pos, OpenStep step, int depth, ChatData data)
+        {
+            var calls = group.Calls;
+            var results = group.Results;
+            var blocks = Flatten(group.DisplayBlocks).ToArray();
+            var subagents = blocks.OfType<ChatPluginSubagentDisplayBlock>().ToArray();
+            var subagentIndex = 0;
+            var share = group.IsBusy ? 0 : group.ElapsedSeconds / Math.Max(1, calls.Length);
+            for (var c = 0; c < calls.Length; c++)
+            {
+                var call = calls[c];
+                var name = call.FunctionName ?? "?";
+                var args = call.Arguments;
+                var json = TokenCounter.Json(args);
+                var argTokens = counter.Count(call, 0, () => name + json) + 6;
+                var result = call.Id is { Length: > 0 } id ? results.FirstOrDefault(r => r.CallId == id) : null;
+                var failed = group.ErrorMessageKey is not null && calls.Length == 1 || result?.Result is ToolContentResult { IsError: true };
+                bool? ok = result is null ? group.IsBusy ? null : false : !failed;
+                var brief = ToolBrief(name, args);
+                step.Calls += argTokens; step.Tools++;
+                step.Response.Add(brief.Length > 0 ? $"{name} · {brief}" : name);
+                var callKey = $"{key}.c{c}";
+                Add(new() { Key = callKey, Cat = Cat.ToolCalls, Kind = ItemKind.ToolCall, Title = name, Detail = brief, Tag = call.PluginName, Tokens = argTokens,
+                    OutputOf = step.Index, Time = group.CreatedAt, NodeId = node.Id, Pos = pos, Ok = ok, Load = () => new(json, Fields(args)) });
+
+                var resultTokens = 0;
+                var resultKey = $"{key}.r{c}";
+                var skill = name == "read_file" && IsSkillPath(Arg(args, "path"));
+                if (result is not null)
+                {
+                    var record = result;
+                    resultTokens = counter.Count(record, 0, () => ResultText(record)) + 4;
+                    Add(new() { Key = resultKey, Cat = skill ? Cat.Skills : Cat.ToolResults, Kind = skill ? ItemKind.SkillLoad : ItemKind.ToolResult, Title = name, Detail = brief,
+                        Tag = call.PluginName, Tokens = resultTokens, Time = group.IsBusy ? group.CreatedAt : group.FinishedAt, NodeId = node.Id, Pos = pos, Ok = ok,
+                        Load = () => new(ResultText(record), Fields(args)) });
+                    foreach (var image in ResultImages(record))
+                    {
+                        _images++;
+                        Add(new() { Key = $"{resultKey}.i{_images}", Cat = Cat.ToolResults, Kind = ItemKind.Image, Title = image.Name, Detail = image.Detail, Tag = name,
+                            Measured = false, Time = group.FinishedAt, NodeId = node.Id, Pos = pos });
+                    }
+                }
+                else if (!group.IsBusy)
+                {
+                    // The host synthesizes an error result for a call that never returned.
+                    resultTokens = 60;
+                    Add(new() { Key = resultKey, Cat = Cat.ToolResults, Kind = ItemKind.ToolResult, Title = name, Detail = Tr.Of("没有返回结果", "No result returned"),
+                        Tokens = resultTokens, Time = group.FinishedAt, NodeId = node.Id, Pos = pos, Ok = false });
+                }
+
+                var stat = _tools.GetValueOrDefault(name) ?? new ToolStat(name, call.PluginName, 0, 0, 0, 0, 0, group.CreatedAt);
+                _tools[name] = stat with { Calls = stat.Calls + 1, Failures = stat.Failures + (ok == false ? 1 : 0), ResultTokens = stat.ResultTokens + resultTokens,
+                    ArgTokens = stat.ArgTokens + argTokens, Seconds = stat.Seconds + share, Latest = group.CreatedAt > stat.Latest ? group.CreatedAt : stat.Latest };
+
+                ChatData? child = null;
+                if (name == "run_subagent" && subagentIndex < subagents.Length) child = subagents[subagentIndex++].ChatData;
+                Activity(name, args, group, blocks, step, ok, resultTokens, resultKey, skill, child, depth);
+            }
+        }
+
+        private static IEnumerable<ChatPluginDisplayBlock> Flatten(IEnumerable<ChatPluginDisplayBlock> blocks)
+        {
+            foreach (var block in blocks)
+            {
+                yield return block;
+                if (block is ChatPluginContainerDisplayBlock container)
+                    foreach (var child in Flatten(container.Children)) yield return child;
+            }
+        }
+
+        internal static string? Arg(IReadOnlyDictionary<string, object?>? args, string name) =>
+            args is not null && args.TryGetValue(name, out var value) ? value switch
+            {
+                string s => s,
+                JsonElement { ValueKind: JsonValueKind.String } e => e.GetString(),
+                JsonElement { ValueKind: JsonValueKind.Undefined or JsonValueKind.Null } => null,
+                JsonElement e => e.GetRawText(),
+                null => null,
+                _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)
+            } : null;
+
+        internal static IReadOnlyList<string> ArgList(IReadOnlyDictionary<string, object?>? args, string name)
+        {
+            if (args is null || !args.TryGetValue(name, out var value) || value is null) return [];
+            if (value is string single) return [single];
+            if (value is JsonElement { ValueKind: JsonValueKind.Array } array)
+                return array.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToArray();
+            if (value is JsonElement { ValueKind: JsonValueKind.String } text) return [text.GetString()!];
+            if (value is System.Collections.IEnumerable list) return list.Cast<object?>().Select(o => o?.ToString()).OfType<string>().ToArray();
+            return [];
+        }
+
+        private static List<KeyValuePair<string, string>>? Fields(IReadOnlyDictionary<string, object?>? args)
+        {
+            if (args is null || args.Count == 0) return null;
+            var list = new List<KeyValuePair<string, string>>(args.Count);
+            foreach (var key in args.Keys) list.Add(new(key, Arg(args, key) ?? "null"));
+            return list;
+        }
+
+        internal static string ToolBrief(string name, IReadOnlyDictionary<string, object?>? args)
+        {
+            string? text = name switch
+            {
+                "execute_in_terminal" => Arg(args, "description") ?? Arg(args, "command"),
+                "read_file" or "get_file_info" or "search_files" => Arg(args, "path"),
+                "search_file_content" => $"{Arg(args, "pattern")} @ {Arg(args, "path")}",
+                "apply_patch" => string.Join(", ", PatchFiles(Arg(args, "patch")).Select(f => Path.GetFileName(f.Path)).Take(3)),
+                "web_search" => Arg(args, "query"),
+                "web_extract" => ArgList(args, "urls").FirstOrDefault(),
+                "view_image" => ArgList(args, "paths").FirstOrDefault(),
+                "run_subagent" => Arg(args, "title"),
+                _ => Arg(args, "description") ?? Arg(args, "title") ?? Arg(args, "query") ?? Arg(args, "path") ?? Arg(args, "action")
+            };
+            if (string.IsNullOrWhiteSpace(text) && args is not null)
+                text = args.Keys.Select(k => Arg(args, k)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+            return Brief(text, 110);
+        }
+
+        internal static bool IsSkillPath(string? path) => path is { Length: > 0 } &&
+            (path.EndsWith("SKILL.md", StringComparison.OrdinalIgnoreCase) ||
+             path.Contains("/skills/", StringComparison.OrdinalIgnoreCase) || path.Contains("\\skills\\", StringComparison.OrdinalIgnoreCase));
+
+        internal static string ResultText(ToolResultRecord record)
+        {
+            try
+            {
+                var value = record.Result is ChatFunctionResult structured ? structured.Value : record.Result;
+                switch (value)
+                {
+                    case null: return string.Empty;
+                    case string s: return s;
+                    case ToolContentResult rich:
+                    {
+                        var sb = new StringBuilder();
+                        foreach (var block in rich.Blocks)
+                        {
+                            var text = block switch
+                            {
+                                ToolContentBlock.Text t => t.Value,
+                                ToolContentBlock.Json j => j.Value.GetRawText(),
+                                ToolContentBlock.SpillOutput spill => $"{spill.Description}\n{spill.HeadPreview}\n[… {spill.TotalChars:N0} chars spilled to {spill.RelativePath} …]\n{spill.TailPreview}",
+                                ToolContentBlock.Uri u => u.Address,
+                                ToolContentBlock.File f when (uint)f.Index < (uint)record.Files.Length => $"[Attachment: {record.Files[f.Index].MimeType}]",
+                                _ => null
+                            };
+                            if (text is null) continue;
+                            if (sb.Length > 0) sb.Append('\n');
+                            sb.Append(text);
+                        }
+                        if (rich.IsError is true) sb.Append("\nThe tool reported an error.");
+                        return sb.ToString();
+                    }
+                    case FileAttachment file: return $"{file.FilePath} {file.MimeType} {file.Description}";
+                    case JsonElement json: return json.ValueKind == JsonValueKind.Undefined ? string.Empty : json.GetRawText();
+                    default: return value.ToString() ?? string.Empty;
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or NotSupportedException) { return string.Empty; }
+        }
+
+        private static IEnumerable<(string Name, string Detail)> ResultImages(ToolResultRecord record)
+        {
+            switch (record.Result)
+            {
+                case ViewImageFunctionResult views:
+                    foreach (var item in views.Items.OfType<ViewImageItem.Success>())
+                        yield return (Path.GetFileName(item.SourcePath), $"{item.Width}×{item.Height}");
+                    break;
+                case VisualAttachmentFunctionResult { Content: { IsImage: true } shot }:
+                    yield return (Tr.Of("界面截图", "Screenshot"), shot.MimeType);
+                    break;
+            }
+            foreach (var file in record.Files)
+                if (file.Attachment.IsImage) yield return (Tr.Of("工具图像", "Tool image"), file.MimeType);
+        }
+
+        // ---- activity -------------------------------------------------------------------------------------
+
+        private void Activity(string name, IReadOnlyDictionary<string, object?>? args, FunctionCallChatMessage group, ChatPluginDisplayBlock[] blocks,
+            OpenStep step, bool? ok, int resultTokens, string resultKey, bool skill, ChatData? child, int depth)
+        {
+            var at = group.CreatedAt;
+            void File(string? path, FileUse use, int added = 0, int removed = 0)
+            {
+                if (string.IsNullOrWhiteSpace(path)) return;
+                if (!_files.TryGetValue(path, out var ops)) _files[path] = ops = [];
+                ops.Add(new(use, name, step.Index, step.Turn, at, ok, added, removed, resultKey));
+            }
+            switch (name)
+            {
+                case "read_file":
+                    File(Arg(args, "path"), FileUse.Read);
+                    if (skill)
+                    {
+                        _skillLoads++;
+                        Event(EventKind.SkillLoad, at, SkillName(Arg(args, "path")!), Arg(args, "path"), resultTokens, null);
+                    }
+                    break;
+                case "get_file_info": File(Arg(args, "path"), FileUse.Read); break;
+                case "view_image": foreach (var p in ArgList(args, "paths")) File(p, FileUse.Image); break;
+                case "search_files": File(Arg(args, "path"), FileUse.Search); break;
+                case "search_file_content":
+                    File(Arg(args, "path"), FileUse.Search);
+                    foreach (var refs in blocks.OfType<ChatPluginFileReferencesDisplayBlock>())
+                    foreach (var r in refs.References)
+                        if (!r.IsDirectory && r.FullPath != Arg(args, "path")) File(r.FullPath, FileUse.Search);
+                    break;
+                case "apply_patch":
+                {
+                    var files = PatchFiles(Arg(args, "patch"));
+                    if (files.Count == 0)
+                        foreach (var diff in blocks.OfType<ChatPluginFileDifferenceDisplayBlock>()) File(diff.FilePath, FileUse.Write, diff.AddedLineCount, diff.RemovedLineCount);
+                    foreach (var f in files) File(f.Path, FileUse.Write, f.Added, f.Removed);
+                    break;
+                }
+                case "execute_in_terminal":
+                {
+                    var command = Arg(args, "command") ?? string.Empty;
+                    var terminal = blocks.OfType<ChatPluginTerminalDisplayBlock>().FirstOrDefault(b => b.Command == command)
+                        ?? blocks.OfType<ChatPluginTerminalDisplayBlock>().FirstOrDefault();
+                    double? seconds = terminal?.FinishedAt is { } f ? Math.Max(0, (f - terminal.CreatedAt).TotalSeconds) : group.IsBusy ? null : group.ElapsedSeconds;
+                    var exit = terminal?.ExitCode;
+                    _commands.Add(new(command, Arg(args, "description"), name, step.Index, step.Turn, at, seconds, exit,
+                        exit is { } code ? code == 0 && ok != false : ok, group.IsBusy && terminal?.FinishedAt is null, Programs(command), resultKey));
+                    break;
+                }
+                case "execute_applescript":
+                    _commands.Add(new(Arg(args, "script") ?? string.Empty, Arg(args, "description"), name, step.Index, step.Turn, at,
+                        group.IsBusy ? null : group.ElapsedSeconds, null, ok, group.IsBusy, ["osascript"], resultKey));
+                    break;
+                case "officecli":
+                    _commands.Add(new("officecli " + Arg(args, "commandLine"), null, name, step.Index, step.Turn, at,
+                        group.IsBusy ? null : group.ElapsedSeconds, null, ok, group.IsBusy, ["officecli"], resultKey));
+                    break;
+                case "web_search": _web.Add(new(true, Arg(args, "query") ?? string.Empty, step.Index, step.Turn, at, ok, resultTokens)); break;
+                case "web_extract":
+                {
+                    var urls = ArgList(args, "urls");
+                    foreach (var url in urls) _web.Add(new(false, url, step.Index, step.Turn, at, ok, resultTokens / Math.Max(1, urls.Count)));
+                    break;
+                }
+                case "run_subagent" when child is not null && depth < MaxDepth:
+                {
+                    var info = Subagent(child, Arg(args, "title") ?? string.Empty, Arg(args, "prompt") ?? string.Empty, step, ok, depth + 1);
+                    _agents.Add(info);
+                    Event(EventKind.Subagent, at, info.Title, Tr.Of($"{info.Steps} 步 · {info.Tools} 次工具", $"{info.Steps} steps · {info.Tools} tools"), resultTokens, null);
+                    break;
+                }
+            }
+        }
+
+        private static string SkillName(string path)
+        {
+            var dir = Path.GetFileName(Path.GetDirectoryName(path.Replace('\\', '/')) ?? string.Empty);
+            var file = Path.GetFileName(path);
+            return file.Equals("SKILL.md", StringComparison.OrdinalIgnoreCase) && dir.Length > 0 ? dir : file;
+        }
+
+        private AgentInfo Subagent(ChatData child, string title, string prompt, OpenStep parent, bool? ok, int depth)
+        {
+            var inner = new Run(owner, counter, usageOf, token).Execute(child, PrefixContent.None, depth);
+            _agents.AddRange(inner.Agents);
+            long input = 0, cached = 0, output = 0, reasoning = 0;
+            DateTimeOffset started = child.Metadata.DateCreated; DateTimeOffset? finished = null;
+            var running = false; var failed = ok == false; string report = string.Empty;
+            foreach (var node in child.SelectedNodes)
+            {
+                if (!node.IsMessageLoaded || node.Message is not AssistantChatMessage a) continue;
+                var u = a.UsageDetails;
+                input += u.InputTokenCount; cached += u.CachedInputTokenCount; output += u.OutputTokenCount; reasoning += u.ReasoningTokenCount;
+                if (a.IsBusy) running = true; else if (a.FinishedAt > started) finished = a.FinishedAt;
+                if (a.ErrorMessageKey is not null || a.Error is not null) failed = true;
+                var text = a.ToString();
+                if (text.Length > 0) report = text;
+            }
+            var usage = usageOf?.Invoke(child);
+            return new(child.Metadata.Id, title.Length > 0 ? title : child.Metadata.Topic ?? Tr.Of("子代理", "Subagent"), parent.Index, parent.Turn, started,
+                running ? null : finished, running, failed && !running, inner.Current, inner.Steps.Length, inner.ToolCalls, input, cached, output, reasoning,
+                usage?.ModelId, Brief(prompt, 240), Brief(report, 600), depth)
+            { ContextLimit = usage?.ContextLimit, LastInput = usage?.TotalTokenCount };
+        }
+
+        internal sealed record PatchFile(string Path, int Added, int Removed);
+
+        /// <summary>Reads file operations and line counts from the host patch grammar.</summary>
+        internal static List<PatchFile> PatchFiles(string? patch)
+        {
+            var files = new List<PatchFile>();
+            if (string.IsNullOrEmpty(patch)) return files;
+            string? path = null; int added = 0, removed = 0;
+            foreach (var raw in patch.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                if (line.StartsWith("*** ", StringComparison.Ordinal))
+                {
+                    var head = line.AsSpan(4);
+                    string? next = null;
+                    foreach (var op in (ReadOnlySpan<string>)["Add File: ", "Update File: ", "Delete File: "])
+                        if (head.StartsWith(op, StringComparison.Ordinal)) next = head[op.Length..].Trim().ToString();
+                    if (next is not null) { Flush(); path = next; }
+                    else if (head.StartsWith("Move to: ", StringComparison.Ordinal) && path is not null) path = head[9..].Trim().ToString();
+                    else if (head.StartsWith("End Patch", StringComparison.Ordinal)) Flush();
+                    continue;
+                }
+                if (path is null || line.StartsWith("@@", StringComparison.Ordinal)) continue;
+                if (line.StartsWith('+')) added++; else if (line.StartsWith('-')) removed++;
+            }
+            Flush();
+            return files;
+
+            void Flush()
+            {
+                if (path is not null) files.Add(new(path, added, removed));
+                path = null; added = removed = 0;
+            }
+        }
+
+        private static readonly HashSet<string> Wrappers = new(StringComparer.Ordinal) { "sudo", "env", "time", "nohup", "exec", "command", "then", "do", "else", "!" , "(", "{" };
+
+        /// <summary>The executables of a shell line, one per pipeline or sequence segment.</summary>
+        internal static ImmutableArray<string> Programs(string command)
+        {
+            var list = ImmutableArray.CreateBuilder<string>();
+            // Redirections such as 2>&1 or >out.txt are not programs and would split a segment in two.
+            command = System.Text.RegularExpressions.Regex.Replace(command, @"\d*[<>]+&?\d*", " ");
+            foreach (var segment in command.Split(['\n', ';', '|', '&'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                foreach (var word in segment.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var w = word.TrimStart('(', '{');
+                    if (w.Length == 0 || Wrappers.Contains(w) || w[0] is '#' or '-' or '>' or '<' or '"' or '\'' or '$' or '[') { if (w.StartsWith('#')) break; if (w.Length == 0 || Wrappers.Contains(w)) continue; break; }
+                    if (w.Contains('=') && !w.Contains('/') && char.IsLetter(w[0])) continue; // VAR=value prefix
+                    var program = Path.GetFileName(w.TrimEnd(')', '}'));
+                    if (program.Length is > 0 and <= 40 && program is not ("if" or "for" or "while" or "fi" or "done" or "esac" or "case")) list.Add(program);
+                    break;
+                }
+            }
+            return list.ToImmutable();
+        }
+
+        // ---- compaction -----------------------------------------------------------------------------------
+
+        private void ReadCompression(ChatMessageNode node, ContextCompressionChatMessage compression, int pos, IReadOnlyList<ChatMessageNode> path, int contextLimit)
+        {
+            if (!compression.HasSummary)
+            {
+                if (compression.ErrorMessageKey is not null)
+                    Event(EventKind.CompactionFailed, compression.FinishedAt ?? node.CreatedAt, Tr.Of("上下文压缩失败", "Compaction failed"), Trigger(compression.Trigger), null, node.Id);
+                return;
+            }
+            var anchor = -1;
+            if (compression.CoveredThroughNodeId != Guid.Empty)
+            {
+                for (var i = 0; i < path.Count; i++) if (path[i].Id == compression.CoveredThroughNodeId) { anchor = i; break; }
+                if (anchor < 0 || anchor >= pos) return; // The host ignores a summary whose anchor is not on this branch.
+            }
+            var budget = contextLimit > 0 ? Math.Min(RetainedUserTokens, (int)(contextLimit * 0.1)) : 0;
+            long removed = 0, retained = 0;
+            for (var i = _drafts.Count - 1; i >= 0; i--)
+            {
+                var d = _drafts[i];
+                if (d.Pos < 0 || d.To != ContextItem.Open) continue;
+                var covered = d.Pos <= anchor || d.Kind == ItemKind.Summary;
+                if (!covered) continue;
+                // The host re-sends recent user text after the summary, newest first, within a budget.
+                if (d is { Kind: ItemKind.UserText, Cat: Cat.User } && budget > 0)
+                {
+                    if (d.Tokens <= budget) { budget -= d.Tokens; retained += d.Tokens; continue; }
+                    var kept = budget; budget = 0; retained += kept;
+                    d.To = _request; removed += d.Tokens; _cur = _cur.Add(d.Cat, -d.Tokens);
+                    var partial = new Draft { Key = d.Key + ".kept", Cat = Cat.User, Kind = ItemKind.UserText, Title = Tr.Of("保留的用户原文（截断）", "Retained user text (truncated)"),
+                        Detail = d.Detail, Tokens = kept, Time = d.Time, NodeId = d.NodeId, Pos = pos, Load = d.Load };
+                    Add(partial);
+                    continue;
+                }
+                d.To = _request; removed += d.Tokens; _cur = _cur.Add(d.Cat, -d.Tokens);
+            }
+            var text = compression.ToString();
+            var tokens = counter.CountText(compression, text);
+            Add(new() { Key = $"{node.Id:N}", Cat = Cat.Injected, Kind = ItemKind.Summary, Title = Tr.Of("对话摘要", "Conversation summary"), Detail = Brief(compression.Summary, 110),
+                Tokens = tokens, Time = compression.FinishedAt ?? node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(text) });
+            var before = compression.ReportedTotalTokensBefore is > 0 and { } b ? Tr.Of($"压缩前 {b:N0} 词元", $"{b:N0} tokens before") : null;
+            Event(EventKind.Compaction, compression.FinishedAt ?? node.CreatedAt, Trigger(compression.Trigger), before, tokens - removed + 0, node.Id);
+            _ = retained;
+        }
+
+        private static string Trigger(ContextCompressionTrigger trigger) => trigger switch
+        {
+            ContextCompressionTrigger.Manual => Tr.Of("手动压缩", "Manual compaction"),
+            ContextCompressionTrigger.Automatic => Tr.Of("自动压缩", "Automatic compaction"),
+            _ => Tr.Of("超长恢复压缩", "Recovery compaction")
+        };
+
+        private bool ApplyRoundLimit(int rounds)
+        {
+            if (rounds < 0 || _turn + 1 <= rounds + 1) return false;
+            var firstKept = _turn + 1 - (rounds + 1);
+            var any = false;
+            foreach (var d in _drafts)
+            {
+                if (d.Pos < 0 || d.To != ContextItem.Open || d.Turn >= firstKept || d.Kind == ItemKind.Summary) continue;
+                d.To = _request; _cur = _cur.Add(d.Cat, -d.Tokens); any = true;
+            }
+            return any;
+        }
+
+        // ---- result ---------------------------------------------------------------------------------------
+
+        private SessionAnalysis Build(ChatData data, PrefixContent prefix, bool limited)
+        {
+            var items = _drafts.Select(d => new ContextItem(d.Key, d.Cat, d.Kind, d.Title, d.Detail, d.Tokens, d.Measured, d.From, d.To, d.OutputOf, d.Turn,
+                d.Time, d.NodeId, d.Ok, d.Load) { Tag = d.Tag }).ToImmutableArray();
+            var inputs = items.Where(i => i.OutputOf is null && i.NodeId is not null).ToLookup(i => i.From);
+            var flags = _events.ToLookup(e => e.Step, e => e.Kind);
+            var steps = ImmutableArray.CreateBuilder<StepInfo>(_steps.Count);
+            var previous = Mix.Zero;
+            for (var i = 0; i < _steps.Count; i++)
+            {
+                var s = _steps[i];
+                var entering = inputs[s.Index].Select(x => x.Kind is ItemKind.ToolResult or ItemKind.SkillLoad ? x.Title : x.Title).Distinct().ToArray();
+                var inBrief = entering.Length == 0 ? string.Empty : string.Join(" · ", entering.Take(3)) + (entering.Length > 3 ? $" +{entering.Length - 3}" : string.Empty);
+                var response = s.Response.Count == 0 ? string.Empty : s.Response[0] + (s.Response.Count > 1 ? $" +{s.Response.Count - 1}" : string.Empty);
+                var inTurn = i - (_turns.Count > s.Turn ? StepsBefore(s.Turn) : 0);
+                steps.Add(new(s.Index, s.Turn, inTurn, s.NodeId, s.Started, s.Finished, s.Context, s.Context.Minus(previous), s.Reasoning, s.Answer, s.Calls,
+                    s.Tools, s.ToolSeconds, inBrief, response, [.. flags[s.Index].Distinct()]));
+                previous = s.Context;
+            }
+            var turns = _turns.Select(t => t with { StepCount = _steps.Count(s => s.Turn == t.Index) }).ToImmutableArray();
+            var files = _files.Select(p => new FileActivity(p.Key, [.. p.Value])).OrderByDescending(f => f.Latest).ToImmutableArray();
+            var sys = items.Where(i => i.Cat == Cat.System && i.NodeId is null).Sum(i => i.Tokens);
+            var skills = items.Where(i => i.Kind == ItemKind.SkillCatalog).Sum(i => i.Tokens);
+            var toolItems = items.Where(i => i.Cat == Cat.Tools).ToArray();
+            var info = new PrefixInfo(prefix.Source, sys, skills, toolItems.Sum(i => i.Tokens), prefix.Tools.Count > 0 ? prefix.Tools.Count : prefix.ToolCount ?? 0,
+                prefix.Model, prefix.Note);
+            return new(data.Metadata.Id, data.Metadata.Topic ?? string.Empty, DateTimeOffset.UtcNow, data.BranchRevision, items, steps.ToImmutable(), turns,
+                [.. _events.OrderBy(e => e.Time)], files, [.. _commands], [.. _web], [.. _tools.Values.OrderByDescending(t => t.Calls)], [.. _agents],
+                _cur, new(_waiting, _thinking, _answering, _toolArgs, _toolRuns, _other), info,
+                new(data.SelectedNodes.Count - 1, _unloaded, _unmeasured, _images, limited), _skillLoads);
+
+            int StepsBefore(int turn) => _steps.Count(x => x.Turn < turn);
+        }
+    }
+}

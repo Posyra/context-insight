@@ -1,0 +1,413 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Everywhere.Views;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Services;
+using Posyra.ContextInsight.Ui;
+using Posyra.ContextInsight.Ui.Charts;
+using Posyra.ContextInsight.Views;
+using ShadUI;
+
+namespace Posyra.ContextInsight;
+
+// The element names belong to ChatWindow.axaml of the host range declared in the manifest.
+// Every edit is local to one chat window and has a matching reversal in Dispose.
+internal sealed class ChatSurfaces : IDisposable
+{
+    private readonly ChatWindow _window;
+    private readonly SessionEngine _engine;
+    private readonly Action<string> _log;
+    private readonly HashSet<string> _reported = [];
+    private readonly Dictionary<ChatPresentationRowPresenter, FooterMount> _footers = [];
+    private DrawerPanel? _drawer;
+    private RingPanel? _ring;
+    private ChatMessageItemsControl? _messages;
+    private bool _disposed;
+
+    public ChatSurfaces(ChatWindow window, SessionEngine engine, Action<string> log)
+    {
+        _window = window; _engine = engine; _log = log;
+        window.Opened += OnOpened;
+        window.Loaded += OnLoaded;
+        engine.Settings.PropertyChanged += OnSettings;
+        Configure();
+    }
+
+    private void OnOpened(object? sender, EventArgs e) => Configure();
+    private void OnLoaded(object? sender, RoutedEventArgs e) => Configure();
+    private void OnSettings(object? sender, PropertyChangedEventArgs e) => _engine.OnUi(Configure);
+
+    internal void Configure()
+    {
+        if (_disposed) return;
+        var settings = _engine.Settings;
+        if (settings.ShowSidebar)
+        {
+            var root = _window.FindControl<SmoothBorder>("HistoryRootBorder");
+            if (_drawer is not null && !_drawer.IsMounted(root)) { _drawer.Dispose(); _drawer = null; }
+            if (_drawer is null && root is { Child: DockPanel history } border && _window.FindControl<ToggleButton>("HistoryButton") is { } historyButton)
+            {
+                // ResponsiveDrawer.DrawerContent can be outside the visual tree while closed.
+                var drawer = (_window.Content as Panel)?.Children.OfType<ResponsiveDrawer>().FirstOrDefault();
+                if (drawer is not null) _drawer = new DrawerPanel(_window, drawer, border, history, historyButton, _engine);
+            }
+            _drawer?.Configure(settings.SidebarWidth);
+        }
+        else { _drawer?.Dispose(); _drawer = null; }
+
+        if (settings.EnhanceRing)
+        {
+            var input = _window.FindControl<ChatInputArea>("ChatInputArea");
+            if (_ring is not null && !_ring.IsMounted(input?.TrailingContent as Panel)) { _ring.Dispose(); _ring = null; }
+            if (_ring is null && input?.TrailingContent is Panel trailing &&
+                trailing.Children.OfType<Button>().FirstOrDefault(b => b.Content is ProgressRing && b.Flyout is Flyout) is { } button &&
+                button.Flyout is Flyout { Content: StackPanel panel })
+                _ring = new RingPanel(_window, button, panel, _engine);
+        }
+        else { _ring?.Dispose(); _ring = null; }
+
+        var currentMessages = _window.FindControl<ChatMessageItemsControl>("ChatMessages");
+        if (_messages is not null && !ReferenceEquals(currentMessages, _messages)) UntrackRows();
+        if (settings.ShowFooters && _messages is null && currentMessages is { } messages)
+        {
+            _messages = messages;
+            messages.ContainerPrepared += Prepared;
+            messages.ContainerClearing += Clearing;
+            foreach (var presenter in messages.GetRealizedContainers().OfType<ChatPresentationRowPresenter>()) Track(presenter);
+        }
+        else if (!settings.ShowFooters) UntrackRows();
+
+        if (!_window.IsLoaded) return;
+        if (settings.ShowSidebar && _drawer is null) ReportOnce("The chat drawer layout of this host did not match.");
+        if (settings.EnhanceRing && _ring is null) ReportOnce("The context ring layout of this host did not match.");
+        if (settings.ShowFooters && _messages is null) ReportOnce("The reply list layout of this host did not match.");
+    }
+
+    private void ReportOnce(string text) { if (_reported.Add(text)) _log(text); }
+    private void Prepared(object? sender, ContainerPreparedEventArgs e) { if (e.Container is ChatPresentationRowPresenter p) Track(p); }
+    private void Clearing(object? sender, ContainerClearingEventArgs e)
+    {
+        if (e.Container is ChatPresentationRowPresenter p && _footers.Remove(p, out var mount)) mount.Dispose();
+    }
+    private void Track(ChatPresentationRowPresenter p)
+    {
+        if (!_footers.ContainsKey(p) && p.Content is TurnFooterPresentationRow row) _footers.Add(p, new FooterMount(p, row, _engine));
+    }
+    private void UntrackRows()
+    {
+        if (_messages is { } list)
+        {
+            list.ContainerPrepared -= Prepared;
+            list.ContainerClearing -= Clearing;
+            _messages = null;
+        }
+        foreach (var mount in _footers.Values) mount.Dispose();
+        _footers.Clear();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _engine.Settings.PropertyChanged -= OnSettings;
+        _window.Opened -= OnOpened;
+        _window.Loaded -= OnLoaded;
+        UntrackRows();
+        _ring?.Dispose();
+        _drawer?.Dispose();
+    }
+
+    private sealed class DrawerPanel : IDisposable
+    {
+        private readonly ChatWindow _window;
+        private readonly ResponsiveDrawer _drawer;
+        private readonly SmoothBorder _border;
+        private readonly DockPanel _history;
+        private readonly Grid _wrapper = new() { Name = "ContextInsightDrawer", RowDefinitions = new("Auto,*") };
+        private readonly Border _historySlot = new();
+        private readonly SidebarView _sidebar;
+        private readonly SessionEngine _engine;
+        private readonly Segmented _mode;
+        private readonly Button _open = new() { Name = "ContextInsightOpen", FontSize = 12 };
+        private readonly ToggleButton _historyButton;
+        private readonly Panel? _tools;
+        private IDisposable? _widthLease, _modeLease, _responsiveLease, _contentWidthLease;
+        private int _width, _appliedWidth;
+        private bool _showInsights = true, _firstOpen = true;
+
+        public bool IsMounted(SmoothBorder? root) => ReferenceEquals(root, _border) && ReferenceEquals(_border.Child, _wrapper);
+
+        public DrawerPanel(ChatWindow window, ResponsiveDrawer drawer, SmoothBorder border, DockPanel history, ToggleButton historyButton, SessionEngine engine)
+        {
+            _window = window; _drawer = drawer; _border = border; _history = history; _historyButton = historyButton; _engine = engine;
+            _sidebar = new SidebarView(engine);
+            _engine.InspectStepRequested += Reveal;
+            _engine.NavigateRequested += RevealTarget;
+            UpdateBackdrop(null, EventArgs.Empty);
+            _window.ActualThemeVariantChanged += UpdateBackdrop;
+            // The drawer owns the width and lets the content shrink on a narrow window.
+            _contentWidthLease = _sidebar.Root.SetValue(Layoutable.WidthProperty, double.NaN, BindingPriority.Animation);
+            _mode = new Segmented([Tr.Of("上下文洞察", "Insights"), Tr.Of("会话历史", "History")], 0, null, true) { Name = "ContextInsightTab", Margin = new Thickness(12, 10, 12, 4) };
+            _mode.Changed += ModeChanged;
+            _wrapper.Children.Add(_mode);
+            _border.Child = null;
+            _historySlot.Child = history;
+            Grid.SetRow(_historySlot, 1); Grid.SetRow(_sidebar.Root, 1);
+            _wrapper.Children.Add(_historySlot); _wrapper.Children.Add(_sidebar.Root);
+            _border.Child = _wrapper;
+
+            _tools = (historyButton.Parent as Control)?.Parent as StackPanel;
+            if (_tools is not null)
+            {
+                _open.Content = Kit.Icon(Tabler.Avalonia.TablerIconKind.ChartDonut, 16, K.Ink);
+                _open.Classes.Add("TitleBar"); _open.Classes.Add("Compact");
+                AutomationProperties.SetName(_open, Tr.Of("打开当前会话的上下文洞察", "Open context insights for this chat"));
+                ToolTip.SetTip(_open, Tr.Of("查看当前会话的上下文构成、时间线与活动", "Context composition, timeline and activity of this chat"));
+                WindowDecorationProperties.SetElementRole(_open, WindowDecorationsElementRole.User);
+                _open.Click += OpenInsights;
+                _tools.Children.Insert(Math.Max(0, _tools.Children.IndexOf((Control)historyButton.Parent!)), _open);
+            }
+            SetMode(true);
+            _window.Opened += FirstOpen;
+            _window.SizeChanged += Resized;
+            if (_window.IsVisible) FirstOpen(null, EventArgs.Empty);
+        }
+
+        private void FirstOpen(object? sender, EventArgs e)
+        {
+            if (!_firstOpen) return;
+            _firstOpen = false;
+            // Keep the native narrow overlay closed on very small windows; the title button opens it.
+            if (_window.ClientSize.Width >= 860) _historyButton.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+        }
+
+        private void ModeChanged(int index) => SetMode(index == 0);
+        private void OpenInsights(object? sender, RoutedEventArgs e) => Reveal(0);
+        private void RevealTarget(string target) => Reveal(0);
+        private void Reveal(int step)
+        {
+            SetMode(true);
+            _historyButton.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+        }
+
+        private void UpdateBackdrop(object? sender, EventArgs e)
+        {
+            // The drawer can float over messages in narrow windows. An opaque surface keeps text from showing through.
+            var theme = _window.ActualThemeVariant;
+            var fallback = theme == ThemeVariant.Dark ? Color.FromRgb(31, 32, 35) : Color.FromRgb(249, 248, 246);
+            object? value = null;
+            Application.Current?.TryGetResource("WindowBackgroundColor", theme, out value);
+            var color = value switch { Color c => c, ISolidColorBrush b => b.Color, _ => fallback };
+            _wrapper.Background = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        }
+
+        private void Resized(object? sender, SizeChangedEventArgs e) => UpdateWidth();
+        public void Configure(int width)
+        {
+            if (_width == width) return;
+            _width = width;
+            UpdateWidth();
+        }
+
+        private void UpdateWidth()
+        {
+            var available = _window.ClientSize.Width;
+            var width = _showInsights && _width > 0 ? (int)Math.Min(_width, available > 0 ? Math.Max(200, available - 32) : _width) : 0;
+            if (_appliedWidth != width)
+            {
+                _widthLease?.Dispose(); _widthLease = null; _appliedWidth = width;
+                if (width > 0) _widthLease = _drawer.SetValue(Drawer.DrawerWidthProperty, (double)width, BindingPriority.Animation);
+            }
+            if (_showInsights && available is > 0 and < 860)
+            {
+                _responsiveLease ??= _drawer.SetValue(ResponsiveDrawer.ResponsiveWidthProperty, 0d, BindingPriority.Animation);
+                _modeLease ??= _drawer.SetValue(Drawer.DisplayModeProperty, DrawerDisplayMode.Overlay, BindingPriority.Animation);
+            }
+            else
+            {
+                _modeLease?.Dispose(); _modeLease = null; _responsiveLease?.Dispose(); _responsiveLease = null;
+            }
+        }
+
+        private void SetMode(bool insights)
+        {
+            _showInsights = insights;
+            _sidebar.Root.IsVisible = insights; _historySlot.IsVisible = !insights;
+            _mode.Select(insights ? 0 : 1, false);
+            UpdateWidth();
+        }
+
+        public void Dispose()
+        {
+            _window.Opened -= FirstOpen;
+            _window.SizeChanged -= Resized;
+            _window.ActualThemeVariantChanged -= UpdateBackdrop;
+            _engine.InspectStepRequested -= Reveal;
+            _engine.NavigateRequested -= RevealTarget;
+            _mode.Changed -= ModeChanged;
+            _open.Click -= OpenInsights;
+            _tools?.Children.Remove(_open);
+            _widthLease?.Dispose(); _modeLease?.Dispose(); _responsiveLease?.Dispose(); _contentWidthLease?.Dispose();
+            if (ReferenceEquals(_border.Child, _wrapper)) { _border.Child = null; _historySlot.Child = null; _border.Child = _history; }
+            _wrapper.Children.Clear();
+            _sidebar.Dispose();
+        }
+    }
+
+    private sealed class RingPanel : IDisposable
+    {
+        private readonly ChatWindow _window;
+        private readonly SessionEngine _engine;
+        private readonly Button _button;
+        private readonly StackPanel _popup;
+        private readonly ProgressRing _native;
+        private readonly Grid _glyph = new() { Width = 27, Height = 27, IsHitTestVisible = false };
+        private readonly DonutChart _inner = new(17) { Thickness = 0.2, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private readonly StackPanel _pill = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _percent = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        private readonly RingView _view;
+        private readonly List<IDisposable> _leases = [];
+        private IDisposable? _width;
+        private double _appliedWidth;
+        private (Mix, bool)? _lastMix;
+
+        public bool IsMounted(Panel? trailing) => trailing?.Children.Contains(_button) == true &&
+            ReferenceEquals(_button.Content, _pill) && ReferenceEquals((_button.Flyout as Flyout)?.Content, _popup) && _popup.Children.Contains(_view.Root);
+
+        public RingPanel(ChatWindow window, Button button, StackPanel popup, SessionEngine engine)
+        {
+            _window = window; _button = button; _popup = popup; _engine = engine; _native = (ProgressRing)button.Content!;
+            _view = new RingView(engine);
+            _view.Root.Name = "ContextInsightRing";
+            foreach (var old in popup.Children.OfType<TextBlock>())
+                _leases.Add(old.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation)!);
+            Resize(window.ClientSize);
+            window.SizeChanged += Resized;
+            _leases.Add(button.SetValue(Layoutable.WidthProperty, double.NaN, BindingPriority.Animation)!);
+            _leases.Add(button.SetValue(TemplatedControl.PaddingProperty, new Thickness(6, 0), BindingPriority.Animation)!);
+            _leases.Add(_native.SetValue(ProgressRing.SizeProperty, 27d, BindingPriority.Animation)!);
+            _leases.Add(button.SetValue(ToolTip.TipProperty, Tr.Of("上下文窗口：点击查看构成、最近增量与活动", "Context window: composition, recent growth and activity"), BindingPriority.Animation)!);
+            AutomationProperties.SetName(_pill, Tr.Of("上下文洞察", "Context Insight"));
+            popup.Children.Insert(0, _view.Root); // the native compact button stays last
+            button.Content = null; _glyph.Children.Add(_native); _glyph.Children.Add(_inner);
+            _pill.Children.Add(_glyph); _pill.Children.Add(_percent); button.Content = _pill;
+            engine.Changed += Update;
+            Update();
+        }
+
+        private void Resized(object? sender, SizeChangedEventArgs e) => Resize(_window.ClientSize);
+
+        private void Resize(Size size)
+        {
+            var width = size.Width > 0 ? Math.Clamp(Math.Floor(size.Width - 54), 220, 380) : 380;
+            if (_appliedWidth != width)
+            {
+                _appliedWidth = width;
+                _width?.Dispose();
+                _width = _popup.SetValue(Layoutable.WidthProperty, width, BindingPriority.Animation);
+            }
+            _view.SetAvailableHeight(size.Height);
+        }
+
+        private void Update()
+        {
+            var s = _engine.Snapshot;
+            _percent.Text = Fmt.Percent(s.Occupied);
+            var key = (s.Analysis.Current, Palette.Accessible);
+            if (_lastMix == key) return;
+            _lastMix = key;
+            _inner.Set([.. Cats.All.Where(c => s.Analysis.Current[c] > 0).Select(c => new DonutChart.Slice(Tr.Name(c), s.Analysis.Current[c], Palette.Of(c)))], string.Empty, string.Empty);
+        }
+
+        public void Dispose()
+        {
+            _engine.Changed -= Update;
+            _window.SizeChanged -= Resized;
+            _popup.Children.Remove(_view.Root);
+            _view.Dispose();
+            _width?.Dispose();
+            if (ReferenceEquals(_button.Content, _pill)) { _button.Content = null; _glyph.Children.Remove(_native); _button.Content = _native; }
+            _glyph.Children.Clear();
+            foreach (var lease in _leases) lease.Dispose();
+        }
+    }
+
+    private sealed class FooterMount : IDisposable
+    {
+        private readonly ChatPresentationRowPresenter _presenter;
+        private readonly TurnFooterPresentationRow _row;
+        private readonly SessionEngine _engine;
+        private StackPanel? _root;
+        private FooterView? _view;
+        private IDisposable? _nativeVisibility;
+        private Guid _node;
+
+        public FooterMount(ChatPresentationRowPresenter presenter, TurnFooterPresentationRow row, SessionEngine engine)
+        {
+            _presenter = presenter; _row = row; _engine = engine;
+            row.PropertyChanged += RowChanged;
+            presenter.TemplateApplied += TemplateApplied;
+            presenter.LayoutUpdated += FindRoot;
+            FindRoot(null, EventArgs.Empty);
+        }
+
+        private void RowChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(TurnFooterPresentationRow.AssistantNode)) Bind();
+        }
+
+        private void TemplateApplied(object? sender, TemplateAppliedEventArgs e)
+        {
+            Clear();
+            _presenter.LayoutUpdated -= FindRoot; _presenter.LayoutUpdated += FindRoot;
+        }
+
+        private void FindRoot(object? sender, EventArgs e)
+        {
+            if (!ReferenceEquals(_presenter.Content, _row)) return;
+            var panel = _presenter.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault(p =>
+                ReferenceEquals(p.DataContext, _row) && p.Children.FirstOrDefault() is ConditionalContentControl);
+            if (panel is null) return;
+            _presenter.LayoutUpdated -= FindRoot;
+            _root = panel;
+            _nativeVisibility = panel.Children[0].SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation);
+            Bind();
+        }
+
+        private void Bind()
+        {
+            if (_root is null || (_view is not null && _node == _row.AssistantNode.Id)) return;
+            if (_view is not null) { _root.Children.Remove(_view.Root); _view.Dispose(); }
+            _node = _row.AssistantNode.Id;
+            _view = new FooterView(_engine, _node);
+            _view.Root.Name = "ContextInsightTurn";
+            _root.Children.Insert(0, _view.Root);
+        }
+
+        private void Clear()
+        {
+            if (_view is not null) { _root?.Children.Remove(_view.Root); _view.Dispose(); }
+            _nativeVisibility?.Dispose(); _nativeVisibility = null;
+            _view = null; _root = null;
+        }
+
+        public void Dispose()
+        {
+            _row.PropertyChanged -= RowChanged;
+            _presenter.TemplateApplied -= TemplateApplied;
+            _presenter.LayoutUpdated -= FindRoot;
+            Clear();
+        }
+    }
+}
