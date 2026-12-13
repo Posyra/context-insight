@@ -1,4 +1,7 @@
-<img src="Assets/Icon.svg" width="72" height="72" alt="Context Insight logo">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/intro-dark.png">
+  <img src="docs/images/intro.png" width="100%" alt="The EveryWhere face and segmented context ring connected to a chat, a usage curve and an activity calendar">
+</picture>
 
 # Context Insight
 
@@ -6,7 +9,15 @@ English　/　[简体中文](README.zh-Hans.md)
 
 **A context inspector for EveryWhere.** Find a day when usage jumped, open the chat responsible, then follow a single request back to the messages, tool results and attachments that filled its window.
 
-![Home with usage trends, an activity calendar, cache reuse, timing and request health](docs/images/home.png)
+## See it in action
+
+**Follow a usage spike down to the items that caused it.** Open any screenshot for a closer look. The examples use synthetic chats and usage records.
+
+| [![Home with usage trends, an activity calendar and request health](docs/images/home.png)](docs/images/home.png) | [![Expanded reply and context breakdown in the chat window](docs/images/chat.png)](docs/images/chat.png) |
+| --- | --- |
+| **Home**　Compare 30 days of usage and cache reuse. Pick a day to find its chats. | **In chat**　Expand a reply to find which tool call made the context grow. |
+| [![Timeline, changes after compaction and file activity](docs/images/requests.png)](docs/images/requests.png) | [![Dark theme with tool rankings, subagents and usage diagnostics](docs/images/activity.png)](docs/images/activity.png) |
+| **Request comparison**　See what compaction removed and which summary replaced it. | **Tools and agents**　Compare a subagent’s own usage with its report to the parent chat. |
 
 ## Install and choose a home page
 
@@ -25,13 +36,11 @@ If another mod has replaced the original Home view or the host layout is unfamil
 ## Follow a spike back to its source
 
 - **Choose a date.** Compare tokens, requests and estimated cost over today, 7 days, 30 days or all time. The activity calendar has its own week range. Select a day to narrow the results. Dates and active hours use local time.
-- **Open a chat.** Filter by purpose, model or tool. Search titles or models, include archived chats and sort the results. The layout button next to search switches between cards and a [compact grouped list](docs/images/groups.zh-Hans.png). Group the results by last active day, model or UTC workspace date. Optional folder search uses the relative path calculated from chat metadata without examining the file system. Select a card to open that conversation without changing its archive status.
+- **Open a chat.** Filter by purpose, model or tool. Search titles or models, include archived chats and sort the results. The layout button next to search switches between cards and a compact grouped list. Group the results by last active day, model or UTC workspace date. Optional folder search uses the relative path calculated from chat metadata without examining the file system. Select a card to open that conversation without changing its archive status.
 - **Inspect a turn.** Expand the row below a reply and select a growth bar. Use the arrow keys on the timeline to move between requests and `⌘` or `Ctrl` plus the scroll wheel to zoom. Switch to turns to see the effect of compaction.
 - **Compare prompts.** In the browser, group items by category, follow their send order or sort by size. Use **Diff** to compare the previous step or turn. Check file, command and tool activity, then inspect individual subagents and their reports.
 
 The ring-shaped face at the top left of the chat opens the inspector. Select History to switch panes, or press the active button again to close the drawer. The composer ring opens a quick view of occupancy, the compaction threshold and recent growth. Voice input and the original send controls stay in place.
-
-[See an expanded reply and the inspector together (Chinese UI)](docs/images/chat.zh-Hans.png). All screenshots use synthetic conversations.
 
 ### Optional local shortcuts
 
