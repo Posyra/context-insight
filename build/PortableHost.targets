@@ -1,0 +1,22 @@
+<Project>
+  <!-- The Windows distribution picks the Windows TFMs of both host libraries. They mark
+       even the portable MVVM API Windows-only and import WPF's WindowsBase. Compile the
+       same versions against their portable APIs. The running host always supplies the DLLs. -->
+  <PropertyGroup Condition="Exists('$(EverywhereHost)/Everywhere.Windows.Interop.dll')">
+    <_ContextInsightWindowsHost>true</_ContextInsightWindowsHost>
+    <_HostMvvmVersion>8.4.2</_HostMvvmVersion>
+    <_HostReactiveVersion>7.0.0</_HostReactiveVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_ContextInsightWindowsHost)' == 'true'">
+    <PackageDownload Include="CommunityToolkit.Mvvm" Version="[$(_HostMvvmVersion)]" />
+    <PackageDownload Include="System.Reactive" Version="[$(_HostReactiveVersion)]" />
+  </ItemGroup>
+  <Target Name="ContextInsightPortableHostReferences" AfterTargets="EverywhereImportHost"
+          Condition="'$(_ContextInsightWindowsHost)' == 'true'">
+    <ItemGroup>
+      <Reference Remove="$(EverywhereHost)/CommunityToolkit.Mvvm.dll;$(EverywhereHost)/System.Reactive.dll" />
+      <Reference Include="$(NuGetPackageRoot)communitytoolkit.mvvm/$(_HostMvvmVersion)/lib/net8.0/CommunityToolkit.Mvvm.dll" Private="false" />
+      <Reference Include="$(NuGetPackageRoot)system.reactive/$(_HostReactiveVersion)/lib/net8.0/System.Reactive.dll" Private="false" />
+    </ItemGroup>
+  </Target>
+</Project>

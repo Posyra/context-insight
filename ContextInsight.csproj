@@ -40,4 +40,5 @@
     <Content Include="README.md" />
   </ItemGroup>
 
+  <Import Project="build/PortableHost.targets" />
 </Project>

@@ -22,4 +22,5 @@
       <Reference Include="@(_TestFallback)" />
     </ItemGroup>
   </Target>
+  <Import Project="../../build/PortableHost.targets" />
 </Project>
