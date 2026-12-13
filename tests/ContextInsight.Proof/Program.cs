@@ -71,6 +71,7 @@ try
 
         ProjectionChecks.Run(counter, Check);
         UsageChecks.Run(raw, Check);
+        DashboardFixture.Check(profile, Check);
         var analysis = Scenario.WithActuals(raw);
         var snapshot = Scenario.Snapshot(analysis);
         Check(snapshot.Insights.Length > 0, $"insights produced ({snapshot.Insights.Length})");
@@ -150,7 +151,16 @@ try
 
         if (args.Contains("--dashboard"))
         {
-            var realData = Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_PROOF_DATA") ?? host.DataDirectory;
+            var realData = Path.Combine(profile, "synthetic");
+            var dashboardFixture = new DashboardFixture(realData);
+            await Task.Run(() => dashboardFixture.Create());
+            if (Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_PROOF_DATA") is { Length: > 0 } local)
+            {
+                var store = new GlobalStatisticsStore(Path.Combine(local, "db"), Path.Combine(local, "cache"));
+                var sample = await Task.Run(() => store.Read(new(DashboardRange.All, null, dashboardFixture.Today, 18), CancellationToken.None));
+                Check(sample.Notice is null && sample.Models.Sum(b => b.Tokens) == sample.Tokens && sample.Purposes.Sum(b => b.Calls) == sample.Calls,
+                    $"read-only local cross-check: {sample.Calls} requests, {sample.Tokens} tokens, {sample.ToolCalls} tools, {sample.Chats.Length} retained chats");
+            }
             DashboardPage.DatabaseDirectoryOverride = Path.Combine(realData, "db");
             DashboardPage.CacheDirectoryOverride = Path.Combine(realData, "cache");
             Application.Current!.RequestedThemeVariant = ThemeVariant.Light;

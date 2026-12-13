@@ -63,7 +63,7 @@ internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, I
         _sort.Changed += _ => RenderSessions();
         _search.TextChanged += (_, _) => { _shown = 30; RenderSessions(); };
         _archived.IsCheckedChanged += (_, _) => RenderSessions();
-        _heat.Picked += day => { _day = day; RenderSessions(); };
+        _heat.Picked += day => { _day = day; Reload(); };
         _heat.TipOf = (day, value) => $"{day:yyyy-MM-dd}\n" + (_heatMetric.Selected == 0 ? Tr.Of($"{Fmt.Tokens((long)value, false)} 词元", $"{Fmt.Tokens((long)value, false)} tokens") : Tr.Of($"{value:0} 个会话", $"{value:0} sessions"));
         _usage.FormatB = v => Fmt.Usd(v);
 
@@ -98,20 +98,14 @@ internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, I
 
     private void Tick(object? sender, EventArgs e) { if (IsEffectivelyVisible && _read is null) Reload(); }
 
-    private DateTimeOffset From()
-    {
-        var midnight = new DateTimeOffset(DateTime.Today);
-        return _range.Selected switch { 0 => midnight, 1 => midnight.AddDays(-6), 2 => midnight.AddDays(-29), _ => DateTimeOffset.MinValue.AddDays(2) };
-    }
-
     private async void Reload()
     {
         if (_stop.IsCancellationRequested || _read is not null) return;
-        var from = From(); var token = _stop;
+        var query = new DashboardQuery((DashboardRange)_range.Selected, _day, DateOnly.FromDateTime(DateTime.Today), _settings.HeatmapWeeks); var token = _stop;
         _status.Text = _first ? Tr.Of("正在读取统计…", "Reading statistics…") : null;
         try
         {
-            _read = Task.Run(() => _store.Read(from, 26 * 7, token), token);
+            _read = Task.Run(() => _store.Read(query, token), token);
             var stats = await _read;
             if (token.IsCancellationRequested) return;
             _stats = stats;
@@ -190,7 +184,7 @@ internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, I
     private void RenderHeat()
     {
         var metric = _heatMetric.Selected;
-        _heat.Set(_stats.Heat.ToDictionary(p => p.Key, p => metric == 0 ? p.Value.Tokens : p.Value.Sessions), DateOnly.FromDateTime(DateTime.Today), 26);
+        _heat.Set(_stats.Calendar.ToDictionary(p => p.Key, p => metric == 0 ? (double)p.Value.Tokens : p.Value.Sessions), DateOnly.FromDateTime(DateTime.Today), _settings.HeatmapWeeks);
     }
 
     private void RenderSessions()
@@ -198,7 +192,6 @@ internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, I
         IEnumerable<GlobalChat> chats = _stats.Chats;
         if (_archived.IsChecked != true) chats = chats.Where(c => !c.Archived);
         if (_search.Text is { Length: > 0 } q) chats = chats.Where(c => c.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || c.Model?.Contains(q, StringComparison.OrdinalIgnoreCase) == true);
-        if (_day is { } day) chats = chats.Where(c => c.LastAt > 0 && DateOnly.FromDateTime(new DateTime(c.LastAt, DateTimeKind.Utc).ToLocalTime()) == day);
         chats = _sort.Selected switch { 1 => chats.OrderByDescending(c => c.Tokens), 2 => chats.OrderByDescending(c => c.LastInput), 3 => chats.OrderByDescending(c => c.Usd), _ => chats.OrderByDescending(c => c.LastAt) };
         var all = chats.ToArray();
         _sessionCount.Text = _day is { } d ? $"{all.Length} · {d:MM-dd}" : all.Length.ToString();

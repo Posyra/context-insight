@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Everywhere.Statistics;
 using Posyra.ContextInsight.Core;
 using Microsoft.Data.Sqlite;
 
@@ -6,24 +7,30 @@ namespace Posyra.ContextInsight.Services;
 
 internal sealed record GlobalDay(DateOnly Day, long Tokens, int Calls, int Sessions, double Usd);
 
-internal sealed record GlobalChat(Guid Id, string Title, DateTimeOffset Updated, bool Archived, bool Pinned, bool Known)
+internal sealed record GlobalChat(Guid Id, string Title, DateTimeOffset Updated, bool Archived, bool Pinned)
 {
     public int Turns { get; set; }
     public int Calls { get; set; }
     public int Tools { get; set; }
+    public int Failures { get; set; }
     public int SubagentCalls { get; set; }
     public long Input { get; set; }
     public long Cached { get; set; }
     public long Output { get; set; }
     public long Reasoning { get; set; }
-    /// <summary>Input of the latest conversational request, the closest stored reading of the current context size.</summary>
     public long LastInput { get; set; }
+    public long LastWindow { get; set; }
     public long LastAt { get; set; }
+    public long WindowAt { get; set; }
     public double Seconds { get; set; }
     public double Usd { get; set; }
     public int Priced { get; set; }
     public string? Model { get; set; }
     public long Tokens => Input + Output;
+    public HashSet<string> Models { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Purposes { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> ToolNames { get; } = new(StringComparer.Ordinal);
+    public HashSet<DateOnly> Days { get; } = [];
 }
 
 internal sealed record GlobalBucket(string Name)
@@ -33,216 +40,395 @@ internal sealed record GlobalBucket(string Name)
     public long Tokens { get; set; }
     public double Seconds { get; set; }
     public double Usd { get; set; }
+    public int Priced { get; set; }
+    public long LastAt { get; set; }
 }
 
-internal sealed record GlobalStats(DateTimeOffset From, ImmutableArray<GlobalDay> Days, ImmutableArray<GlobalChat> Chats, ImmutableArray<GlobalBucket> Models,
-    ImmutableArray<GlobalBucket> Purposes, ImmutableArray<GlobalBucket> Tools, IReadOnlyDictionary<DateOnly, (double Tokens, double Sessions)> Heat,
-    long Input, long Cached, long Output, long Reasoning, int Calls, int Failures, int Turns, int ToolCalls, int ToolFailures,
-    double WaitSeconds, double GenerationSeconds, double ToolSeconds, double Usd, int Priced, string? Notice)
+internal sealed record GlobalStats
 {
-    public static readonly GlobalStats Empty = new(default, [], [], [], [], [], new Dictionary<DateOnly, (double, double)>(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null);
+    public static readonly GlobalStats Empty = new();
+    public DashboardQuery Query { get; init; }
+    public ImmutableArray<GlobalDay> Days { get; init; } = [];
+    public ImmutableArray<GlobalChat> Chats { get; init; } = [];
+    public ImmutableArray<GlobalBucket> Models { get; init; } = [];
+    public ImmutableArray<GlobalBucket> Purposes { get; init; } = [];
+    public ImmutableArray<GlobalBucket> Tools { get; init; } = [];
+    public IReadOnlyDictionary<DateOnly, DayTotals> Calendar { get; init; } = new Dictionary<DateOnly, DayTotals>();
+    public ImmutableArray<DayTotals> Hours { get; init; } = [];
+    public DashboardQuality Quality { get; init; } = DashboardQuality.Empty;
+    public DashboardComparison? Previous { get; init; }
+    public long Input { get; init; }
+    public long Cached { get; init; }
+    public long Output { get; init; }
+    public long Reasoning { get; init; }
+    public int Calls { get; init; }
+    public int Failures { get; init; }
+    public int Turns { get; init; }
+    public int ToolCalls { get; init; }
+    public int ToolFailures { get; init; }
+    public double WaitSeconds { get; init; }
+    public double GenerationSeconds { get; init; }
+    public double ToolSeconds { get; init; }
+    public double Usd { get; init; }
+    public int Priced { get; init; }
+    public string? Notice { get; init; }
     public long Tokens => Input + Output;
-    public double? CacheHit => Input > 0 ? (double)Cached / Input : null;
-    public double? Throughput => GenerationSeconds > 0.5 ? Output / GenerationSeconds : null;
+    public double? CacheHit => Input > 0 && Quality.CacheReports > 0 ? (double)Cached / Input : null;
+    public double? Throughput => Quality.Throughput;
 }
 
-/// <summary>Aggregates the host's content-free statistics across every conversation, read-only.</summary>
+/// <summary>Reads only counters, event identifiers, and locally retained chat titles and flags.</summary>
 internal sealed class GlobalStatisticsStore(string databaseDirectory, string cacheDirectory)
 {
-    private const long TicksPerDay = TimeSpan.TicksPerDay;
-    private static readonly string[] PurposeNames = ["chat", "continue", "title", "subagent", "backfill", "compaction", "approval"];
+    private SessionPricing? _prices;
+    private DateTime _priceStamp;
 
     public static string PurposeLabel(string key) => key switch
     {
-        "chat" => Tr.Of("对话回复", "Chat replies"), "continue" => Tr.Of("继续回复", "Continued replies"), "title" => Tr.Of("标题生成", "Title generation"),
-        "subagent" => Tr.Of("子代理", "Subagents"), "backfill" => Tr.Of("历史回填", "Backfill"), "compaction" => Tr.Of("上下文压缩", "Compaction"),
-        "approval" => Tr.Of("工具审批", "Tool approval"), _ => key
+        "chat" => Tr.Of("对话回复", "Chat replies"), "continue" => Tr.Of("继续回复", "Continued replies"),
+        "title" => Tr.Of("标题生成", "Title generation"), "subagent" => Tr.Of("子代理", "Subagents"),
+        "backfill" => Tr.Of("历史回填", "Backfill"), "compaction" => Tr.Of("上下文压缩", "Compaction"),
+        "approval" => Tr.Of("工具审批", "Tool approval"), _ => Tr.Of($"其他用途 · {key}", $"Other purpose · {key}")
     };
 
-    public GlobalStats Read(DateTimeOffset from, int heatDays, CancellationToken token)
+    private static string Purpose(StatisticsModelInvocationPurpose purpose) => purpose switch
     {
+        StatisticsModelInvocationPurpose.ChatResponse => "chat", StatisticsModelInvocationPurpose.ContinueResponse => "continue",
+        StatisticsModelInvocationPurpose.TopicGeneration => "title", StatisticsModelInvocationPurpose.SubagentResponse => "subagent",
+        StatisticsModelInvocationPurpose.Backfill => "backfill", StatisticsModelInvocationPurpose.ContextCompression => "compaction",
+        StatisticsModelInvocationPurpose.ToolApproval => "approval", _ => ((int)purpose).ToString()
+    };
+
+    public GlobalStats Read(DashboardQuery query, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         var path = Path.Combine(databaseDirectory, "statistics.db");
-        if (!File.Exists(path)) return GlobalStats.Empty with { Notice = Tr.Of("尚无统计库。", "No statistics database yet.") };
+        if (!File.Exists(path)) return GlobalStats.Empty with { Query = query, Notice = Tr.Of("还没有统计记录。", "No statistics recorded yet.") };
         try
         {
-            var chats = ReadChats(token);
-            var rates = SessionPricing.Read(cacheDirectory);
+            var chats = ReadChats(token, out var hasMetadata);
+            var stamp = File.GetLastWriteTimeUtc(Path.Combine(cacheDirectory, "models-dev.json"));
+            if (_prices is null || stamp != _priceStamp)
+            {
+                _prices = SessionPricing.Read(cacheDirectory);
+                _priceStamp = stamp;
+            }
             using var db = Open(path);
             using var tx = db.BeginTransaction(deferred: true);
-            var fromTicks = from.UtcTicks;
-
-            var turnOwner = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-            int turns = 0;
-            using (var c = Command(db, tx, "SELECT Id, ChatContextId, CreatedAt FROM TurnEvents"))
-            using (var r = c.ExecuteReader())
-                while (r.Read())
-                {
-                    if (!Guid.TryParse(r.GetString(1), out var chat)) continue;
-                    turnOwner[r.GetString(0)] = chat;
-                    if (r.GetInt64(2) < fromTicks) continue;
-                    turns++; Chat(chat).Turns++;
-                }
-
-            var titles = new Dictionary<Guid, string>();
-            using (var c = Command(db, tx, "SELECT ChatContextId, Topic FROM TopicEvents WHERE Topic IS NOT NULL"))
-            using (var r = c.ExecuteReader())
-                while (r.Read()) if (Guid.TryParse(r.GetString(0), out var chat)) titles[chat] = r.GetString(1);
-
-            var days = new Dictionary<DateOnly, (long Tokens, int Calls, HashSet<Guid> Sessions, double Usd)>();
-            var models = new Dictionary<string, GlobalBucket>(StringComparer.OrdinalIgnoreCase);
-            var purposes = new Dictionary<string, GlobalBucket>();
-            long input = 0, cached = 0, output = 0, reasoning = 0; int calls = 0, failures = 0, priced = 0; double wait = 0, generation = 0, usd = 0;
-            var zone = TimeZoneInfo.Local;
-            using (var c = Command(db, tx, """
-                SELECT ChatContextId, TurnEventId, Purpose, ModelId, StartedAt, FinishedAt, IsSuccess, IsCanceled,
-                       InputTokenCount, CachedInputTokenCount, OutputTokenCount, ReasoningTokenCount, GenerationSeconds
-                FROM ModelInvocationEvents WHERE StartedAt >= $from
-                """))
-            {
-                c.Parameters.AddWithValue("$from", fromTicks);
-                using var r = c.ExecuteReader();
-                while (r.Read())
-                {
-                    token.ThrowIfCancellationRequested();
-                    var purpose = r.GetInt32(2);
-                    var model = r.IsDBNull(3) ? string.Empty : r.GetString(3);
-                    var started = r.GetInt64(4);
-                    long i = r.GetInt64(8), ch = Math.Min(r.GetInt64(9), r.GetInt64(8)), o = r.GetInt64(10), re = Math.Min(r.GetInt64(11), r.GetInt64(10));
-                    var gen = r.IsDBNull(12) ? 0 : r.GetDouble(12);
-                    var seconds = r.IsDBNull(5) ? 0 : Math.Max(0, TimeSpan.FromTicks(r.GetInt64(5) - started).TotalSeconds);
-                    var failed = !r.IsDBNull(5) && !r.GetBoolean(6) && !r.GetBoolean(7);
-                    calls++; if (failed) failures++;
-                    input += i; cached += ch; output += o; reasoning += re;
-                    generation += gen; wait += Math.Max(0, seconds - gen);
-                    double cost = 0;
-                    if (i + o > 0 && rates.Estimate(new RequestInsight(null, model, default, new UsageTotals(i, ch, o, re, i + o, gen > 0 ? gen : null))) is { } amount)
-                    { cost = amount; usd += amount; priced++; }
-
-                    var own = !r.IsDBNull(0) && Guid.TryParse(r.GetString(0), out var id) ? id : Guid.Empty;
-                    var owner = purpose == 3 && !r.IsDBNull(1) && turnOwner.TryGetValue(r.GetString(1), out var parent) ? parent : own;
-                    if (owner != Guid.Empty)
-                    {
-                        var chat = Chat(owner);
-                        chat.Calls++; chat.Input += i; chat.Cached += ch; chat.Output += o; chat.Reasoning += re; chat.Seconds += seconds; chat.Usd += cost;
-                        if (cost > 0) chat.Priced++;
-                        if (purpose == 3) chat.SubagentCalls++;
-                        if (purpose is 0 or 1 && started >= chat.LastAt && i > 0) { chat.LastAt = started; chat.LastInput = i; chat.Model = model; }
-                    }
-                    var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(new DateTime(started, DateTimeKind.Utc), zone));
-                    var d = days.TryGetValue(day, out var existing) ? existing : (0, 0, [], 0);
-                    if (owner != Guid.Empty) d.Sessions.Add(owner);
-                    days[day] = (d.Tokens + i + o, d.Calls + 1, d.Sessions, d.Usd + cost);
-                    Add(models, model.Length > 0 ? model : "?", i + o, seconds, failed, cost);
-                    Add(purposes, purpose >= 0 && purpose < PurposeNames.Length ? PurposeNames[purpose] : purpose.ToString(), i + o, seconds, failed, cost);
-                }
-            }
-
-            var tools = new Dictionary<string, GlobalBucket>(StringComparer.Ordinal);
-            int toolCalls = 0, toolFailures = 0; double toolSeconds = 0;
-            using (var c = Command(db, tx, "SELECT ChatContextId, FunctionName, Status, StartedAt, FinishedAt FROM ToolInvocationEvents WHERE StartedAt >= $from"))
-            {
-                c.Parameters.AddWithValue("$from", fromTicks);
-                using var r = c.ExecuteReader();
-                while (r.Read())
-                {
-                    token.ThrowIfCancellationRequested();
-                    var name = r.IsDBNull(1) ? "?" : r.GetString(1);
-                    var status = r.GetInt32(2);
-                    var seconds = r.IsDBNull(4) ? 0 : Math.Max(0, TimeSpan.FromTicks(r.GetInt64(4) - r.GetInt64(3)).TotalSeconds);
-                    var failed = !r.IsDBNull(4) && status is 1 or 2 or 3 or 4;
-                    toolCalls++; toolSeconds += seconds; if (failed) toolFailures++;
-                    Add(tools, name, 0, seconds, failed, 0);
-                    if (!r.IsDBNull(0) && Guid.TryParse(r.GetString(0), out var id) && chats.TryGetValue(id, out var chat)) chat.Tools++;
-                }
-            }
-
-            // The activity grid always covers the same span, whatever range the totals use.
-            var heat = new Dictionary<DateOnly, (double, double)>();
-            var offset = zone.GetUtcOffset(DateTime.UtcNow).Ticks;
-            using (var c = Command(db, tx, """
-                SELECT (StartedAt + $offset) / $day, SUM(InputTokenCount + OutputTokenCount), COUNT(DISTINCT ChatContextId)
-                FROM ModelInvocationEvents WHERE StartedAt >= $from GROUP BY 1
-                """))
-            {
-                c.Parameters.AddWithValue("$offset", offset); c.Parameters.AddWithValue("$day", TicksPerDay);
-                c.Parameters.AddWithValue("$from", DateTimeOffset.UtcNow.AddDays(-heatDays - 1).UtcTicks);
-                using var r = c.ExecuteReader();
-                while (r.Read()) heat[DateOnly.FromDayNumber((int)r.GetInt64(0))] = (r.IsDBNull(1) ? 0 : r.GetInt64(1), r.GetInt64(2));
-            }
+            var result = Aggregate(db, tx, query, chats, _prices, token);
             tx.Commit();
-
-            var active = chats.Values.Where(c => c.Calls > 0 || c.Turns > 0).Select(c => c.Known || !titles.TryGetValue(c.Id, out var t) ? c : c with { Title = t })
-                .Where(c => c.Known || c.Turns > 0).OrderByDescending(c => c.LastAt).ToImmutableArray();
-            return new(from, [.. days.OrderBy(p => p.Key).Select(p => new GlobalDay(p.Key, p.Value.Tokens, p.Value.Calls, p.Value.Sessions.Count, p.Value.Usd))], active,
-                [.. models.Values.OrderByDescending(b => b.Tokens)], [.. purposes.Values.OrderByDescending(b => b.Tokens)], [.. tools.Values.OrderByDescending(b => b.Calls)], heat,
-                input, cached, output, reasoning, calls, failures, turns, toolCalls, toolFailures, wait, generation, toolSeconds, usd, priced, null);
-
-            GlobalChat Chat(Guid id)
-            {
-                if (!chats.TryGetValue(id, out var chat)) chats[id] = chat = new(id, Tr.Of("未命名会话", "Untitled chat"), default, false, false, false);
-                return chat;
-            }
+            return hasMetadata ? result : result with { Notice = Tr.Of("会话目录不可用，仍可查看汇总数据。", "Chat list unavailable. Totals are still available.") };
         }
-        catch (SqliteException e)
+        catch (SqliteException error) when (error.SqliteErrorCode is 5 or 6)
         {
-            return GlobalStats.Empty with { Notice = e.SqliteErrorCode is 5 or 6 ? Tr.Of("统计库正在写入，稍后重试。", "The statistics database is busy; try again shortly.") : Tr.Of("统计库暂不可读。", "The statistics database is not readable.") };
+            return GlobalStats.Empty with { Query = query, Notice = Tr.Of("统计库正在写入，请稍后刷新。", "Statistics are busy. Refresh shortly.") };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or InvalidCastException)
+        catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException or FormatException or InvalidCastException or OverflowException or ArgumentOutOfRangeException)
         {
-            return GlobalStats.Empty with { Notice = Tr.Of("统计库暂不可读。", "The statistics database is not readable.") };
+            token.ThrowIfCancellationRequested();
+            return GlobalStats.Empty with { Query = query, Notice = Tr.Of("暂时无法读取统计数据。", "Statistics are temporarily unavailable.") };
         }
     }
 
-    private static void Add(Dictionary<string, GlobalBucket> map, string name, long tokens, double seconds, bool failed, double usd)
+    private static GlobalStats Aggregate(SqliteConnection db, SqliteTransaction tx, DashboardQuery query,
+        Dictionary<Guid, GlobalChat> chats, SessionPricing rates, CancellationToken token)
+    {
+        var zone = TimeZoneInfo.Local;
+        var start = DashboardQuery.Midnight(query.Start, zone);
+        var end = DashboardQuery.Midnight(query.End.AddDays(1), zone);
+        var previous = DashboardQuery.Midnight(query.Previous, zone);
+        var first = Math.Min(previous, DashboardQuery.Midnight(query.CalendarStart, zone));
+        var stop = DashboardQuery.Midnight(query.Today.AddDays(1), zone);
+        var calendar = new Dictionary<DateOnly, DayTotals>();
+        var hours = Enumerable.Range(0, 24).Select(_ => new DayTotals()).ToArray();
+        var baseline = new DayTotals();
+        var models = new Dictionary<string, GlobalBucket>(StringComparer.OrdinalIgnoreCase);
+        var purposes = new Dictionary<string, GlobalBucket>();
+        var tools = new Dictionary<string, GlobalBucket>();
+        var deviceIds = new HashSet<long>();
+        var spans = new List<ActivitySpan>();
+        var waits = new List<double>();
+        var turns = 0;
+        var calls = 0;
+        var succeeded = 0;
+        var failures = 0;
+        var canceled = 0;
+        var unfinished = 0;
+        var unlinked = 0;
+        var priced = 0;
+        var cacheReports = 0;
+        var reasoningReports = 0;
+        var input = 0L;
+        var cached = 0L;
+        var output = 0L;
+        var reasoning = 0L;
+        var usd = 0d;
+        var wait = 0d;
+        var generation = 0d;
+        var sampledOutput = 0L;
+        var sampledSeconds = 0d;
+
+        DayTotals Day(DateOnly date)
+        {
+            if (!calendar.TryGetValue(date, out var totals)) calendar[date] = totals = new DayTotals();
+            return totals;
+        }
+
+        GlobalChat? Visit(Guid id, DateOnly date, long time)
+        {
+            if (!chats.TryGetValue(id, out var chat)) return null;
+            Day(date).Visit(id);
+            if (time >= previous && time < start) baseline.Visit(id);
+            if (time < start || time >= end) return null;
+            chat.Days.Add(date);
+            chat.LastAt = Math.Max(chat.LastAt, time);
+            return chat;
+        }
+
+        // Explicit turn links include nested calls and their tool approvals. Deleted and temporary
+        // chats remain part of aggregate usage, but are never reconstructed from stale topic events.
+        using (var command = Query("SELECT ChatContextId, CreatedAt FROM TurnEvents WHERE CreatedAt >= $from AND CreatedAt < $to", first, stop))
+        using (var r = command.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                var time = r.GetInt64(1);
+                var chat = Visit(Id(r, 0), DateOnly.FromDateTime(Local(time)), time);
+                if (time < start || time >= end) continue;
+                turns++;
+                if (chat is not null) chat.Turns++;
+            }
+        }
+
+        using (var command = Query("""
+            SELECT coalesce(t.ChatContextId, m.ChatContextId), m.Purpose, m.ModelId, m.StartedAt, m.FinishedAt,
+                   m.IsSuccess, m.IsCanceled, m.InputTokenCount, m.CachedInputTokenCount, m.OutputTokenCount,
+                   m.ReasoningTokenCount, m.GenerationSeconds, m.DeviceId
+            FROM ModelInvocationEvents AS m LEFT JOIN TurnEvents AS t ON t.Id = m.TurnEventId
+            WHERE m.StartedAt >= $from AND m.StartedAt < $to
+            """, first, stop))
+        using (var r = command.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                var id = Id(r, 0);
+                var purpose = (StatisticsModelInvocationPurpose)r.GetInt32(1);
+                var model = r.IsDBNull(2) || string.IsNullOrWhiteSpace(r.GetString(2)) ? Tr.Of("模型未记录", "Model not recorded") : r.GetString(2);
+                var at = r.GetInt64(3);
+                var local = Local(at);
+                var date = DateOnly.FromDateTime(local);
+                var chat = Visit(id, date, at);
+                var i = Count(r, 7);
+                var ch = Math.Min(Count(r, 8), i);
+                var o = Count(r, 9);
+                var re = Math.Min(Count(r, 10), o);
+                var tokens = i + o;
+                var day = Day(date);
+                day.Tokens += tokens;
+                day.Calls++;
+                if (at < previous || at >= end) continue;
+                var amount = tokens > 0 ? rates.Estimate(new RequestInsight(null, model, default, new(i, ch, o, re, tokens, null))) : null;
+                day.Usd += amount ?? 0;
+                if (amount.HasValue) day.Priced++;
+                if (at < start)
+                {
+                    baseline.Tokens += tokens;
+                    baseline.Calls++;
+                    baseline.Usd += amount ?? 0;
+                    if (amount.HasValue) baseline.Priced++;
+                    continue;
+                }
+                deviceIds.Add(r.GetInt64(12));
+                var seconds = Seconds(r, 4, at);
+                var isCanceled = !r.IsDBNull(4) && r.GetBoolean(6);
+                var hasFailed = !r.IsDBNull(4) && !r.GetBoolean(5) && !isCanceled;
+                if (r.IsDBNull(4)) unfinished++;
+                else if (isCanceled) canceled++;
+                else if (hasFailed) failures++;
+                else succeeded++;
+                if (seconds > 0)
+                {
+                    spans.Add(new(new(at, TimeSpan.Zero), new(r.GetInt64(4), TimeSpan.Zero), false));
+                    var gen = r.IsDBNull(11) ? 0 : r.GetDouble(11);
+                    gen = double.IsFinite(gen) ? Math.Clamp(gen, 0, seconds) : 0;
+                    generation += gen;
+                    wait += seconds - gen;
+                    if (gen > 0 && !hasFailed && !isCanceled) waits.Add(seconds - gen);
+                    if (gen >= 0.1 && o > 0 && o / gen <= 1000)
+                    {
+                        sampledOutput += o;
+                        sampledSeconds += gen;
+                    }
+                }
+                calls++;
+                input += i;
+                cached += ch;
+                output += o;
+                reasoning += re;
+                if (ch > 0) cacheReports++;
+                if (re > 0) reasoningReports++;
+                if (amount.HasValue) { usd += amount.Value; priced++; }
+                var hour = hours[local.Hour];
+                hour.Tokens += tokens;
+                hour.Calls++;
+                hour.Usd += amount ?? 0;
+                if (amount.HasValue) hour.Priced++;
+                var key = Purpose(purpose);
+                Add(models, model, tokens, seconds, hasFailed, amount, at);
+                Add(purposes, key, tokens, seconds, hasFailed, amount, at);
+                if (chat is null) { unlinked++; continue; }
+                hour.Visit(id);
+                chat.Calls++;
+                chat.Input += i;
+                chat.Cached += ch;
+                chat.Output += o;
+                chat.Reasoning += re;
+                chat.Seconds += seconds;
+                chat.Usd += amount ?? 0;
+                if (hasFailed) chat.Failures++;
+                if (amount.HasValue) chat.Priced++;
+                if (purpose == StatisticsModelInvocationPurpose.SubagentResponse) chat.SubagentCalls++;
+                chat.Models.Add(model);
+                chat.Purposes.Add(key);
+                if (purpose is StatisticsModelInvocationPurpose.ChatResponse or StatisticsModelInvocationPurpose.ContinueResponse &&
+                    at >= chat.WindowAt && i > 0 && !hasFailed && !isCanceled && !r.IsDBNull(4))
+                {
+                    chat.WindowAt = at;
+                    chat.LastInput = i;
+                    chat.LastWindow = tokens;
+                    chat.Model = model;
+                }
+            }
+        }
+
+        var toolCalls = 0;
+        var toolFailures = 0;
+        var toolSeconds = 0d;
+        using (var command = Query("""
+            SELECT coalesce(t.ChatContextId, x.ChatContextId), x.FunctionName, x.Status, x.StartedAt, x.FinishedAt
+            FROM ToolInvocationEvents AS x LEFT JOIN TurnEvents AS t ON t.Id = x.TurnEventId
+            WHERE x.StartedAt >= $from AND x.StartedAt < $to
+            """, first, stop))
+        using (var r = command.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                var at = r.GetInt64(3);
+                var chat = Visit(Id(r, 0), DateOnly.FromDateTime(Local(at)), at);
+                if (at < start || at >= end) continue;
+                var name = r.IsDBNull(1) ? Tr.Of("工具未记录", "Tool not recorded") : r.GetString(1);
+                var status = (StatisticsToolInvocationStatus)r.GetInt32(2);
+                var seconds = Seconds(r, 4, at);
+                var hasFailed = !r.IsDBNull(4) && status is StatisticsToolInvocationStatus.Error or StatisticsToolInvocationStatus.Denied or
+                    StatisticsToolInvocationStatus.Disabled or StatisticsToolInvocationStatus.NotFound;
+                toolCalls++;
+                toolSeconds += seconds;
+                if (hasFailed) toolFailures++;
+                if (seconds > 0) spans.Add(new(new(at, TimeSpan.Zero), new(r.GetInt64(4), TimeSpan.Zero), true));
+                Add(tools, name, 0, seconds, hasFailed, null, at);
+                if (chat is null) continue;
+                chat.Tools++;
+                chat.ToolNames.Add(name);
+                if (hasFailed) chat.Failures++;
+            }
+        }
+
+        var captures = 0;
+        long elements = 0, screenshots = 0, images = 0;
+        using (var command = Query("""
+            SELECT count(*), coalesce(sum(ElementCount), 0), coalesce(sum(ScreenshotCount), 0), coalesce(sum(ImageCount), 0)
+            FROM VisualContextEvents WHERE CreatedAt >= $from AND CreatedAt < $to
+            """, start, end))
+        {
+            try
+            {
+                using var r = command.ExecuteReader();
+                if (r.Read()) { captures = r.GetInt32(0); elements = Count(r, 1); screenshots = Count(r, 2); images = Count(r, 3); }
+            }
+            catch (SqliteException error) when (error.SqliteErrorCode == 1 && error.Message.Contains("no such", StringComparison.OrdinalIgnoreCase)) { }
+        }
+        waits.Sort();
+        var timing = SessionTiming.Measure(spans, token);
+        var quality = new DashboardQuality(succeeded, canceled, unfinished, waits.Count, DashboardMetrics.Percentile(waits, 0.5),
+            DashboardMetrics.Percentile(waits, 0.95), sampledSeconds > 0 ? sampledOutput / sampledSeconds : null,
+            timing.Active, captures, elements, screenshots, images, deviceIds.Count, cacheReports, reasoningReports, unlinked);
+        return new GlobalStats
+        {
+            Query = query, Calendar = calendar, Hours = [.. hours], Quality = quality,
+            Previous = query.Length.HasValue ? new(baseline.Tokens, baseline.Calls, baseline.Sessions, baseline.Usd, baseline.Priced) : null,
+            Days = [.. calendar.Where(p => query.Contains(p.Key)).OrderBy(p => p.Key)
+                .Select(p => new GlobalDay(p.Key, p.Value.Tokens, p.Value.Calls, p.Value.Sessions, p.Value.Usd))],
+            Chats = [.. chats.Values.Where(c => c.LastAt > 0).OrderByDescending(c => c.LastAt)],
+            Models = [.. models.Values.OrderByDescending(b => b.Tokens).ThenBy(b => b.Name, StringComparer.Ordinal)],
+            Purposes = [.. purposes.Values.OrderByDescending(b => b.Tokens)], Tools = [.. tools.Values.OrderByDescending(b => b.Calls)],
+            Input = input, Cached = cached, Output = output, Reasoning = reasoning, Calls = calls, Turns = turns, Failures = failures,
+            ToolCalls = toolCalls, ToolFailures = toolFailures, WaitSeconds = wait, GenerationSeconds = generation, ToolSeconds = toolSeconds,
+            Usd = usd, Priced = priced
+        };
+
+        DateTime Local(long ticks) => TimeZoneInfo.ConvertTimeFromUtc(new DateTime(ticks, DateTimeKind.Utc), zone);
+        SqliteCommand Query(string sql, long from, long to)
+        {
+            var command = db.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$from", from);
+            command.Parameters.AddWithValue("$to", to);
+            return command;
+        }
+    }
+
+    private static long Count(SqliteDataReader row, int index) => row.IsDBNull(index) ? 0 : Math.Max(0, row.GetInt64(index));
+    private static Guid Id(SqliteDataReader row, int index) => !row.IsDBNull(index) && Guid.TryParse(row.GetString(index), out var id) ? id : Guid.Empty;
+    private static double Seconds(SqliteDataReader row, int end, long at) => row.IsDBNull(end) ? 0 : Math.Max(0, (row.GetInt64(end) - at) / (double)TimeSpan.TicksPerSecond);
+
+    private static void Add(Dictionary<string, GlobalBucket> map, string name, long tokens, double seconds, bool failed, double? usd, long at)
     {
         if (!map.TryGetValue(name, out var bucket)) map[name] = bucket = new(name);
-        bucket.Calls++; bucket.Tokens += tokens; bucket.Seconds += seconds; bucket.Usd += usd;
+        bucket.Calls++;
+        bucket.Tokens += tokens;
+        bucket.Seconds += seconds;
+        bucket.LastAt = Math.Max(bucket.LastAt, at);
+        if (usd.HasValue) { bucket.Usd += usd.Value; bucket.Priced++; }
         if (failed) bucket.Failures++;
     }
 
-    /// <summary>Conversation titles and flags from the chat store. Message payloads are never read.</summary>
-    private Dictionary<Guid, GlobalChat> ReadChats(CancellationToken token)
+    private Dictionary<Guid, GlobalChat> ReadChats(CancellationToken token, out bool hasMetadata)
     {
         var chats = new Dictionary<Guid, GlobalChat>();
         var path = Path.Combine(databaseDirectory, "chat-v2.db");
+        hasMetadata = false;
         if (!File.Exists(path)) return chats;
         try
         {
             using var db = Open(path);
-            using var c = db.CreateCommand();
-            c.CommandText = "SELECT Id, Topic, UpdatedAt, ArchivedAt, IsPinned, IsTemporary FROM Chats";
-            using var r = c.ExecuteReader();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT Id, Topic, UpdatedAt, ArchivedAt, IsPinned FROM Chats WHERE IsTemporary = 0";
+            using var r = command.ExecuteReader();
             while (r.Read())
             {
                 token.ThrowIfCancellationRequested();
-                if (!Guid.TryParse(r.GetString(0), out var id) || r.GetBoolean(5)) continue;
+                var id = Id(r, 0);
+                if (id == Guid.Empty) continue;
                 var title = r.IsDBNull(1) || string.IsNullOrWhiteSpace(r.GetString(1)) ? Tr.Of("未命名会话", "Untitled chat") : r.GetString(1);
-                chats[id] = new(id, title, Time(r.GetInt64(2)), !r.IsDBNull(3), r.GetBoolean(4), true);
+                chats[id] = new(id, title, new(r.GetInt64(2), TimeSpan.Zero), !r.IsDBNull(3), r.GetBoolean(4));
             }
+            hasMetadata = true;
         }
-        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidCastException or FormatException) { }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidCastException or FormatException or ArgumentOutOfRangeException) { }
         return chats;
     }
 
-    private static DateTimeOffset Time(long value) => value switch
-    {
-        > 100_000_000_000_000_000 and < 3_200_000_000_000_000_000 => new DateTimeOffset(value, TimeSpan.Zero),
-        > 100_000_000_000 => DateTimeOffset.FromUnixTimeMilliseconds(value),
-        > 0 => DateTimeOffset.FromUnixTimeSeconds(value),
-        _ => default
-    };
-
     private static SqliteConnection Open(string path)
     {
-        var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 1 }.ToString());
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 1
+        }.ToString());
         try { db.Open(); return db; }
         catch { db.Dispose(); throw; }
-    }
-
-    private static SqliteCommand Command(SqliteConnection db, SqliteTransaction tx, string sql)
-    {
-        var command = db.CreateCommand();
-        command.Transaction = tx; command.CommandText = sql;
-        return command;
     }
 }
