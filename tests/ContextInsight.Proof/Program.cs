@@ -300,6 +300,13 @@ try
                 Check(host.Mods.IsAvailable("everywhere.speech"), $"official speech mod activates ({speechLoad.Status})");
                 foreach (var diag in speechLoad.Diagnostics) Console.WriteLine($"      {diag.Code}: {diag.Detail}");
             }
+            // A retired option may still be owned by an older build on rollback. Preserve it
+            // alongside valid preferences and clamp out-of-range values through normal setters.
+            var settingsFile = Path.Combine(host.GetModDataDirectory("posyra.context-insight"), "settings.json");
+            await File.WriteAllTextAsync(settingsFile, """
+                {"Version":"1.0.0","ShowSidebar":true,"FileSort":2,"RefreshSeconds":9999,
+                 "ShowCharts":false,"TimelineCurveMetric":1,"UseAccessiblePalette":false}
+                """);
             var imported = await ((Everywhere.Modding.IModManager)host.ModManager).ImportZipAsync(zip);
             Check(host.Mods.IsAvailable("posyra.context-insight"), $"packaged mod activates in the test host ({imported})");
             await MountChecks.RunAsync(host, originalHome, Check);
@@ -362,6 +369,12 @@ try
             var secondStop = await host.ModManager.SetEnabledAsync("posyra.context-insight", false);
             Check(!host.ModManager.IsRestartRequired && secondStop.Diagnostics.Count == 0 && ReferenceEquals(MountChecks.Home(host).Content, originalHome),
                 $"a second disable cycle restores Home and frees the plugin ({secondStop.Status})");
+            using var saved = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(settingsFile));
+            var options = saved.RootElement;
+            Check(options.GetProperty("FileSort").GetInt32() == 2 && options.GetProperty("RefreshSeconds").GetInt32() == 60 &&
+                options.GetProperty("TimelineCurveMetric").GetInt32() == 1 && !options.GetProperty("ShowCharts").GetBoolean() &&
+                options.GetProperty("ReplaceHome").GetBoolean() && !options.GetProperty("EnableContextCommand").GetBoolean(),
+                "legacy settings are retained, bounds normalized and new defaults persisted after reactivation");
             chat.Close();
         }
     }, new ModTestHostOptions { IsOnlyDevMods = true, ShouldAutoLoadStagedMods = false });

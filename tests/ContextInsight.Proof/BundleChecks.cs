@@ -21,14 +21,26 @@ internal static class BundleChecks
         var token = limit.Token;
         await using var service = new ModDevHostService();
         var speech = Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_NATIVE_SPEECH_PACKAGE");
+        var previous = Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_UPGRADE_PACKAGE");
+        var upgrade = !string.IsNullOrWhiteSpace(previous);
         var session = await service.LaunchAsync(new ModDevHostLaunchOptions
         {
             HostExecutablePath = executable, OnlyDevMods = true, IsHeadless = true,
-            StartupTimeout = TimeSpan.FromSeconds(50), DevModPaths = [zip]
+            StartupTimeout = TimeSpan.FromSeconds(50), DevModPaths = [upgrade ? previous! : zip]
         }, token);
         var status = await session.GetStatusAsync(token);
         check(status.IsReady && status.IsHeadless && status.Mods.Any(m => m.Id == ModId && m.State == ModState.Active),
             $"platform dev host activates the packaged plugin ({status.Mods.FirstOrDefault(m => m.Id == ModId)?.Version})");
+        if (upgrade)
+        {
+            var update = await session.ImportOrReloadModAsync(zip, token);
+            var changed = await session.GetStatusAsync(token);
+            var old = status.Mods.Single(m => m.Id == ModId).Version;
+            var current = changed.Mods.Single(m => m.Id == ModId);
+            check(update.IsSuccess && !changed.IsRestartRequired && current.State == ModState.Active && !Equals(current.Version, old),
+                $"the native host upgrades the previous installation ({old} to {current.Version}, {update.Status})");
+            foreach (var reason in update.Diagnostics) Console.WriteLine("      " + reason);
+        }
         if (!string.IsNullOrWhiteSpace(speech))
         {
             var installed = await session.ImportOrReloadModAsync(speech, token);
