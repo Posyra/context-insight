@@ -157,6 +157,7 @@ try
                 bitmap.Save(Path.Combine(output, "chat-window.png"), PngBitmapEncoderOptions.Default);
                 Console.WriteLine($"SHOT  chat-window.png {size.Width}x{size.Height}");
             }
+            await NavigationChecks.RunAsync(host, chat, Check);
             var unloaded = await host.ModManager.SetEnabledAsync("posyra.context-insight", isEnabled: false);
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
             Check(!Has("ContextInsightDrawer") && !Has("ContextInsightOpen") && !Has("ContextInsightTurn"), "disabling removes every mounted surface");

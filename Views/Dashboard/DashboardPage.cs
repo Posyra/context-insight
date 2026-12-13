@@ -3,7 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Everywhere.Chat;
+using Avalonia.Automation;
+using Microsoft.Extensions.Logging;
 using Everywhere.Common;
 using Everywhere.I18N;
 using Everywhere.Views;
@@ -64,7 +65,8 @@ internal sealed class FlowGrid : Panel
 internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, IDisposable
 {
     private readonly InsightSettings _settings;
-    private readonly IServiceProvider _services;
+    private readonly ChatNavigator _navigator;
+    private readonly ILogger? _logger;
     private readonly CancellationToken _stop;
     private readonly GlobalStatisticsStore _store;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(20) };
@@ -93,7 +95,9 @@ internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, I
 
     public DashboardPage(InsightSettings settings, IServiceProvider services, CancellationToken stop)
     {
-        _settings = settings; _services = services; _stop = stop;
+        _settings = settings; _stop = stop;
+        _navigator = new ChatNavigator(services, stop);
+        _logger = (services.GetService(typeof(ILoggerFactory)) as ILoggerFactory)?.CreateLogger("posyra.context-insight");
         _store = new GlobalStatisticsStore(DatabaseDirectoryOverride ?? Path.Combine(RuntimeConstants.WritableFolderPath, "db"), CacheDirectoryOverride ?? RuntimeConstants.CacheFolderPath);
         _range = new Segmented([Tr.Of("今天", "Today"), Tr.Of("近 7 天", "7 days"), Tr.Of("近 30 天", "30 days"), Tr.Of("全部", "All")], (int)settings.DashboardDefaultRange);
         _heatMetric = new Segmented([Tr.Of("Token", "Tokens"), Tr.Of("会话", "Sessions")], 0, null, false, 11);
@@ -268,38 +272,46 @@ internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, I
             Pair(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Input > 0 ? (double)chat.Cached / chat.Input : null, 0)));
         if (_settings.ShowCostEstimates) facts.Children.Add(Pair(Tr.Of("预估费用", "Est. cost"), chat.Priced > 0 ? Fmt.Usd(chat.Usd) : Fmt.None));
         var body = Col(8, Cols("*,Auto", 8, title, Text(when, 11, K.Muted)), chips, Cols("Auto,*", 14, ring, facts));
-        var card = Card(body, 14);
-        card.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
-        card.Smooth(BorderBrushProperty);
-        card.PointerEntered += (_, _) => card.Bind(BorderBrushProperty, K.Accent50);
-        card.PointerExited += (_, _) => card.Bind(BorderBrushProperty, K.Line60);
-        card.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left) Open(chat); };
-        return card.Tip(Tr.Of("点击在聊天窗口中打开此会话", "Click to open this chat"));
-    }
-
-    private void Open(GlobalChat chat)
-    {
-        try
+        var note = Text(null, 11, K.Muted, wrap: true);
+        note.IsVisible = false;
+        body.Children.Add(note);
+        var card = new Button
         {
-            if (_services.GetService(typeof(IChatContextManager)) is not IChatContextManager manager) return;
-            var metadata = manager.AllHistory.SelectMany(section => section.Items).FirstOrDefault(m => m.Id == chat.Id);
-            if (metadata is null)
+            Content = body, Padding = new Thickness(14), CornerRadius = new CornerRadius(14),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            BorderThickness = new Thickness(1), Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+        };
+        card.Classes.Add("Ghost");
+        card.Bind(Button.BackgroundProperty, K.Card).Bind(Button.BorderBrushProperty, K.Line60);
+        card.Named($"Chat.{chat.Id:N}");
+        AutomationProperties.SetName(card, Tr.Of($"打开会话 {chat.Title}", $"Open chat {chat.Title}"));
+        card.Click += async (_, _) =>
+        {
+            note.Text = Tr.Of("正在打开会话…", "Opening chat…");
+            note.IsVisible = true;
+            try
             {
-                _status.Text = Tr.Of("该会话不在当前历史列表中（可能已删除、归档或尚未加载），请从聊天窗口的会话历史打开。", "This chat is not in the loaded history (deleted, archived or not loaded yet). Open it from the chat window's history.");
-                _status.IsVisible = true;
-                return;
+                note.Text = await _navigator.OpenAsync(chat.Id) switch
+                {
+                    ChatOpenResult.Missing => Tr.Of("本机已没有这条会话，仅保留用量统计。", "Only usage records remain on this device."),
+                    ChatOpenResult.Failed => Tr.Of("加载会话失败，请重试。", "Could not load this chat. Try again."),
+                    _ => null
+                };
             }
-            manager.CurrentMetadata = metadata;
-            (_services.GetService(typeof(ChatWindow)) as ChatWindow)?.ViewModel.ActivateChatWindow();
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
-        {
-            _status.Text = Tr.Of("无法打开该会话。", "This chat could not be opened."); _status.IsVisible = true;
-        }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                _logger?.LogWarning("Chat navigation failed ({ErrorType}).", error.GetType().Name);
+                note.Text = Tr.Of("无法打开会话，请刷新后重试。", "Could not open the chat. Refresh and try again.");
+            }
+            note.IsVisible = !string.IsNullOrEmpty(note.Text);
+        };
+        return card.Tip(Tr.Of("在聊天窗口中打开此会话", "Open in the chat window"));
     }
 
     public void Dispose()
     {
+        _navigator.Dispose();
         _timer.Stop(); _timer.Tick -= Tick;
         Child = null;
     }
