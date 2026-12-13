@@ -49,6 +49,14 @@ internal static class NavigationChecks
             var missing = await navigator.OpenAsync(Guid.NewGuid());
             check(missing == ChatOpenResult.Missing && !window.IsVisible && manager.Current == other,
                 "missing chat preserves current selection and visibility");
+            var waiting = navigator.OpenAsync(id);
+            var intervening = manager.CreateChat(isTemporary: true);
+            check(await waiting == ChatOpenResult.Superseded && manager.Current == intervening && !window.IsVisible,
+                "a user selection during an outstanding card lookup wins without revealing the chat window");
+            var first = navigator.OpenAsync(id);
+            var second = navigator.OpenAsync(Guid.NewGuid());
+            check(await first == ChatOpenResult.Superseded && await second == ChatOpenResult.Missing &&
+                manager.Current == intervening && !window.IsVisible, "rapid card clicks cancel stale opens and preserve the last intent");
             await TapCardAsync(host, window, id, output, check);
             manager.CreateChat(isTemporary: true);
             window.Hide();
