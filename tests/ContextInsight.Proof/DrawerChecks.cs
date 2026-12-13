@@ -148,7 +148,7 @@ internal static class DrawerChecks
             var inputRight = area.TranslatePoint(new Point(area.Bounds.Width, 0), chat)!.Value.X;
             check(detail?.IsEffectivelyVisible == true && Math.Abs(left - inputLeft) <= 12 && Math.Abs(right - inputRight) <= 12,
                 $"hosted turn detail spans the composer column ({left:0}–{right:0}, composer {inputLeft:0}–{inputRight:0})");
-            Render("chat-expanded");
+            Render(Everywhere.I18N.LocaleManager.CurrentLocale == Everywhere.I18N.LocaleName.En ? "chat-expanded-en" : "chat-expanded");
             pill.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await Settle(12);
         }

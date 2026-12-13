@@ -46,7 +46,7 @@ internal static class Scenario
     public static ChatData Build(ChatData? target = null, bool useExampleAnswers = false)
     {
         var data = target ?? new ChatData();
-        data.Metadata.Rename("修复构建失败并重构统计模块");
+        data.Metadata.Rename(Tr.Of("修复构建失败并重构统计模块", "Repair the build and update usage reports"));
         var random = new Random(20261212);
         string[] files = ["/Users/demo/app/src/Core/Analyzer.cs", "/Users/demo/app/src/Core/Model.cs", "/Users/demo/app/src/Ui/Charts/Donut.cs", "/Users/demo/app/README.md",
             "/Users/demo/app/tests/AnalyzerTests.cs", "/Users/demo/.everywhere/skills/release/SKILL.md", "/Users/demo/app/build.sh"];
@@ -62,6 +62,19 @@ internal static class Scenario
             "图表会从上一次显示的数值平滑过渡到新值。关闭动画后，曲线与数字会直接更新。\n\n浅色、深色和窄窗口的布局检查均已通过。",
             "### 本次更新\n\n- 主页增加用量趋势和活跃日历，可以按日期找回会话。\n- 回复下方可展开本轮明细，查看每一步增长了多少。\n- 压缩后可以逐项比较保留、新增和移除的内容。"
         ];
+        if (useExampleAnswers && !Tr.Chinese)
+        {
+            prompts = ["Find and fix the build failure.", "Separate the statistics from the UI and add tests.",
+                "Check which tokenizer the model uses.", "Smooth out the charts and run the tests.", "Write the release notes."];
+            examples =
+            [
+                "The build passes. New chats have no tool calls yet, so the summary now handles an empty list.",
+                "The usage report can now be tested without a window. Changing tabs reuses the same totals.",
+                "Local token counts help compare parts of a prompt. I kept the provider measurement alongside the estimate.",
+                "The line chart now eases into its new values. With motion off, it updates immediately.\n\nThe light, dark and narrow layouts passed.",
+                "### Release notes\n\n- Use the activity calendar on Home to open chats from a busy day.\n- Expand a reply to see how much each request added.\n- Compare added, retained and removed items after compaction."
+            ];
+        }
         ChatMessageNode? compactAnchor = null;
         for (var turn = 0; turn < prompts.Length; turn++)
         {
@@ -89,13 +102,13 @@ internal static class Scenario
                 var call = pick switch
                 {
                     0 or 5 => Call("read_file", "builtin.file_system", new() { ["path"] = pick == 5 ? files[5] : file }, Lorem(300 + random.Next(2600)), seconds),
-                    1 => Call("execute_in_terminal", "builtin.terminal", new() { ["description"] = "运行构建并查看结果", ["command"] = commands[random.Next(commands.Length)] }, Lorem(120 + random.Next(900)), seconds, random.Next(6) == 0),
+                    1 => Call("execute_in_terminal", "builtin.terminal", new() { ["description"] = Tr.Of("运行构建并查看结果", "Build and check the result"), ["command"] = commands[random.Next(commands.Length)] }, Lorem(120 + random.Next(900)), seconds, random.Next(6) == 0),
                     2 => Call("apply_patch", "builtin.file_system", new() { ["patch"] = $"*** Begin Patch\n*** Update File: {file}\n@@\n-old line\n-old line 2\n+new line\n+new line 2\n+new line 3\n*** Add File: {files[4]}\n+test\n+test 2\n*** End Patch" }, "Patch applied successfully.", seconds),
                     3 => Call("search_file_content", "builtin.file_system", new() { ["path"] = "/Users/demo/app/src", ["pattern"] = "TokenCounter" }, Lorem(200 + random.Next(500)), seconds),
                     4 => Call("web_search", "builtin.web", new() { ["query"] = "o200k_base tokenizer context window" }, Lorem(600), seconds),
                     6 => Call("web_extract", "builtin.web", new() { ["urls"] = new[] { "https://example.com/docs/tokenizer", "https://example.com/blog/context" } }, Lorem(1800), seconds),
                     7 => Subagent(random, seconds * 6),
-                    _ => Call("execute_in_terminal", "builtin.terminal", new() { ["description"] = "查看改动", ["command"] = commands[1] }, Lorem(160), seconds)
+                    _ => Call("execute_in_terminal", "builtin.terminal", new() { ["description"] = Tr.Of("查看改动", "Review changes"), ["command"] = commands[1] }, Lorem(160), seconds)
                 };
                 var span = new AssistantChatMessageFunctionCallSpan(call) { CreatedAt = clock };
                 clock = clock.AddSeconds(0.4 + seconds); span.FinishedAt = clock;
@@ -109,7 +122,7 @@ internal static class Scenario
             if (turn == 2 && compactAnchor is not null)
             {
                 var compression = new ContextCompressionChatMessage(compactAnchor.Id, Model, ContextCompressionTrigger.Automatic, 162_400, 200_000);
-                compression.Complete("用户要求修复构建并重构统计模块。已定位到 Analyzer.cs 的空引用，补丁已应用，测试通过。" + Lorem(140), false, DateTimeOffset.UtcNow);
+                compression.Complete(Tr.Of("用户要求修复构建并重构统计模块。已定位到 Analyzer.cs 的空引用，补丁已应用，测试通过。", "Fixed the null reference in Analyzer.cs. Build and tests pass.") + Lorem(140), false, DateTimeOffset.UtcNow);
                 data.Append(compression);
             }
         }
@@ -119,17 +132,17 @@ internal static class Scenario
     private static FunctionCallChatMessage Subagent(Random random, double seconds)
     {
         var child = new ChatData();
-        child.Metadata.Rename("调研分词器口径");
-        child.StartTurn(new UserChatMessage("调研 o200k_base 与各厂商分词器的差异，给出结论。" + Lorem(40), []));
+        child.Metadata.Rename(Tr.Of("调研分词器口径", "Compare tokenizers"));
+        child.StartTurn(new UserChatMessage(Tr.Of("调研 o200k_base 与各厂商分词器的差异，给出结论。", "Check provider tokenizer differences.") + Lorem(40), []));
         var reply = new AssistantChatMessage();
         reply.AddSpan(new AssistantChatMessageReasoningSpan(Lorem(80)));
         reply.AddSpan(new AssistantChatMessageFunctionCallSpan(Call("web_search", "builtin.web", new() { ["query"] = "tokenizer differences" }, Lorem(900), 1.4)));
         reply.AddSpan(new AssistantChatMessageFunctionCallSpan(Call("read_file", "builtin.file_system", new() { ["path"] = "/Users/demo/app/docs/tokens.md" }, Lorem(1400), 0.3)));
-        reply.AddSpan(new AssistantChatMessageTextSpan("结论：估算口径一致，差异在 3% 以内。" + Lorem(70)));
+        reply.AddSpan(new AssistantChatMessageTextSpan(Tr.Of("结论：估算口径一致，差异在 3% 以内。", "The estimates for this sample differ by less than 3%.") + Lorem(70)));
         reply.FinishedAt = reply.CreatedAt.AddSeconds(seconds);
         reply.UsageDetails.InputTokenCount = 9_300 + random.Next(4000); reply.UsageDetails.CachedInputTokenCount = 6_100; reply.UsageDetails.OutputTokenCount = 640;
         child.Append(reply);
-        var call = Call("run_subagent", "builtin.essential", new() { ["title"] = "调研分词器口径", ["prompt"] = "调研 o200k_base 与各厂商分词器的差异。" }, "结论：估算口径一致，差异在 3% 以内。", seconds);
+        var call = Call("run_subagent", "builtin.essential", new() { ["title"] = Tr.Of("调研分词器口径", "Compare tokenizers"), ["prompt"] = Tr.Of("调研 o200k_base 与各厂商分词器的差异。", "Check provider tokenizers.") }, Tr.Of("结论：估算口径一致，差异在 3% 以内。", "The estimates for this sample differ by less than 3%."), seconds);
         call.DisplaySink.Add(new ChatPluginSubagentDisplayBlock(child));
         return call;
     }

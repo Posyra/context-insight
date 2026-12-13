@@ -279,6 +279,56 @@ try
             finally { LocaleManager.CurrentLocale = originalLocale; Tr.Chinese = true; }
         }
 
+        if (args.Contains("--examples"))
+        {
+            var previousLanguage = LocaleManager.CurrentLocale;
+            try
+            {
+                foreach (var chinese in new[] { true, false })
+                {
+                    LocaleManager.CurrentLocale = chinese ? LocaleName.ZhHans : LocaleName.En;
+                    Tr.Chinese = chinese;
+                    var demo = Scenario.Snapshot(Scenario.WithActuals(new ConversationAnalyzer(counter)
+                        .Analyze(Scenario.Build(useExampleAnswers: true), prefix)));
+                    var step = demo.Analysis.Events.First(e => e.Kind == EventKind.Compaction).Step;
+                    await ExampleAsync("requests", ThemeVariant.Light, [$"timeline:{step}", $"browser:{step}", "activity:files"]);
+                    await ExampleAsync("activity", ThemeVariant.Dark, ["activity:tools", "fleet", "diagnostics"]);
+
+                    async Task ExampleAsync(string name, ThemeVariant theme, string[] pages)
+                    {
+                        Application.Current!.RequestedThemeVariant = theme;
+                        var group = Kit.Row(16);
+                        var instances = new List<SidebarView>();
+                        try
+                        {
+                            foreach (var target in pages)
+                            {
+                                var engine = new SessionEngine(new() { DefaultBrowserMode = BrowserMode.Changes }, output);
+                                engine.Preview(demo);
+                                var pane = new SidebarView(engine);
+                                instances.Add(pane);
+                                pane.Root.Width = 396;
+                                pane.Root.Height = 816;
+                                pane.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => pane.Navigate(target));
+                                group.Children.Add(Frame(pane.Root));
+                            }
+                            var language = chinese ? "zh-Hans" : "en";
+                            await Shot(host, group, Path.Combine(output, $"{name}-{language}.png"), inspect: () =>
+                                Check(instances.Select(s => s.SelectedTab).SequenceEqual(name == "requests" ? new[] { 1, 2, 3 } : [3, 4, 5]),
+                                    $"{language} {name} example uses the requested live drawer tabs"));
+                        }
+                        finally { foreach (var view in instances) view.Dispose(); }
+                    }
+                }
+            }
+            finally
+            {
+                Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+                LocaleManager.CurrentLocale = previousLanguage;
+                Tr.Chinese = true;
+            }
+        }
+
         var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
         var zip = Path.GetFullPath(Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_PROOF_PACKAGE") ??
             $"bin/Release/net11.0/posyra.context-insight-{version}.zip");
@@ -289,6 +339,11 @@ try
             // The packaged mod is loaded by the real mod engine and must mount itself on the host's chat window.
             Anim.Enabled = false;
             Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+            if (args.Contains("--english"))
+            {
+                LocaleManager.CurrentLocale = LocaleName.En;
+                Tr.Chinese = false;
+            }
             ChatThemes.Install(Application.Current!);
             await PrefixChecks.RunAsync(host, Check);
             var originalHome = MountChecks.Home(host).Content;
