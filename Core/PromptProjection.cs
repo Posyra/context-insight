@@ -62,23 +62,24 @@ internal readonly record struct ReasoningProjection(bool IsReplayable, bool IsPr
 
 internal static class PromptProjection
 {
-    public static string FileReference(FileAttachment file)
-    {
-        return $"""
-            <Attachment type="file" name="{SecurityElement.Escape(Path.GetFileName(file.FilePath))}" path="{SecurityElement.Escape(file.FilePath)}" mimeType="{SecurityElement.Escape(file.MimeType)}" description="{SecurityElement.Escape(file.Description)}">
-            File reference only. Use the relevant tool to inspect it if needed.
-            </Attachment>
-            """;
-    }
+    // The official host compiles multiline attachment templates with native line endings.
+    // A universal mod is built once, so choose the separators at runtime without rewriting the payload.
+    public static string FileReference(FileAttachment file) => string.Join(Environment.NewLine,
+        $"<Attachment type=\"file\" name=\"{SecurityElement.Escape(Path.GetFileName(file.FilePath))}\" " +
+        $"path=\"{SecurityElement.Escape(file.FilePath)}\" mimeType=\"{SecurityElement.Escape(file.MimeType)}\" " +
+        $"description=\"{SecurityElement.Escape(file.Description)}\">",
+        "File reference only. Use the relevant tool to inspect it if needed.", "</Attachment>");
 
     public static string Attachment(ChatAttachment attachment) => attachment switch
     {
-        TextSelectionAttachment selection =>
-            $"<Attachment type=\"text-selection\"{(selection.IsTextIncomplete ? " incomplete=\"true\"" : "")}>\n<Text>\n{selection.Text}\n</Text>\n<AssociatedElement>\n{selection.Content?.ToString() ?? "omitted due to duplicate"}\n</AssociatedElement>\n</Attachment>",
-        VisualElementAttachment visual =>
-            $"<Attachment type=\"visual-element\">\n{visual.Content?.ToString() ?? "omitted due to duplicate"}\n</Attachment>",
+        TextSelectionAttachment selection => string.Join(Environment.NewLine,
+            $"<Attachment type=\"text-selection\"{(selection.IsTextIncomplete ? " incomplete=\"true\"" : "")}>",
+            "<Text>", selection.Text, "</Text>", "<AssociatedElement>",
+            selection.Content?.ToString() ?? "omitted due to duplicate", "</AssociatedElement>", "</Attachment>"),
+        VisualElementAttachment visual => string.Join(Environment.NewLine,
+            "<Attachment type=\"visual-element\">", visual.Content?.ToString() ?? "omitted due to duplicate", "</Attachment>"),
         // The host formats the attachment object itself. Some versions send a type placeholder.
-        TextAttachment text => $"<Attachment type=\"text\">\n{text}\n</Attachment>",
+        TextAttachment text => string.Join(Environment.NewLine, "<Attachment type=\"text\">", text.ToString(), "</Attachment>"),
         FileAttachment file => FileReference(file),
         _ => string.Empty
     };

@@ -106,10 +106,8 @@ internal sealed record PromptImage(string Name, FileAttachment? File, string? Ca
         var call = CallId is null ? string.Empty : $" callId=\"{SecurityElement.Escape(CallId)}\"";
         var status = !accepted ? "Image not provided: this model does not accept image input." : offloaded
             ? "Image omitted to fit the request. If needed, use view_image on the path, with fewer images or a smaller crop." : "Image follows.";
-        return $"""
-            <Image path="{SecurityElement.Escape(File.FilePath)}" mimeType="{SecurityElement.Escape(File.MimeType)}"{source}{call}{size}{original}>
-            {status}
-            </Image>
-            """;
+        return string.Join(Environment.NewLine,
+            $"<Image path=\"{SecurityElement.Escape(File.FilePath)}\" mimeType=\"{SecurityElement.Escape(File.MimeType)}\"{source}{call}{size}{original}>",
+            SecurityElement.Escape(status), "</Image>");
     }
 }

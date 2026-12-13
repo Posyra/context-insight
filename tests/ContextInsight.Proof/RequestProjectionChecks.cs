@@ -19,7 +19,9 @@ internal static class RequestProjectionChecks
         using var chat = new ChatData();
         var renderer = new Renderer();
         var assembler = new ConversationAnalyzer(counter);
-        var request = new UserStrategyChatMessage("Question", [new TextAttachment(new DirectLocaleKey("test"), "Hello & world")],
+        using var selection = new TextSelectionAttachment("first\nsecond\r\nthird", isTextIncomplete: true);
+        var file = new FileAttachment(new DirectLocaleKey("file"), "notes & examples.txt", string.Empty, "text/plain", "A < B");
+        var request = new UserStrategyChatMessage("Question", [new TextAttachment(new DirectLocaleKey("test"), "Hello & world"), selection, file],
             new Strategy { Id = "proof", NameKey = new DirectLocaleKey("test"), Body = "Rewrite the input" });
         var user = chat.StartTurn(request);
         var reply = new AssistantChatMessage();
@@ -59,9 +61,16 @@ internal static class RequestProjectionChecks
         var promptTexts = host.History.SelectMany(m => m.Contents.OfType<AI.TextContent>()).Select(t => t.Text).ToArray();
         var projectedUser = string.Concat(offline.Items.Where(i => i.NodeId == user.Id && i.Kind is ItemKind.Strategy or ItemKind.UserText)
             .Select(i => i.Load?.Invoke()?.Text));
-        var attachments = offline.Items.Where(i => i.Kind is ItemKind.Attachment or ItemKind.AttachmentPlaceholder or ItemKind.ImageReference).Select(i => i.Load?.Invoke()?.Text).ToArray();
-        check(promptTexts.Contains(projectedUser) && projectedUser == Renderer.Head + "Question" && attachments.Take(3).All(t => promptTexts.Contains(t)),
-            "strategy injection, user request, text attachment and image descriptions match the host request");
+        check(promptTexts.Contains(projectedUser) && projectedUser == Renderer.Head + "Question",
+            "strategy injection and user text match the rendered request");
+        var attachments = offline.Items.Where(i => i.NodeId == user.Id &&
+            i.Kind is ItemKind.Attachment or ItemKind.AttachmentPlaceholder).Select(i => i.Load?.Invoke()?.Text).ToArray();
+        check(attachments.Length == 3 && attachments.SequenceEqual(promptTexts.Where(t => t.StartsWith("<Attachment ", StringComparison.Ordinal))) &&
+            attachments[1]?.Contains(selection.Text, StringComparison.Ordinal) == true,
+            "text, mixed-newline selection and file wrappers match the host byte for byte");
+        var descriptions = offline.Items.Where(i => i.Kind == ItemKind.ImageReference).Take(2).Select(i => i.Load?.Invoke()?.Text).ToArray();
+        check(descriptions.Length == 2 && descriptions.SequenceEqual(promptTexts.Where(t => t.StartsWith("<Image ", StringComparison.Ordinal))),
+            "each image reference matches the native host on the target platform");
         var sendsPlaceholder = !promptTexts.Any(t => t.Contains("Hello & world"));
         check(offline.Coverage.AttachmentPlaceholders == (sendsPlaceholder ? 1 : 0) && (!sendsPlaceholder ||
             offline.Items.Single(i => i.Kind == ItemKind.AttachmentPlaceholder).Load?.Invoke()?.Text.Contains("Hello & world") == false),
