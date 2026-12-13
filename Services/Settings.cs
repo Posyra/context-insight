@@ -319,9 +319,6 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItemIgnore]
     public int FileSort { get; set => SetProperty(ref field, Math.Clamp(value, 0, 3)); }
 
-    [JsonIgnore, SettingsItemIgnore]
-    public int TimelineCurve => (int)TimelineCurveMetric;
-
     internal bool IsTabVisible(int index) => index switch
     {
         0 => true, 1 => ShowTimeline, 2 => ShowBrowser, 3 => ShowActivity, 4 => ShowFleet, 5 => ShowDiagnostics, _ => false

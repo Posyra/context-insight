@@ -23,7 +23,11 @@ internal sealed class TimelinePage : IPage
     private readonly Button _overview;
     private SessionSnapshot _snapshot = SessionSnapshot.Empty;
     private int _pinned = -1, _eventFilter;
-    private bool _fit;
+    private bool? _fit;
+    private TimelineBar[] _bars = [];
+    private TurnInfo[] _turns = [];
+    private readonly CurveMetric[] _metrics;
+    private CurveMetric Curve => _metrics[_curve.Selected];
     private object? _barKey, _detailKey, _eventKey;
     public Control Root { get; }
 
@@ -33,16 +37,33 @@ internal sealed class TimelinePage : IPage
         var s = engine.Settings;
         _grain = new Segmented([Tr.Of("步骤", "Step"), Tr.Of("轮次", "Turn")], s.TimelineByTurn ? 1 : 0);
         _mode = new Segmented([Tr.Of("总量", "Total"), Tr.Of("增量", "Delta")], s.TimelineDelta ? 1 : 0);
-        _curve = new Segmented([Tr.Of("时长", "Time"), Tr.Of("速度", "Speed"), Tr.Of("缓存", "Cache"), Tr.Of("无", "Off")], Math.Clamp(s.TimelineCurve, 0, 3));
-        _overview = IconButton(TablerIconKind.ArrowsHorizontal, Tr.Of("总览：把整段会话压进面板宽度", "Overview: fit the whole session"));
-        _overview.Click += (_, _) => { _fit = !_fit; _overview.Classes.Set("Secondary", _fit); _overview.Classes.Set("Ghost", !_fit); _barKey = null; Render(true); };
-        _grain.Changed += _ => { _pinned = -1; _barKey = null; Render(true); };
+        _metrics = [.. Enum.GetValues<CurveMetric>().Where(m => m switch
+        {
+            CurveMetric.Cache => s.ShowCache, CurveMetric.Duration or CurveMetric.Throughput => s.ShowPerformance, _ => true
+        })];
+        string[] labels = [Tr.Of("时长", "Time"), Tr.Of("速度", "Speed"), Tr.Of("缓存", "Cache"), Tr.Of("无", "Off")];
+        var selected = Array.IndexOf(_metrics, s.TimelineCurveMetric);
+        _curve = new Segmented([.. _metrics.Select(m => labels[(int)m])], selected < 0 ? _metrics.Length - 1 : selected,
+            stretch: true) { IsVisible = _metrics.Length > 1 };
+        _overview = IconButton(TablerIconKind.ArrowsHorizontal, Tr.Of("切换总览或恢复默认缩放", "Toggle overview or reset zoom"));
+        var zoomIn = IconButton(TablerIconKind.Plus, Tr.Of("放大时间线", "Zoom in")).Named("ZoomIn");
+        var zoomOut = IconButton(TablerIconKind.Minus, Tr.Of("缩小时间线", "Zoom out")).Named("ZoomOut");
+        zoomIn.Click += (_, _) => _chart.Zoom(1.8);
+        zoomOut.Click += (_, _) => _chart.Zoom(1 / 1.8);
+        _overview.Click += (_, _) =>
+        {
+            _fit = _chart.Zoomed || !_chart.FitAll;
+            _chart.ResetZoom();
+            _barKey = null;
+            Render(false);
+        };
+        _grain.Changed += _ => { _pinned = -1; _barKey = null; _fit = null; _chart.ResetZoom(); Render(true); };
         _mode.Changed += _ => { _barKey = null; Render(true); };
         _curve.Changed += _ => { _barKey = null; Render(false); };
         _chart.Picked += index => { _pinned = index; _detailKey = null; Render(false); };
-        var toolbar = Wrap(6, _grain, _mode, _curve, _overview);
-        var chartCard = Card(Col(8, Header(TablerIconKind.ChartBar, Tr.Of("上下文时间线", "Context timeline"), null, Palette.Teal), toolbar, _chart,
-            Text(Tr.Of("点击柱子固定该步；Shift+滚轮或拖动可平移。", "Click a bar to pin it. Shift+wheel or drag to pan."), 10.5, K.Muted, wrap: true)));
+        var toolbar = Col(6, Wrap(6, _grain, _mode), _curve);
+        var chartCard = Card(Col(8, Header(TablerIconKind.ChartBar, Tr.Of("时间线", "Timeline"), Row(1, zoomOut, zoomIn, _overview), Palette.Teal), toolbar, _chart,
+            Text(Tr.Of("点击或用方向键选择，拖动平移。按住 Ctrl / ⌘ 滚动缩放。", "Click or use the arrow keys to select. Drag to pan, Ctrl / ⌘ + wheel to zoom."), 10.5, K.Muted, wrap: true)));
         _body = Col(10, chartCard.Enter(0), _detail.Enter(1), _events.Enter(2));
         _empty.Child = Empty(TablerIconKind.ChartBar, Tr.Of("还没有模型请求", "No model requests yet"), Tr.Of("发送一条消息后，这里会逐步画出上下文的增长。", "Send a message and the growth of the context is drawn here."));
         Root = new Panel { Children = { _body, _empty } };
@@ -50,13 +71,18 @@ internal sealed class TimelinePage : IPage
 
     public void Pin(int stepIndex)
     {
-        if (_grain.Selected == 1) _grain.Select(0, false);
+        if (_grain.Selected == 1) { _grain.Select(0, false); _chart.ResetZoom(); _fit = null; }
         _pinned = stepIndex; _barKey = null; _detailKey = null;
         Render(false);
         _chart.Select(stepIndex);
     }
 
-    public void Update(SessionSnapshot snapshot) { _snapshot = snapshot; Render(false); }
+    public void Update(SessionSnapshot snapshot)
+    {
+        if (_snapshot.ChatId != snapshot.ChatId) { _fit = null; _chart.ResetZoom(); _pinned = -1; _eventFilter = 0; }
+        _snapshot = snapshot;
+        Render(false);
+    }
 
     private bool ByTurn => _grain.Selected == 1;
 
@@ -66,17 +92,21 @@ internal sealed class TimelinePage : IPage
         var has = a.Steps.Length > 0;
         _body.IsVisible = has; _empty.IsVisible = !has;
         if (!has) return;
-        var bars = Bars(a);
-        var barKey = (a.Steps, ByTurn, _mode.Selected, _curve.Selected, _fit, Palette.Accessible);
+        var barKey = (a.Steps, a.Turns, ByTurn, _mode.Selected, _curve.Selected, _fit, Palette.Accessible);
         if (!barKey.Equals(_barKey))
         {
             _barKey = barKey;
-            _chart.FitAll = _fit || bars.Length > _engine.Settings.TimelineOverviewSteps;
-            _chart.CurveFormat = _curve.Selected switch { 0 => v => Fmt.Duration(v), 1 => v => v.ToString("0"), _ => v => v.ToString("0") + "%" };
+            _turns = ByTurn ? [.. a.Turns.Where(t => t.StepCount > 0)] : [];
+            _bars = Bars(a);
+            _chart.FitAll = _fit ?? _bars.Length > _engine.Settings.TimelineOverviewSteps;
+            _overview.Classes.Set("Secondary", _chart.FitAll);
+            _overview.Classes.Set("Ghost", !_chart.FitAll);
+            _chart.CurveFormat = Curve switch { CurveMetric.Duration => v => Fmt.Duration(v), CurveMetric.Throughput => v => v.ToString("0"), _ => v => v.ToString("0") + "%" };
             _chart.TipOf = i => Tip(a, i);
-            _chart.Set(bars, _mode.Selected == 1, restart);
+            _chart.Set(_bars, _mode.Selected == 1, restart);
         }
-        var index = Math.Clamp(_pinned < 0 ? bars.Length - 1 : _pinned, 0, bars.Length - 1);
+        if (_bars.Length == 0) { _detail.Child = null; return; }
+        var index = Math.Clamp(_pinned < 0 ? _bars.Length - 1 : _pinned, 0, _bars.Length - 1);
         if (_chart.Selected != index) _chart.Select(index, _pinned >= 0);
         var detailKey = (a.Steps, index, ByTurn, _engine.Settings.ShowCostEstimates);
         if (!detailKey.Equals(_detailKey)) { _detailKey = detailKey; _detail.Child = ByTurn ? TurnDetail(a, index) : StepDetail(a, index); }
@@ -84,11 +114,11 @@ internal sealed class TimelinePage : IPage
         if (!eventKey.Equals(_eventKey)) { _eventKey = eventKey; _events.Child = EventList(a); }
     }
 
-    private double? Metric(StepInfo s) => _curve.Selected switch
+    private double? Metric(StepInfo s) => Curve switch
     {
-        0 => s.Seconds,
-        1 => s.Actual?.Throughput is { } v and <= 1000 ? v : null, // faster readings are stream buffering, not generation
-        2 => s.Actual?.CacheRatio * 100,
+        CurveMetric.Duration => s.Seconds,
+        CurveMetric.Throughput => s.Actual?.Throughput is { } v and <= 1000 ? v : null, // faster readings are stream buffering, not generation
+        CurveMetric.Cache => s.Actual?.CacheRatio * 100,
         _ => null
     };
 
@@ -98,12 +128,16 @@ internal sealed class TimelinePage : IPage
         if (!ByTurn) return [.. a.Steps.Select(s => new TimelineBar(Shared.StepName(a, s.Index), delta ? s.InputDelta : s.InputMix, Metric(s), s.Flags, s.Turn))];
         var list = new List<TimelineBar>();
         var previous = Mix.Zero;
-        foreach (var turn in a.Turns)
+        foreach (var turn in _turns)
         {
-            if (turn.StepCount == 0) continue;
             var steps = a.Steps.Slice(turn.FirstStep, turn.StepCount);
             var last = steps[^1];
-            double? curve = _curve.Selected == 0 ? steps.Sum(s => s.Seconds ?? 0) : Metric(last);
+            var summary = TurnMetrics.From(steps);
+            double? curve = Curve switch
+            {
+                CurveMetric.Duration => summary.Elapsed, CurveMetric.Cache => summary.CacheRatio * 100,
+                CurveMetric.Throughput => summary.Throughput, _ => null
+            };
             list.Add(new(Tr.Of($"第 {turn.Index + 1} 轮", $"Turn {turn.Index + 1}"), delta ? last.InputMix.Minus(previous) : last.InputMix, curve,
                 [.. steps.SelectMany(s => s.Flags).Distinct()], turn.Index));
             previous = last.InputMix;
@@ -115,7 +149,7 @@ internal sealed class TimelinePage : IPage
     {
         if (ByTurn)
         {
-            var turns = a.Turns.Where(t => t.StepCount > 0).ToArray();
+            var turns = _turns;
             if (index >= turns.Length) return string.Empty;
             var last = a.Steps[turns[index].FirstStep + turns[index].StepCount - 1];
             return Tr.Of($"第 {turns[index].Index + 1} 轮（{turns[index].StepCount} 步）\n≈{Fmt.Exact(last.InputMix.Total)} 词元\n{turns[index].UserBrief}",
@@ -174,24 +208,33 @@ internal sealed class TimelinePage : IPage
 
     private Control TurnDetail(SessionAnalysis a, int index)
     {
-        var turns = a.Turns.Where(t => t.StepCount > 0).ToArray();
+        var turns = _turns;
         if (index >= turns.Length) return new Panel();
         var turn = turns[index];
-        var steps = a.Steps.Where(s => s.Turn == turn.Index).ToArray();
+        var steps = a.Steps.Slice(turn.FirstStep, turn.StepCount);
         var last = steps[^1];
         var before = steps[0].Index > 0 ? a.Steps[steps[0].Index - 1].InputMix : (Mix?)null;
+        var metrics = TurnMetrics.From(steps);
+        var input = (metrics.EstimatedInput ? "≈" : "") + Fmt.Tokens(metrics.Input);
+        var output = (metrics.EstimatedOutput ? "≈" : "") + Fmt.Tokens(metrics.Output);
         var chips = Wrap(5,
             Chip(Tr.Of($"{steps.Length} 步", $"{steps.Length} steps"), Palette.Teal),
-            Chip(Tr.Of($"输入 {Fmt.Tokens(steps.Sum(s => s.Actual?.Input ?? 0))}", $"In {Fmt.Tokens(steps.Sum(s => s.Actual?.Input ?? 0))}"), Palette.Blue).Tip(Tr.Of("轮内各次请求的输入之和；同一段上下文每步都会重新发送。", "Sum over the turn's requests; the same context is re-sent on every step.")),
-            Chip(Tr.Of($"输出 {Fmt.Tokens(steps.Sum(s => s.Actual?.Output ?? s.OutputEstimate))}", $"Out {Fmt.Tokens(steps.Sum(s => s.Actual?.Output ?? s.OutputEstimate))}"), Palette.Pink),
-            Chip(Tr.Of($"耗时 {Fmt.Duration(steps.Sum(s => (s.Seconds ?? 0) + s.ToolSeconds))}", Fmt.Duration(steps.Sum(s => (s.Seconds ?? 0) + s.ToolSeconds))), Palette.Slate),
-            Chip(Tr.Of($"工具 {steps.Sum(s => s.ToolCount)}", $"{steps.Sum(s => s.ToolCount)} tools"), Palette.Teal));
-        if (_engine.Settings.ShowCostEstimates && steps.Any(s => s.UsdCost.HasValue)) chips.Children.Add(Chip(Fmt.Usd(steps.Sum(s => s.UsdCost ?? 0)), Palette.Green));
+            Chip(Tr.Of($"输入 {input}", $"In {input}"), Palette.Blue).Tip(Tr.Of("轮内各次请求的输入之和，缺少上报的步骤使用本地估算。", "Input summed over the turn. Missing reports use local estimates.")),
+            Chip(Tr.Of($"输出 {output}", $"Out {output}"), Palette.Pink));
+        if (_engine.Settings.ShowCache && metrics.CacheRatio is { } hit) chips.Children.Add(Chip(Tr.Of($"缓存 {hit:P0}", $"Cache {hit:P0}"), Palette.Teal));
+        if (_engine.Settings.ShowPerformance && metrics.Elapsed is { } elapsed) chips.Children.Add(Chip(Fmt.Duration(elapsed), Palette.Slate));
+        if (_engine.Settings.ShowTools) chips.Children.Add(Chip(Tr.Of($"工具 {metrics.Tools}", $"{metrics.Tools} tools"), Palette.Teal));
+        if (_engine.Settings.ShowCostEstimates && metrics.Usd is { } amount) chips.Children.Add(Chip(Fmt.Usd(amount), Palette.Green));
         if (turn.Steered) chips.Children.Add(Chip(Tr.Of("含轮内追加", "Steered"), Palette.Blue));
         var bar = new StackBar(10);
         bar.Set(Shared.Parts(last.InputMix));
         var title = Cols("*,Auto", 8, Text(Tr.Of($"第 {turn.Index + 1} 轮", $"Turn {turn.Index + 1}"), 13, K.Ink, FontWeight.SemiBold), Text(Fmt.Stamp(turn.Started), 11, K.Muted));
-        return Card(Col(9, title, chips, _engine.Settings.AllowContentPreview && turn.UserBrief.Length > 0 ? Brief(Tr.Of("用户", "User"), turn.UserBrief) : null, bar, Shared.Legend(last.InputMix, before)));
+        var browse = Action(Tr.Of("查看轮末请求", "Browse last request"), "Secondary", TablerIconKind.ListDetails);
+        browse.IsVisible = _engine.Settings.ShowBrowser;
+        browse.HorizontalAlignment = HorizontalAlignment.Left;
+        browse.Click += (_, _) => _engine.Navigate($"browser:{last.Index}");
+        return Card(Col(9, title, chips, _engine.Settings.AllowContentPreview && turn.UserBrief.Length > 0 ? Brief(Tr.Of("用户", "User"), turn.UserBrief) : null,
+            bar, Shared.Legend(last.InputMix, before), browse));
     }
 
     private static Grid Brief(string label, string text)

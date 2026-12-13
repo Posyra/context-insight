@@ -107,6 +107,7 @@ try
 
         // ---- rendering ----
         ReadabilityChecks.Run(Check);
+        TimelineChecks.Run(output, Check);
         var settings = new InsightSettings();
         var brand = Kit.Row(16, Brand.Mark(124), Brand.Mark(42), Brand.Mark(32), Brand.Mark(20), Brand.Mark(15));
         Check(brand.Children.All(c => c is Image { Source: not null }), "the packaged vector mark resolves at every UI size");
