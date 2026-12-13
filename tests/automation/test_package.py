@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 from build.ci import unpack_host
 from build.package import (MOD_ID, REPO, archive_name, checksum_line, inspect_archive,
-                           numbers, read_version, sha256, verify_assets)
+                           numbers, read_version, sha256, stage_archive, verify_assets)
 
 
 class PackageTests(unittest.TestCase):
@@ -51,6 +51,20 @@ class PackageTests(unittest.TestCase):
         checksum.write_text('unexpected content')
         with self.assertRaisesRegex(ValueError, 'differ'):
             verify_assets(self.folder, self.version, self.revision, digest)
+
+    def test_reproducible_archive_preserves_every_member(self):
+        self.stage()
+        folder = self.folder / 'candidate'
+        first = stage_archive(self.path, folder, self.version, self.revision, 1700000000)
+        self.files = dict(reversed(self.files.items()))
+        self.stage()
+        second = stage_archive(self.path, folder, self.version, self.revision, 1700000000)
+        self.assertEqual(first, second)
+        package, _ = verify_assets(folder, self.version, self.revision, first)
+        with ZipFile(self.path) as original, ZipFile(package) as candidate:
+            self.assertEqual(sorted(original.namelist()), candidate.namelist())
+            for name in original.namelist():
+                self.assertEqual(original.read(name), candidate.read(name))
 
     def test_replaced_archive_cannot_rewrite_its_own_hash(self):
         digest = self.stage()

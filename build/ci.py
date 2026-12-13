@@ -6,14 +6,12 @@ import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
-from .package import (DIST, PROJECT, archive_name, checksum_line, inspect_archive,
-                      read_version, sha256, verify_assets)
+from .package import DIST, PROJECT, archive_name, read_version, sha256, stage_archive, verify_assets
 
 HOST_VERSION = '1.0.0-canary.20261213.39'
 # Official Sylinko/Everywhere release digests. Verify before unpacking or loading the SDK references.
@@ -70,10 +68,8 @@ def run(host: Path, candidate: str | None) -> None:
     if candidate is None:
         subprocess.run(['dotnet', 'build', PROJECT, '--no-restore', '-c', 'Release', '-t:EverywherePack', *args], check=True)
         path = Path('bin/Release/net11.0') / archive_name(version)
-        candidate = inspect_archive(path, version, revision)
-        folder.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(path, folder / path.name)
-        (folder / f'{path.name}.sha256').write_bytes(checksum_line(path, candidate))
+        timestamp = int(subprocess.check_output(['git', 'show', '-s', '--format=%ct', revision]))
+        candidate = stage_archive(path, folder, version, revision, timestamp)
     package, _ = verify_assets(folder, version, revision, candidate)
     subprocess.run(['dotnet', 'build', proof, '--no-restore', '-c', 'Debug', *args], check=True)
     env = dict(os.environ, CONTEXT_INSIGHT_PROOF_PACKAGE=str(package.resolve()))
