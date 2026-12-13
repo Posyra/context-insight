@@ -50,7 +50,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
     // Entry points for the proof harness.
     internal static List<(string Name, string Text)> Run_SplitPrompt(string prompt) => Run.SplitPrompt(prompt);
     internal static List<(string Path, int Added, int Removed)> Run_PatchFiles(string patch) => [.. Run.PatchFiles(patch).Select(f => (f.Path, f.Added, f.Removed))];
-    internal static ImmutableArray<string> Run_Programs(string command) => Run.Programs(command);
+    internal static ImmutableArray<string> Run_Programs(string command) => ProgramNames.Read(command);
 
     public SessionAnalysis Analyze(ChatData data, PrefixContent prefix, CancellationToken token = default) =>
         new Run(counter, usageOf, token).Execute(data, prefix, 0);
@@ -708,7 +708,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     double? seconds = terminal?.FinishedAt is { } f ? Math.Max(0, (f - terminal.CreatedAt).TotalSeconds) : group.IsBusy ? null : group.ElapsedSeconds;
                     var exit = terminal?.ExitCode;
                     _commands.Add(new(command, Arg(args, "description"), name, step.Index, step.Turn, at, seconds, exit,
-                        exit is { } code ? code == 0 && ok != false : ok, group.IsBusy && terminal?.FinishedAt is null, Programs(command), resultKey));
+                        exit is { } code ? code == 0 && ok != false : ok, group.IsBusy && terminal?.FinishedAt is null, ProgramNames.Read(command), resultKey));
                     break;
                 }
                 case "execute_applescript":
@@ -804,29 +804,6 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 if (path is not null) files.Add(new(path, added, removed));
                 path = null; added = removed = 0;
             }
-        }
-
-        private static readonly HashSet<string> Wrappers = new(StringComparer.Ordinal) { "sudo", "env", "time", "nohup", "exec", "command", "then", "do", "else", "!" , "(", "{" };
-
-        /// <summary>The executables of a shell line, one per pipeline or sequence segment.</summary>
-        internal static ImmutableArray<string> Programs(string command)
-        {
-            var list = ImmutableArray.CreateBuilder<string>();
-            // Redirections such as 2>&1 or >out.txt are not programs and would split a segment in two.
-            command = System.Text.RegularExpressions.Regex.Replace(command, @"\d*[<>]+&?\d*", " ");
-            foreach (var segment in command.Split(['\n', ';', '|', '&'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                foreach (var word in segment.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var w = word.TrimStart('(', '{');
-                    if (w.Length == 0 || Wrappers.Contains(w) || w[0] is '#' or '-' or '>' or '<' or '"' or '\'' or '$' or '[') { if (w.StartsWith('#')) break; if (w.Length == 0 || Wrappers.Contains(w)) continue; break; }
-                    if (w.Contains('=') && !w.Contains('/') && char.IsLetter(w[0])) continue; // VAR=value prefix
-                    var program = Path.GetFileName(w.TrimEnd(')', '}'));
-                    if (program.Length is > 0 and <= 40 && program is not ("if" or "for" or "while" or "fi" or "done" or "esac" or "case")) list.Add(program);
-                    break;
-                }
-            }
-            return list.ToImmutable();
         }
 
         // ---- compaction -----------------------------------------------------------------------------------

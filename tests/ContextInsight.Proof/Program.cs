@@ -48,6 +48,14 @@ try
         Check(patch.Count == 3 && patch[0] == ("a.cs", 2, 1) && patch[2].Added == 1, "patch grammar yields per-file line counts");
         var programs = ConversationAnalyzer.Run_Programs("cd a && FOO=1 dotnet build 2>&1 | tee log; echo ok > out.txt # done");
         Check(programs.SequenceEqual(["cd", "dotnet", "tee", "echo"]), "shell line yields programs: " + string.Join(",", programs));
+        Check(ProgramNames.Read("sudo -u dev env FOO='/a;b' '/usr/local/bin/rg' 'arg; hidden' 2>&1 | tail -2 # skip; extra\necho ok")
+            .SequenceEqual(["rg", "tail", "echo"]), "literal programs exclude assignments, arguments, comments and redirection targets");
+        Check(ProgramNames.Read("& 'C:\\Program Files\\Example\\sample.exe' -n 1; .\\build.ps1 | Select-Object -First 1")
+            .SequenceEqual(["sample.exe", "build.ps1", "Select-Object"]), "quoted Windows and PowerShell paths expose only program names");
+        Check(ProgramNames.Read("python3 - <<'PY'\nprivate_string; not_a_command\nPY\n>log /bin/true && echo $(printf 'x;y') | tee out")
+            .SequenceEqual(["python3", "true", "echo", "tee"]), "here-doc bodies, expansion text and redirect paths never become program names");
+        Check(ProgramNames.Read("FOO=$(cat q) sh -c 'one; two' && $DYNAMIC arg\n# closed\nrg foo\n").SequenceEqual(["sh", "rg"]),
+            "nested shell scripts and unresolved dynamic commands do not produce false program labels");
         Check(TokenCounter.Json(new Dictionary<string, object?> { ["a"] = 1, ["b"] = "x\"y", ["c"] = new[] { "p", "q" }, ["d"] = null }) == "{\"a\":1,\"b\":\"x\\\"y\",\"c\":[\"p\",\"q\"],\"d\":null}", "argument JSON writer");
         Check(raw.Steps.Length > 12 && raw.Turns.Length == 5, $"steps and turns reconstructed ({raw.Steps.Length} steps, {raw.Turns.Length} turns)");
         var consistent = true;
