@@ -34,7 +34,7 @@ internal static class InsightRules
         {
             var top = Cats.All.OrderByDescending(c => cur[c]).First();
             var share = cur.Share(top);
-            if (share >= 0.5 && top is Cat.ToolResults or Cat.Tools or Cat.Injected or Cat.Skills or Cat.Media)
+            if (share >= 0.5 && top is Cat.ToolResults or Cat.Tools or Cat.Injected or Cat.Skills or Cat.Media or Cat.Summary or Cat.Attachments or Cat.AgentResults)
             {
                 var detail = top == Cat.ToolResults && a.ItemsAt(a.Head).Where(i => i.Cat == Cat.ToolResults).GroupBy(i => i.Title)
                     .Select(g => new { Name = g.Key, Calls = g.Count(), ResultTokens = g.Sum(i => (long)i.Tokens) })
@@ -80,6 +80,11 @@ internal static class InsightRules
         if (a.Coverage.Unloaded > 0)
             list.Add(new(Severity.Info, Tr.Of("部分历史尚未加载", "Some history is not loaded"),
                 Tr.Of($"有 {a.Coverage.Unloaded} 个节点的正文未加载，估算未包含它们。向上滚动聊天记录即可加载。", $"{a.Coverage.Unloaded} nodes are not loaded and are excluded from estimates. Scroll the chat to load them."), "diagnostics"));
+
+        if (a.Coverage.AttachmentPlaceholders > 0)
+            list.Add(new(Severity.Warn, Tr.Of("文本附件只有占位符", "Text attachment placeholder"),
+                Tr.Of($"宿主构建请求时有 {a.Coverage.AttachmentPlaceholders} 个文本附件只包含类型名。重要内容请直接粘贴到消息中。",
+                    $"The host projected only the type name for {a.Coverage.AttachmentPlaceholders} text attachments. Paste important text directly into the message."), "browser"));
 
         if (a.Coverage.ProtectedBlocks > 0)
             list.Add(new(Severity.Info, Tr.Of("包含受保护的推理", "Protected reasoning present"),

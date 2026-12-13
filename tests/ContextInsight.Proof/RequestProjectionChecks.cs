@@ -1,0 +1,113 @@
+using System.Text.Json;
+using Everywhere.AI;
+using Everywhere.Chat;
+using Everywhere.Harness;
+using Everywhere.I18N;
+using Everywhere.StrategyEngine;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Ui;
+using Tabler.Avalonia;
+using AI = Microsoft.Extensions.AI;
+
+namespace Posyra.ContextInsight.Proof;
+
+/// <summary>Compare replayed content to the installed host's public request builder without calling a provider.</summary>
+internal static class RequestProjectionChecks
+{
+    public static async Task RunAsync(TokenCounter counter, Action<bool, string> check)
+    {
+        using var chat = new ChatData();
+        var renderer = new Renderer();
+        var assembler = new ConversationAnalyzer(counter);
+        var request = new UserStrategyChatMessage("Question", [new TextAttachment(new DirectLocaleKey("test"), "Hello & world")],
+            new Strategy { Id = "proof", NameKey = new DirectLocaleKey("test"), Body = "Rewrite the input" });
+        var user = chat.StartTurn(request);
+        var reply = new AssistantChatMessage();
+        var image = new FileAttachment(new DirectLocaleKey("test"), "preview & image.png", string.Empty, "image/png");
+        var preview = new ViewImageItem.Success("original.png", image, 800, 480, 1600, 960);
+        var view = new ToolResultRecord("view_image", "tools", "v1", new ViewImageFunctionResult([preview, preview]));
+        reply.AddSpan(Calls(view));
+        using var document = JsonDocument.Parse("{\"v\":42}");
+        var rich = new ToolContentResult
+        {
+            IsError = true,
+            StructuredContent = document.RootElement, ProtocolMetadata = document.RootElement,
+            Blocks = [new ToolContentBlock.Text("one"), new ToolContentBlock.Json(document.RootElement),
+                new ToolContentBlock.Uri("https://example.invalid/preview.png", "image/png"),
+                new ToolContentBlock.File(0), new ToolContentBlock.File(1),
+                new ToolContentBlock.SpillOutput("out.txt", "preview", "first", "last", 4500, 4200, ToolOutputRetentionMode.HeadAndTail)]
+        };
+        var result = new ToolResultRecord("query_visual", "tools", "rich", rich)
+            { Files = [new ToolResultFile("mock", "text/plain"), new ToolResultFile("missing", "image/png")] };
+        reply.AddSpan(Calls(result));
+        reply.AddSpan(Calls(new ToolResultRecord("run_subagent", "tools", "sub", "Child report")));
+        reply.AddSpan(Calls(new ToolResultRecord("read_file", "tools", "skill-resource", "example"), "skills/proof/examples/demo.txt"));
+        reply.AddSpan(Calls(new ToolResultRecord("read_file", "tools", "skill", "instructions"), @"C:\skills\proof\SKILL.md"));
+        reply.AddSpan(new AssistantChatMessageTextSpan("Done."));
+        reply.FinishedAt = DateTimeOffset.UtcNow;
+        var answer = chat.Append(reply);
+        var format = new RequestFormat("openai", false, false);
+        var prefix = new PrefixContent(PrefixSource.Observed, "system", [], Model: "gpt-4o", Format: format)
+        {
+            RenderedStrategies = new Dictionary<Guid, string> { [user.Id] = Renderer.Head }, Reminders = ["Remember the selection."]
+        };
+        var offline = assembler.Analyze(chat, prefix);
+        var host = await ChatHistoryBuilder.CaptureModelInputAsync(renderer, "system", [request, reply], Modalities.Text, null,
+            CancellationToken.None, targetDialect: "openai");
+        var promptTexts = host.History.SelectMany(m => m.Contents.OfType<AI.TextContent>()).Select(t => t.Text).ToArray();
+        var projectedUser = string.Concat(offline.Items.Where(i => i.NodeId == user.Id && i.Kind is ItemKind.Strategy or ItemKind.UserText)
+            .Select(i => i.Load?.Invoke()?.Text));
+        var attachments = offline.Items.Where(i => i.Kind is ItemKind.Attachment or ItemKind.AttachmentPlaceholder or ItemKind.ImageReference).Select(i => i.Load?.Invoke()?.Text).ToArray();
+        check(promptTexts.Contains(projectedUser) && projectedUser == Renderer.Head + "Question" && attachments.Take(3).All(t => promptTexts.Contains(t)),
+            "strategy injection, user request, text attachment and image descriptions match the host request");
+        var sendsPlaceholder = !promptTexts.Any(t => t.Contains("Hello & world"));
+        check(offline.Coverage.AttachmentPlaceholders == (sendsPlaceholder ? 1 : 0) && (!sendsPlaceholder ||
+            offline.Items.Single(i => i.Kind == ItemKind.AttachmentPlaceholder).Load?.Invoke()?.Text.Contains("Hello & world") == false),
+            "text-only placeholders count exactly what the host exposes to the model");
+        check(offline.Items.Count(i => i.Kind == ItemKind.AttachmentFrame) == 1 && offline.Current[Cat.Media] == 0 && offline.Current[Cat.Attachments] > 0 &&
+            offline.Current[Cat.Reminders] == TokenCounter.Count(prefix.Reminders[0]) && offline.Current[Cat.AgentResults] == TokenCounter.Count("Child report") + 4,
+            "one wrapper per tool span, text-only image references, reminders and subagent reports are separate");
+        check(offline.SkillLoads == 1 && offline.Files.Any(f => f.Name == "SKILL.md"), "skill resource reads do not inflate skill loads and Windows paths work on Unix");
+        var actual = host.History.SelectMany(m => m.Contents.OfType<AI.FunctionResultContent>()).Single(f => f.CallId == "rich").Result?.ToString();
+        var projection = ToolProjection.Text(result, format, null);
+        check(actual == projection.Replace("Tool attachment: text/plain\n", "Tool attachment: text/plain\nTool image unavailable on this device.\n") &&
+            projection.Split("{\"v\":42}").Length == 2, "mixed tool blocks match provider text without duplicating protocol data");
+        var blockFormat = format with { AcceptsImages = true, SupportsResultBlocks = true };
+        var withImages = assembler.Analyze(chat, prefix with { Format = blockFormat });
+        var projected = ToolProjection.Text(result, blockFormat, "workspace");
+        check(!projected.Contains("https:") && !projected.Contains("The tool reported an error") && projected.Contains(Path.Combine("workspace", "out.txt")) &&
+            withImages.Coverage.Images == 3 && withImages.Items.Count(i => i.Kind == ItemKind.ImageCaption) == 2,
+            "native tool blocks omit transport-only fields and preserve image occurrence order");
+        chat.Append(new ChatImageOffloadMessage([new(answer.Id, 0, 0), new(answer.Id, 1, 0)], DateTimeOffset.UtcNow));
+        var pruned = assembler.Analyze(chat, prefix with { Format = blockFormat });
+        var retained = pruned.ItemsAt(pruned.Head).ToArray();
+        check(retained.Count(i => i.Kind == ItemKind.Image) == 1 && retained.Any(i => i.Kind == ItemKind.ImageReference &&
+                i.Load?.Invoke()?.Text.Contains("Image omitted to fit") == true) && retained.Any(i => i.Kind == ItemKind.ImageReference &&
+                i.Load?.Invoke()?.Text == "https://example.invalid/preview.png") && pruned.Current.Total == retained.Sum(i => (long)i.Tokens) &&
+            pruned.Events.Single(e => e.Kind == EventKind.Prune).TokenDelta == pruned.Current.Total - withImages.Current.Total,
+            "offload replaces only the selected pixels and captions with the right omission text or URL");
+        var unsigned = new AssistantChatMessageReasoningSpan("visible")
+            { Metadata = MetadataDictionary.Empty.SetItem(ReasoningMetadata.DialectKey, "anthropic") };
+        check(!ReasoningProjection.Read(unsigned, new("anthropic"), "claude-sonnet-4-5").IsReplayable &&
+            ReasoningProjection.Read(unsigned, new("anthropic"), "other").IsReplayable, "Claude filters unsigned thoughts while compatible third-party routes retain them");
+        check(Cats.All.All(c => Tr.Name(c) != c.ToString() && Palette.Of(c).A > 0) && Cats.All.Length == Cats.Count,
+            "every category has a localized label and color");
+    }
+
+    private static AssistantChatMessageFunctionCallSpan Calls(ToolResultRecord result, string? path = null)
+    {
+        var call = new FunctionCallChatMessage(TablerIconKind.Tool, new DirectLocaleKey("tool"));
+        call.AddCall(new ToolCallRecord(result.FunctionName!, result.PluginName!, result.CallId!,
+            path is null ? new Dictionary<string, object?>() : new Dictionary<string, object?> { ["path"] = path }));
+        call.AddResult(result);
+        call.FinishedAt = DateTimeOffset.UtcNow;
+        return new AssistantChatMessageFunctionCallSpan(call);
+    }
+
+    private sealed class Renderer : IPromptRenderer
+    {
+        public const string Head = "Resolved instructions\n<UserRequestStart>\n";
+        public string RenderSystemPrompt(string prompt) => prompt;
+        public string RenderStrategyUserPrompt(string strategyBody, string? userInput, PreprocessorResult? preprocessorResult) => Head + userInput;
+    }
+}

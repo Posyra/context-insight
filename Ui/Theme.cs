@@ -22,9 +22,9 @@ internal static class K
 internal static class Palette
 {
     public static volatile bool Accessible;
-    private static readonly uint[] Normal = [0xFF6366F1, 0xFFF59E0B, 0xFF22B65C, 0xFFA855F7, 0xFFF97316, 0xFF8B5CF6, 0xFF3B82F6, 0xFFEC4899, 0xFF14B8A6, 0xFF0EA5E9, 0xFF8994AB, 0xFF947961];
+    private static readonly uint[] Normal = [0xFF6366F1, 0xFFF59E0B, 0xFF22B65C, 0xFFA855F7, 0xFFF97316, 0xFF8B5CF6, 0xFF3B82F6, 0xFFEC4899, 0xFF14B8A6, 0xFF0EA5E9, 0xFFC07B43, 0xFF6674BC, 0xFFB17A9B, 0xFF0B9687, 0xFF8994AB, 0xFF947961];
     // Paul Tol's muted scheme keeps adjacent categories distinguishable for common colour-vision deficiencies.
-    private static readonly uint[] Safe = [0xFF332288, 0xFFDDCC77, 0xFF117733, 0xFFAA4499, 0xFFCC6677, 0xFF882255, 0xFF88CCEE, 0xFFEE7733, 0xFF44AA99, 0xFF999933, 0xFF999999, 0xFF661100];
+    private static readonly uint[] Safe = [0xFF332288, 0xFFDDCC77, 0xFF117733, 0xFFAA4499, 0xFFCC6677, 0xFF882255, 0xFF88CCEE, 0xFFEE7733, 0xFF44AA99, 0xFF999933, 0xFFEE6677, 0xFF0077BB, 0xFFCCBB44, 0xFF228833, 0xFF999999, 0xFF661100];
     private static readonly IImmutableSolidColorBrush[] NormalBrushes = [.. Normal.Select(c => new ImmutableSolidColorBrush(c))];
     private static readonly IImmutableSolidColorBrush[] SafeBrushes = [.. Safe.Select(c => new ImmutableSolidColorBrush(c))];
 

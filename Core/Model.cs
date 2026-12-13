@@ -3,12 +3,16 @@ using System.Collections.Immutable;
 namespace Posyra.ContextInsight.Core;
 
 /// <summary>Fine-grained context categories. Reasoning, Answer and ToolCalls together form the assistant group.</summary>
-internal enum Cat { System = 0, Tools = 1, User = 2, Injected = 3, Skills = 4, Reasoning = 5, Answer = 6, ToolCalls = 7, ToolResults = 8, Media = 9, Residual = 10, Auxiliary = 11 }
+internal enum Cat
+{
+    System, Tools, User, Injected, Skills, Reasoning, Answer, ToolCalls, ToolResults, Media,
+    Attachments, Summary, Reminders, AgentResults, Residual, Auxiliary
+}
 
 internal enum ItemKind
 {
     PromptSection, SkillCatalog, ToolSchema, UserText, Attachment, Image, Summary, Notice, SkillLoad,
-    Thinking, Answer, ToolCall, ToolResult, RetainedUser, ImageReference, RuntimeReminder
+    Thinking, Answer, ToolCall, ToolResult, RetainedUser, ImageReference, ImageCaption, RuntimeReminder, AgentReport, Strategy, AttachmentFrame, AttachmentPlaceholder
 }
 
 internal static class Cats
@@ -105,7 +109,7 @@ internal sealed record FileActivity(string Path, ImmutableArray<FileOp> Ops)
     public int Removed => Ops.Sum(o => o.Removed);
     public FileUse Uses => Ops.Aggregate(FileUse.None, (a, o) => a | o.Use);
     public DateTimeOffset Latest => Ops.Max(o => o.Time);
-    public string Name => System.IO.Path.GetFileName(Path.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : Path;
+    public string Name => System.IO.Path.GetFileName(Path.TrimEnd('/', '\\').Replace('\\', '/')) is { Length: > 0 } n ? n : Path;
     public string Directory => Path.Length > Name.Length ? Path[..^Name.Length] : string.Empty;
 }
 
@@ -145,6 +149,7 @@ internal sealed record PrefixInfo(PrefixSource Source, int SystemTokens, int Ski
 internal sealed record AnalysisCoverage(int Nodes, int Unloaded, int Unmeasured, int Images, bool RoundLimited)
 {
     public int ProtectedBlocks { get; init; }
+    public int AttachmentPlaceholders { get; init; }
     public int OmittedReasoning { get; init; }
     public int OffloadedImages { get; init; }
 }

@@ -87,10 +87,10 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
             lock (observed)
             {
                 if (observed.Prefix is { } seen && (isLive || assistant is null || string.Equals(assistant.Configuration.ModelId, seen.Model, StringComparison.OrdinalIgnoreCase)))
-                    return seen with { Source = isLive ? PrefixSource.Live : PrefixSource.Observed, ContextLimit = contextLimit };
+                    return seen with { Source = isLive ? PrefixSource.Live : PrefixSource.Observed, ContextLimit = contextLimit, WorkingDirectory = context.WorkingDirectory };
             }
         }
-        return Configured(context.Root, assistant, globalRules) with { ContextLimit = contextLimit };
+        return Configured(context.Root, assistant, globalRules) with { ContextLimit = contextLimit, WorkingDirectory = context.WorkingDirectory };
     }
 
     /// <summary>Runs on an analysis worker. Covers cold reopen, template lookup and the optional live prefix projection.</summary>
@@ -102,7 +102,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         if (captured.Source == PrefixSource.Observed) return captured;
         if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data.Metadata.Id) is { } stored &&
             (string.IsNullOrEmpty(captured.Model) || string.Equals(stored.Model, captured.Model, StringComparison.OrdinalIgnoreCase)))
-            return stored with { ContextLimit = captured.ContextLimit, MaxContextRounds = captured.MaxContextRounds, Format = captured.Format };
+            return stored with { ContextLimit = captured.ContextLimit, MaxContextRounds = captured.MaxContextRounds, Format = captured.Format, WorkingDirectory = captured.WorkingDirectory };
         if (_prompts is null || captured.TemplateId is not { } id) return captured;
         try
         {

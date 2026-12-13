@@ -102,6 +102,8 @@ internal sealed class InspectContextPlugin : ModChatPlugin
     {
         Cat.System => "System prompt", Cat.Tools => "Tool schemas", Cat.User => "User messages", Cat.Injected => "Injected context", Cat.Skills => "Skill injections",
         Cat.Reasoning => "Reasoning", Cat.Answer => "Answers", Cat.ToolCalls => "Tool calls", Cat.ToolResults => "Tool results",
+        Cat.Attachments => "Attachments and references", Cat.Summary => "Compaction summaries",
+        Cat.Reminders => "Runtime reminders", Cat.AgentResults => "Subagent reports",
         Cat.Media => "Image input", Cat.Residual => "Request difference", Cat.Auxiliary => "Other requests", _ => c.ToString()
     };
 }

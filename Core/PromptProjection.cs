@@ -35,18 +35,20 @@ internal sealed record RequestFormat(string? Dialect, bool? AcceptsImages = null
 /// <summary>Only visible text and presence flags cross the reasoning projection boundary.</summary>
 internal readonly record struct ReasoningProjection(bool IsReplayable, bool IsProtected, bool IsReadable)
 {
-    public static ReasoningProjection Read(AssistantChatMessageReasoningSpan span, RequestFormat format)
+    public static ReasoningProjection Read(AssistantChatMessageReasoningSpan span, RequestFormat format, string? model = null)
     {
         var metadata = span.Metadata;
         var isRedacted = metadata.TryGetValue(ReasoningMetadata.IsRedactedKey, out var redacted) && redacted is true;
         var hasLegacy = metadata.TryGetValue("ProtectedData", out var old) && old is string { Length: > 0 };
-        var hasProtection = isRedacted || hasLegacy ||
-            metadata.TryGetValue(ReasoningMetadata.ProtectedDataKey, out var value) && value is string { Length: > 0 } ||
+        var hasSignature = hasLegacy || metadata.TryGetValue(ReasoningMetadata.ProtectedDataKey, out var value) && value is string { Length: > 0 };
+        var hasProtection = isRedacted || hasSignature ||
             metadata.TryGetValue(ReasoningMetadata.GeminiStepKey, out var step) && step is not null;
         var source = metadata.TryGetValue(ReasoningMetadata.DialectKey, out var dialect) ? dialect as string : null;
         source ??= hasLegacy ? "anthropic" : null;
         var isReadable = !isRedacted && span.ReasoningMarkdownBuilder.Length > 0;
         var target = format.Dialect;
+        if (target == "anthropic" && model?.Contains("claude", StringComparison.OrdinalIgnoreCase) == true && !hasSignature)
+            return new(false, hasProtection, isReadable);
         if (target == "openai" && format.IncludesReasoning == false) return new(false, hasProtection, isReadable);
         if (target is not null && !string.Equals(source, target, StringComparison.Ordinal))
         {
@@ -75,7 +77,8 @@ internal static class PromptProjection
             $"<Attachment type=\"text-selection\"{(selection.IsTextIncomplete ? " incomplete=\"true\"" : "")}>\n<Text>\n{selection.Text}\n</Text>\n<AssociatedElement>\n{selection.Content?.ToString() ?? "omitted due to duplicate"}\n</AssociatedElement>\n</Attachment>",
         VisualElementAttachment visual =>
             $"<Attachment type=\"visual-element\">\n{visual.Content?.ToString() ?? "omitted due to duplicate"}\n</Attachment>",
-        TextAttachment text => $"<Attachment type=\"text\">\n{text.Text}\n</Attachment>",
+        // The host formats the attachment object itself. Some versions send a type placeholder.
+        TextAttachment text => $"<Attachment type=\"text\">\n{text}\n</Attachment>",
         FileAttachment file => FileReference(file),
         _ => string.Empty
     };

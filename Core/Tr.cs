@@ -13,6 +13,8 @@ internal static class Tr
         Cat.Skills => Of("技能注入", "Skill injections"), Cat.Reasoning => Of("模型思考", "Reasoning"),
         Cat.Answer => Of("模型回复", "Answers"), Cat.ToolCalls => Of("工具调用", "Tool calls"),
         Cat.ToolResults => Of("工具结果", "Tool results"), Cat.Media => Of("图像内容", "Image input"),
+        Cat.Attachments => Of("附件与引用", "Attachments"), Cat.Summary => Of("压缩摘要", "Summaries"),
+        Cat.Reminders => Of("运行时提醒", "Reminders"), Cat.AgentResults => Of("子代理回报", "Agent reports"),
         Cat.Residual => Of("请求差额", "Request difference"), Cat.Auxiliary => Of("其他请求", "Other requests"), _ => c.ToString()
     };
 

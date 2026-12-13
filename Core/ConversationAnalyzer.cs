@@ -19,6 +19,7 @@ internal sealed record PrefixContent(PrefixSource Source, string? SystemPrompt, 
     public IReadOnlyDictionary<Guid, string>? RenderedStrategies { get; init; }
     public IReadOnlyList<string> Reminders { get; init; } = [];
     public Guid? TemplateId { get; init; }
+    public string? WorkingDirectory { get; init; }
     public bool EstimateImages { get; init; } = true;
 }
 
@@ -59,7 +60,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         private readonly List<Draft> _drafts = [];
         private readonly List<OpenStep> _steps = [];
         private readonly List<(ChatMessageNode Node, int Position, string Text)> _users = [];
-        private readonly Dictionary<ChatImageOccurrence, Draft> _imagesByPosition = [];
+        private sealed record ImageItems(PromptImage Source, Draft Image, Draft? Caption);
+        private readonly Dictionary<ChatImageOccurrence, ImageItems> _imagesByPosition = [];
         private readonly Queue<Draft> _roundItems = new();
         private PrefixContent _prefix = PrefixContent.None;
         private RequestFormat Format => _prefix.Format ?? RequestFormat.Unknown;
@@ -108,14 +110,14 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     case AssistantChatMessage assistant: ReadAssistant(node, assistant, i, depth); break;
                     case ContextCompressionChatMessage compression: ReadCompression(node, compression, i, path, prefix.ContextLimit); break;
                     case VisualContextResetChatMessage reset:
-                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("视觉上下文重置", "Visual context reset"),
+                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.Reminders, Kind = ItemKind.Notice, Title = Tr.Of("视觉上下文重置", "Visual context reset"),
                             Tokens = counter.CountText(reset, reset.Content), Time = node.CreatedAt, NodeId = node.Id, Pos = i, Load = () => new(reset.Content) });
                         break;
                     case BackgroundJobNotificationChatMessage job:
                     {
                         var text = job.ToString();
                         var tokens = counter.CountText(job, text);
-                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("后台任务通知", "Background job"),
+                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.Reminders, Kind = ItemKind.Notice, Title = Tr.Of("后台任务通知", "Background job"),
                             Detail = job.Label, Tag = job.ToolName, Tokens = tokens, Time = node.CreatedAt, NodeId = node.Id, Pos = i, Ok = job.IsSuccess,
                             Load = () => new(text) });
                         Event(EventKind.BackgroundJob, node.CreatedAt, job.Label, job.ToolName, tokens, node.Id);
@@ -137,7 +139,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             for (var i = 0; i < prefix.Reminders.Count; i++)
             {
                 var text = prefix.Reminders[i];
-                Add(new Draft { Key = $"reminder.{i}", Cat = Cat.Injected, Kind = ItemKind.RuntimeReminder,
+                Add(new Draft { Key = $"reminder.{i}", Cat = Cat.Reminders, Kind = ItemKind.RuntimeReminder,
                     Title = Tr.Of("运行时系统提醒", "Runtime reminder"), Detail = Brief(text), Pos = -1,
                     Tokens = counter.CountText(text, text), Load = () => new(text) });
             }
@@ -313,20 +315,20 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 Event(EventKind.Inject, node.CreatedAt, Tr.Of($"附件 ×{attachments.Count}", $"Attachments ×{attachments.Count}"), null, injected, node.Id);
             var content = user.Content;
             _users.Add((node, pos, content));
+            if (user is UserStrategyChatMessage { Strategy.Body: { Length: > 0 } body })
+            {
+                var rendered = _prefix.RenderedStrategies?.GetValueOrDefault(node.Id);
+                var injection = rendered ?? (content.Length == 0 ? body : body + Environment.NewLine + "<UserRequestStart>" + Environment.NewLine);
+                Add(new() { Key = $"{node.Id:N}.strategy", Cat = Cat.Injected, Kind = ItemKind.Strategy, Title = Tr.Of("策略注入", "Strategy instructions"),
+                    Detail = rendered is null ? Tr.Of("模板占位符尚未展开", "Template placeholders have not been resolved") : Brief(injection),
+                    Tokens = TokenCounter.Count(injection), Measured = rendered is not null, Time = node.CreatedAt, NodeId = node.Id, Pos = pos,
+                    Load = () => new(injection) });
+            }
             if (content.Length > 0)
             {
                 Add(new() { Key = $"{node.Id:N}", Cat = Cat.User, Kind = ItemKind.UserText, Title = steer ? Tr.Of("追加输入", "Steered input") : Tr.Of("用户消息", "User message"),
                     Detail = Brief(content), Tokens = counter.CountText(user, content), Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(content) });
                 if (!steer) SetTurnBrief(content);
-            }
-            if (user is UserStrategyChatMessage { Strategy.Body: { Length: > 0 } body })
-            {
-                var rendered = _prefix.RenderedStrategies?.GetValueOrDefault(node.Id);
-                var injection = rendered ?? body;
-                Add(new() { Key = $"{node.Id:N}.strategy", Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("策略注入", "Strategy instructions"),
-                    Detail = rendered is null ? Tr.Of("模板占位符尚未展开", "Template placeholders have not been resolved") : Brief(injection),
-                    Tokens = TokenCounter.Count(injection), Measured = rendered is not null, Time = node.CreatedAt, NodeId = node.Id, Pos = pos,
-                    Load = () => new(injection) });
             }
         }
 
@@ -344,10 +346,11 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             try { text = PromptProjection.Attachment(attachment); }
             catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { }
             var isReference = attachment is FileAttachment { IsImage: true };
+            var placeholder = attachment is TextAttachment { Text.Length: > 0 } && attachment.ToString() == typeof(TextAttachment).FullName;
             return new Draft
             {
-                Key = key, Cat = Cat.Injected, Kind = isReference ? ItemKind.ImageReference : ItemKind.Attachment,
-                Title = title, Detail = isReference ? Tr.Of("文件引用，未附带像素", "File reference only") : Brief(text, 96),
+                Key = key, Cat = Cat.Attachments, Kind = isReference ? ItemKind.ImageReference : placeholder ? ItemKind.AttachmentPlaceholder : ItemKind.Attachment,
+                Title = title, Detail = placeholder ? Tr.Of("宿主仅提供类型占位符", "Only a type placeholder was projected") : isReference ? Tr.Of("文件引用，未附带像素", "File reference only") : Brief(text, 96),
                 Tag = (attachment as FileAttachment)?.MimeType, Tokens = TokenCounter.Count(text), Measured = text.Length > 0,
                 Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = text.Length > 0 ? () => new(text) : null
             };
@@ -370,7 +373,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     case AssistantChatMessageReasoningSpan reasoning:
                     {
                         var step = Begin(span.CreatedAt);
-                        var projection = ReasoningProjection.Read(reasoning, Format);
+                        var projection = ReasoningProjection.Read(reasoning, Format, _prefix.Model);
                         var buffer = reasoning.ReasoningMarkdownBuilder;
                         var tokens = projection.IsReadable ? counter.Count(buffer) : 0;
                         step.Reasoning += tokens;
@@ -407,12 +410,11 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     case AssistantChatMessageImageSpan { ImageOutput: { } image }:
                     {
                         var step = Begin(span.CreatedAt);
-                        AddImage(new(node.Id, s, 0), key, Tr.Of("生成的图像", "Generated image"), image.MimeType, null, null,
-                            span.CreatedAt, pos, step.Index);
+                        AddImage(new(node.Id, s, 0), key, new(Tr.Of("生成的图像", "Generated image"), image, null), span.CreatedAt, pos, step.Index);
                         break;
                     }
                     case AssistantChatMessageVisualContextResetSpan reset:
-                        Add(new() { Key = key, Cat = Cat.Injected, Kind = ItemKind.Notice, Title = Tr.Of("视觉上下文重置", "Visual context reset"),
+                        Add(new() { Key = key, Cat = Cat.Reminders, Kind = ItemKind.Notice, Title = Tr.Of("视觉上下文重置", "Visual context reset"),
                             Tokens = counter.CountText(reset.Message, reset.Message.Content), Time = span.CreatedAt, NodeId = node.Id, Pos = pos,
                             Load = () => new(reset.Message.Content) });
                         break;
@@ -423,14 +425,23 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                         DateTimeOffset? first = null, last = null;
                         var busy = false;
                         var imageIndex = 0;
+                        var extraAttachments = false;
                         for (var g = 0; g < groups.Count; g++)
                         {
                             var group = groups[g];
                             if (group.Calls.IsDefaultOrEmpty) continue;
-                            ReadCalls(node, group, $"{key}.{g}", pos, step, depth, s, ref imageIndex);
+                            ReadCalls(node, group, $"{key}.{g}", pos, step, depth, s, ref imageIndex, ref extraAttachments);
                             first = first is null || group.CreatedAt < first ? group.CreatedAt : first;
                             if (group.IsBusy) busy = true;
                             else last = last is null || group.FinishedAt > last ? group.FinishedAt : last;
+                        }
+                        if (extraAttachments)
+                        {
+                            const string startTag = "<ExtraToolCallResultAttachments>";
+                            const string endTag = "</ExtraToolCallResultAttachments>";
+                            Add(new Draft { Key = key + ".frame", Cat = Cat.Attachments, Kind = ItemKind.AttachmentFrame,
+                                Title = Tr.Of("工具附件标记", "Tool attachment wrapper"), Tokens = TokenCounter.Count(startTag) + TokenCounter.Count(endTag),
+                                Time = last ?? span.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(startTag + "\n" + endTag) });
                         }
                         if (first is { } start)
                         {
@@ -467,7 +478,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             }
         }
 
-        private void ReadCalls(ChatMessageNode node, FunctionCallChatMessage group, string key, int pos, OpenStep step, int depth, int spanIndex, ref int imageIndex)
+        private void ReadCalls(ChatMessageNode node, FunctionCallChatMessage group, string key, int pos, OpenStep step, int depth, int spanIndex, ref int imageIndex, ref bool extraAttachments)
         {
             var calls = group.Calls;
             var results = group.Results;
@@ -498,18 +509,29 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 var resultTokens = 0;
                 var resultKey = $"{key}.r{c}";
                 var skill = ok == true && name == "read_file" && IsSkillPath(Arg(args, "path"));
+                var isReport = name == "run_subagent" && ok == true;
                 if (result is not null)
                 {
                     var record = result;
-                    resultTokens = counter.Count(record, 0, () => ResultText(record)) + 4;
-                    Add(new() { Key = resultKey, Cat = skill ? Cat.Skills : Cat.ToolResults, Kind = skill ? ItemKind.SkillLoad : ItemKind.ToolResult, Title = name, Detail = brief,
+                    var format = Format;
+                    var directory = _prefix.WorkingDirectory;
+                    var stamp = HashCode.Combine(format.AcceptsImages, format.SupportsResultBlocks, directory);
+                    string Project() => ToolProjection.Text(record, format, directory);
+                    resultTokens = counter.Count(record, stamp, Project) + 4;
+                    Add(new() { Key = resultKey, Cat = skill ? Cat.Skills : isReport ? Cat.AgentResults : Cat.ToolResults,
+                        Kind = skill ? ItemKind.SkillLoad : isReport ? ItemKind.AgentReport : ItemKind.ToolResult, Title = name, Detail = brief,
                         Tag = call.PluginName, Tokens = resultTokens, Time = group.IsBusy ? group.CreatedAt : group.FinishedAt, NodeId = node.Id, Pos = pos, Ok = ok,
-                        Load = () => new(ResultText(record), Fields(args)) });
-                    foreach (var image in ResultImages(record))
+                        Load = () => new(Project(), Fields(args)) });
+                    if (record.Result is ChatAttachment extra and not FileAttachment)
                     {
+                        extraAttachments = true;
+                        Add(AttachmentDraft(extra, resultKey + ".extra", node, pos));
+                    }
+                    foreach (var image in ToolProjection.Images(record, format))
+                    {
+                        extraAttachments |= !image.Inline;
                         var occurrence = new ChatImageOccurrence(node.Id, spanIndex, imageIndex++);
-                        AddImage(occurrence, $"{resultKey}.i{occurrence.ImageIndex}", image.Name, image.Detail, image.Width, image.Height,
-                            group.FinishedAt, pos, null);
+                        AddImage(occurrence, $"{resultKey}.i{occurrence.ImageIndex}", image, group.FinishedAt, pos, null);
                     }
                 }
                 else if (!group.IsBusy)
@@ -591,85 +613,52 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         }
 
         internal static bool IsSkillPath(string? path) => path is { Length: > 0 } &&
-            (path.EndsWith("SKILL.md", StringComparison.OrdinalIgnoreCase) ||
-             path.Contains("/skills/", StringComparison.OrdinalIgnoreCase) || path.Contains("\\skills\\", StringComparison.OrdinalIgnoreCase));
+            Path.GetFileName(path.Replace('\\', '/')).Equals("SKILL.md", StringComparison.OrdinalIgnoreCase);
 
-        internal static string ResultText(ToolResultRecord record)
+        private Draft? AddCaption(PromptImage source, string key, Guid nodeId, DateTimeOffset at, int position, bool offloaded)
         {
-            try
-            {
-                var value = record.Result is ChatFunctionResult structured ? structured.Value : record.Result;
-                switch (value)
-                {
-                    case null: return string.Empty;
-                    case string s: return s;
-                    case ToolContentResult rich:
-                        return rich.GetPublicText(record.Files);
-                    case ChatAttachment attachment: return PromptProjection.Attachment(attachment);
-                    case JsonElement json: return json.ValueKind == JsonValueKind.Undefined ? string.Empty : json.GetRawText();
-                    case IReadOnlyDictionary<string, object?> map: return TokenCounter.Json(map);
-                    case System.Collections.IEnumerable list: return TokenCounter.JsonValue(list);
-                    default: return value.ToString() ?? string.Empty;
-                }
-            }
-            catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or NotSupportedException) { return string.Empty; }
+            var accepted = Format.AcceptsImages != false;
+            var caption = source.Caption(accepted, offloaded);
+            if (string.IsNullOrEmpty(caption)) return null;
+            var kind = offloaded || !accepted || source.Missing ? ItemKind.ImageReference : ItemKind.ImageCaption;
+            var detail = offloaded ? Tr.Of("已卸载，保留省略说明", "Offloaded, with omission notice") :
+                source.Missing ? Tr.Of("本机没有图像文件", "Image unavailable locally") :
+                !accepted ? Tr.Of("模型不接收图像", "Text-only model") : Tr.Of("图像说明", "Image caption");
+            var item = new Draft { Key = key, Cat = Cat.Attachments, Kind = kind, Title = source.Name, Detail = detail,
+                Tokens = TokenCounter.Count(caption), Time = at, NodeId = nodeId, Pos = position, Load = () => new(caption) };
+            Add(item);
+            return item;
         }
 
-        private IEnumerable<(string Name, string Detail, int? Width, int? Height)> ResultImages(ToolResultRecord record)
+        private void AddImage(ChatImageOccurrence occurrence, string key, PromptImage source, DateTimeOffset at, int position, int? outputOf)
         {
-            switch (record.Result)
-            {
-                case ViewImageFunctionResult views:
-                    foreach (var item in views.Items.OfType<ViewImageItem.Success>())
-                        yield return (item.Name, $"{item.Width}×{item.Height}", item.Width, item.Height);
-                    break;
-                case VisualAttachmentFunctionResult { Content: { IsImage: true } shot }:
-                    yield return (Tr.Of("界面截图", "Screenshot"), shot.MimeType, null, null);
-                    break;
-                case ToolContentResult rich:
-                    foreach (var block in rich.Blocks)
-                    {
-                        if (block is ToolContentBlock.File file && (uint)file.Index < (uint)record.Files.Length && record.Files[file.Index].Attachment.IsImage)
-                            yield return (Tr.Of("工具图像", "Tool image"), record.Files[file.Index].MimeType, null, null);
-                        if (block is ToolContentBlock.Uri { MediaType: { } mime } uri && Format.SupportsResultBlocks && Format.AcceptsImages == true &&
-                            mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(uri.Address, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps)
-                            yield return (Tr.Of("远程图像", "Remote image"), mime, null, null);
-                    }
-                    break;
-            }
-        }
-
-        private void AddImage(ChatImageOccurrence occurrence, string key, string name, string detail, int? width, int? height,
-            DateTimeOffset at, int position, int? outputOf)
-        {
-            var isOmitted = Format.AcceptsImages == false;
-            var price = isOmitted || !_prefix.EstimateImages ? null : ImageEstimate.Tokens(_prefix.Model, width, height);
+            var caption = AddCaption(source, key + ".caption", occurrence.NodeId, at, position, false);
+            if (Format.AcceptsImages == false || source.Missing) return;
+            var price = _prefix.EstimateImages ? ImageEstimate.Tokens(_prefix.Model, source.Preview?.Width, source.Preview?.Height) : null;
             var item = new Draft
             {
-                Key = key, Cat = Cat.Media, Kind = isOmitted ? ItemKind.ImageReference : ItemKind.Image,
-                Title = name, Detail = isOmitted ? Tr.Of("模型不接收图片", "Text-only model") : detail,
-                Tokens = price ?? 0, Measured = price.HasValue || isOmitted, OutputOf = outputOf, Time = at,
+                Key = key, Cat = Cat.Media, Kind = ItemKind.Image, Title = source.Name, Detail = source.Detail,
+                Tokens = price ?? 0, Measured = price.HasValue, OutputOf = outputOf, Time = at,
                 NodeId = occurrence.NodeId, Pos = position
             };
             Add(item);
-            if (!isOmitted) { _imagesByPosition[occurrence] = item; _images++; }
+            _imagesByPosition[occurrence] = new(source, item, caption);
+            _images++;
         }
 
         private void Offload(ChatMessageNode node, ChatImageOffloadMessage offload)
         {
-            var removed = 0L;
+            var before = _cur.Total;
             foreach (var occurrence in offload.Images)
             {
-                if (!_imagesByPosition.Remove(occurrence, out var image) || image.To != ContextItem.Open) continue;
-                removed += image.Tokens;
-                CloseItem(image);
+                if (!_imagesByPosition.Remove(occurrence, out var items) || items.Image.To != ContextItem.Open) continue;
+                CloseItem(items.Image);
+                if (items.Caption is { To: ContextItem.Open } caption) CloseItem(caption);
                 _offloadedImages++;
-                Add(new Draft { Key = image.Key + ".omitted", Cat = Cat.Media, Kind = ItemKind.ImageReference, Title = image.Title,
-                    Detail = Tr.Of("已卸载，后续请求仅保留引用", "Offloaded, reference only"), Tokens = 0, Time = node.CreatedAt,
-                    NodeId = occurrence.NodeId, Pos = image.Pos });
+                AddCaption(items.Source, items.Image.Key + ".omitted", occurrence.NodeId, node.CreatedAt, items.Image.Pos, true);
             }
             Event(EventKind.Prune, node.CreatedAt, Tr.Of($"卸载 {offload.Images.Count} 张图像以适配请求", $"Offloaded {offload.Images.Count} images to fit the request"),
-                null, removed > 0 ? -removed : null, node.Id);
+                null, before != _cur.Total ? _cur.Total - before : null, node.Id);
         }
 
         // ---- activity -------------------------------------------------------------------------------------
@@ -756,7 +745,12 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         private AgentInfo Subagent(ChatData child, string title, string prompt, OpenStep parent, bool? ok, int depth)
         {
-            var inner = new Run(counter, usageOf, token).Execute(child, PrefixContent.None with { EstimateImages = _prefix.EstimateImages }, depth);
+            var usage = usageOf?.Invoke(child);
+            var inner = new Run(counter, usageOf, token).Execute(child, PrefixContent.None with
+            {
+                Model = usage?.ModelId, ContextLimit = usage?.ContextLimit ?? 0,
+                EstimateImages = _prefix.EstimateImages, WorkingDirectory = _prefix.WorkingDirectory
+            }, depth);
             _agents.AddRange(inner.Agents);
             long input = 0, cached = 0, output = 0, reasoning = 0;
             DateTimeOffset started = child.Metadata.DateCreated; DateTimeOffset? finished = null;
@@ -771,7 +765,6 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 var text = a.ToString();
                 if (text.Length > 0) report = text;
             }
-            var usage = usageOf?.Invoke(child);
             return new(child.Metadata.Id, title.Length > 0 ? title : child.Metadata.Topic ?? Tr.Of("子代理", "Subagent"), parent.Index, parent.Turn, started,
                 running ? null : finished, running, failed && !running, inner.Current, inner.Steps.Length, inner.ToolCalls, input, cached, output, reasoning,
                 usage?.ModelId, Brief(prompt, 240), Brief(report, 600), depth)
@@ -877,7 +870,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             foreach (var item in kept) Add(item);
             var text = compression.ToString();
             var tokens = counter.CountText(compression, text);
-            Add(new() { Key = $"{node.Id:N}", Cat = Cat.Injected, Kind = ItemKind.Summary, Title = Tr.Of("对话摘要", "Conversation summary"), Detail = Brief(compression.Summary, 110),
+            Add(new() { Key = $"{node.Id:N}", Cat = Cat.Summary, Kind = ItemKind.Summary, Title = Tr.Of("对话摘要", "Conversation summary"), Detail = Brief(compression.Summary, 110),
                 Tokens = tokens, Time = compression.FinishedAt ?? node.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(text) });
             var before = compression.ReportedTotalTokensBefore is > 0 and { } b ? Tr.Of($"压缩前 {b:N0} 词元", $"{b:N0} tokens before") : null;
             Event(EventKind.Compaction, compression.FinishedAt ?? node.CreatedAt, Trigger(compression.Trigger), before, _cur.Total - beforeTokens, node.Id);
@@ -942,6 +935,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 new(nodeCount, _unloaded, _unmeasured, _images, limited)
                 {
                     ProtectedBlocks = items.Count(i => i.IsProtected && i.To == ContextItem.Open),
+                    AttachmentPlaceholders = items.Count(i => i.Kind == ItemKind.AttachmentPlaceholder && i.To == ContextItem.Open),
                     OmittedReasoning = _omittedReasoning, OffloadedImages = _offloadedImages
                 }, _skillLoads);
         }
