@@ -152,7 +152,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
                 if (change.Property == ItemsControl.ItemCountProperty) _notice.IsVisible = messages.ItemCount > 0;
             };
         }
-        var title = Col(2, header, Wrap(7, _date, _resetDay));
+        var title = Cols("Auto,*", 12, Brand.Mark(42), Col(2, header, Wrap(7, _date, _resetDay)));
         var controls = new AdaptivePair(_range, actions, 504, 0.53, 8);
         return new AdaptivePair(title, controls, 833, 0.37, 10);
     }

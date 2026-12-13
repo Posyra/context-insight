@@ -188,7 +188,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
                     }
                     await _configuration;
                     try { if (_dashboard is not null) await _dashboard.DisposeAsync(); }
-                    finally { await RemoveToolAsync(); }
+                    finally { Brand.Release(); await RemoveToolAsync(); }
                 });
             await Task.WhenAll(_windows.Values.Select(entry => entry.Engine.StopAsync()).Concat(_closing)).ConfigureAwait(false);
         }

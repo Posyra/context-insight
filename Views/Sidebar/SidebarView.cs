@@ -50,8 +50,7 @@ internal sealed class SidebarView : IDisposable
         export.IsVisible = settings.AllowReportExport;
         _compact.IsVisible = settings.ShowCompactAction;
         export.Click += async (_, _) => await ExportAsync();
-        var tile = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(9), Background = Palette.Solid(Palette.Fade(Palette.Indigo, 0.15)),
-            Child = new TablerIcon { Kind = TablerIconKind.ChartDonut, Size = 17, Width = 17, Height = 17, Foreground = Palette.Solid(Palette.Indigo) } };
+        var tile = Brand.Mark(33);
         var header = Cols("Auto,*,Auto", 9, tile, Col(0, title, Cols("Auto,*", 4, _busy, _subtitle)), Row(1, _compact, export, refresh));
         header.Margin = new Thickness(14, 12, 10, 8);
 

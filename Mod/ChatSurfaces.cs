@@ -195,7 +195,7 @@ internal sealed class ChatSurfaces : IDisposable
             _tools = (historyButton.Parent as Control)?.Parent as StackPanel;
             if (_tools is not null)
             {
-                _open.Content = Kit.Icon(Tabler.Avalonia.TablerIconKind.ChartDonut, 16, K.Ink);
+                _open.Content = Brand.Mark(19);
                 _open.Classes.Add("TitleBar"); _open.Classes.Add("Compact");
                 AutomationProperties.SetName(_open, Tr.Of("打开当前会话的上下文洞察", "Open context insights for this chat"));
                 ToolTip.SetTip(_open, Tr.Of("查看当前会话的上下文构成、时间线与活动", "Context composition, timeline and activity of this chat"));

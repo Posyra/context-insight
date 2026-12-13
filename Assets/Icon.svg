@@ -1,9 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="上下文洞察">
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="#183752"/>
-  <g fill="none" stroke-width="5.5" stroke-linecap="round">
-    <circle cx="32" cy="32" r="19.5" stroke="#385B76"/>
-    <path d="M32 12.5a19.5 19.5 0 0 1 18.85 24.56" stroke="#63DCCD"/>
-    <path d="M48.88 41.75a19.5 19.5 0 0 1-13.49 9.46" stroke="#80BCFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-label="Context Insight">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0.82" x2="0.78" y2="0.16">
+      <stop stop-color="#145DFF"/><stop offset="0.57" stop-color="#249EFF"/><stop offset="1" stop-color="#63DBFB"/>
+    </linearGradient>
+    <linearGradient id="orchid" x1="1" y1="0" x2="0.28" y2="1">
+      <stop stop-color="#6662FA"/><stop offset="0.47" stop-color="#A04DFC"/><stop offset="1" stop-color="#FF5EC2"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0.66" y2="1">
+      <stop stop-color="#FFEF65"/><stop offset="1" stop-color="#FFAF28"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0.4" y1="0" x2="0.65" y2="1">
+      <stop stop-color="#6CEAC5"/><stop offset="1" stop-color="#00B7AD"/>
+    </linearGradient>
+    <linearGradient id="pearl" x1="0.2" y1="0" x2="0.74" y2="1">
+      <stop stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#E8EFFF"/><stop offset="1" stop-color="#F8B3E7"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.18" cy="0.92" r="0.75">
+      <stop stop-color="#FFF6BE"/><stop offset="0.55" stop-color="#D3F7FB" stop-opacity="0.64"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#sky)" d="M7.89 12.2 A31.2 31.2 0 0 1 63.03 28.79 Q63.17 30.64 61.32 30.72 L55.93 30.96 Q54.08 31.04 53.92 29.19 A22.1 22.1 0 0 0 15.27 17.56 Q14.12 19.01 12.62 17.92 L8.26 14.75 Q6.76 13.66 7.89 12.2 Z"/>
+  <path fill="url(#orchid)" d="M63.03 35.21 A31.2 31.2 0 0 1 20.01 60.8 Q18.32 60.04 19.13 58.38 L21.5 53.53 Q22.31 51.86 24.01 52.6 A22.1 22.1 0 0 0 53.92 34.81 Q54.08 32.96 55.93 33.04 L61.32 33.28 Q63.17 33.36 63.03 35.21 Z"/>
+  <path fill="url(#sun)" d="M14.37 57.74 A31.2 31.2 0 0 1 7.21 50.95 Q6.13 49.45 7.67 48.41 L12.14 45.39 Q13.68 44.36 14.78 45.85 A22.1 22.1 0 0 0 19.07 49.93 Q20.62 50.94 19.66 52.53 L16.88 57.16 Q15.93 58.74 14.37 57.74 Z"/>
+  <path fill="url(#mint)" d="M3.86 45.48 A31.2 31.2 0 0 1 4.35 17.54 Q5.26 15.93 6.84 16.88 L11.47 19.66 Q13.06 20.62 12.17 22.24 A22.1 22.1 0 0 0 11.84 41.06 Q12.67 42.71 11.05 43.61 L6.33 46.23 Q4.71 47.13 3.86 45.48 Z"/>
+  <path fill="url(#pearl)" stroke="#ABC1DF" stroke-width="0.55" d="M32 15.2 C44.7 15.2 51.7 21 51.7 32.1 C51.7 43.4 44.1 48.8 32 48.8 C19.9 48.8 12.3 43.4 12.3 32.1 C12.3 21 19.3 15.2 32 15.2Z"/>
+  <path fill="url(#shine)" d="M32 15.2 C44.7 15.2 51.7 21 51.7 32.1 C51.7 43.4 44.1 48.8 32 48.8 C19.9 48.8 12.3 43.4 12.3 32.1 C12.3 21 19.3 15.2 32 15.2Z"/>
+  <g fill="#10131F">
+    <rect x="20.7" y="25.3" width="6" height="9.2" rx="3"/>
+    <rect x="37.3" y="25.3" width="6" height="9.2" rx="3"/>
   </g>
-  <g fill="#E6F4FC"><rect x="22" y="32" width="4.5" height="7" rx="1.5"/><rect x="29.75" y="24" width="4.5" height="15" rx="1.5"/><rect x="37.5" y="28" width="4.5" height="11" rx="1.5"/></g>
 </svg>

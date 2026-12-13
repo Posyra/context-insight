@@ -147,7 +147,7 @@ internal sealed class FooterView : LiveSurface
         _chevron.RenderTransformOrigin = RelativePoint.Center;
         _chevron.RenderTransform = TransformOperations.Parse("rotate(0deg)");
         if (Anim.Enabled) _chevron.Transitions = [new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(Anim.Standard), Easing = Anim.Spring }];
-        var line = Cols("Auto,*,Auto", 6, Icon(TablerIconKind.ChartDonut, 13, K.Accent), _summary, _chevron);
+        var line = Cols("Auto,*,Auto", 6, Brand.Mark(15), _summary, _chevron);
         _pill = Clickable(line, Toggle, 6, Tr.Of("展开本轮的逐步统计", "Expand this turn's step statistics"));
         _pill.HorizontalAlignment = HorizontalAlignment.Stretch;
         _pill.CornerRadius = new CornerRadius(9);
