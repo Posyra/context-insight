@@ -9,6 +9,8 @@ By [Posyra](https://github.com/Posyra)　｜　English　/　[简体中文](READ
 
 **A context inspector for EveryWhere.** Find a day when usage jumped, open the chat responsible, then follow a single request back to the messages, tool results and attachments that filled its window.
 
+[**Download the latest release**](https://github.com/Posyra/context-insight/releases/latest)　｜　[Changelog](CHANGELOG.md)　｜　[Build and test results](https://github.com/Posyra/context-insight/actions/workflows/release.yml)
+
 ## See it in action
 
 Open a screenshot to follow a usage spike back to its source. After enabling the mod, browse the same examples offline in **Mods → Context Insight → Overview**. The screenshots use synthetic chats and usage records.
@@ -21,9 +23,10 @@ Open a screenshot to follow a usage spike back to its source. After enabling the
 
 ## Install and choose a home page
 
-1. Open **Mods → … → Import package (.zip)** in EveryWhere. Select `posyra.context-insight-*.zip` without unpacking it.
-2. Enable **Context Insight**. The dashboard opens under the existing **Home** name and icon.
-3. Use the settings button at the top of the dashboard or **Mods → Context Insight → Settings**. The chat controls work independently of the dashboard.
+1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
+2. Open **Mods → … → Import package (.zip)** in EveryWhere. Select the downloaded ZIP without unpacking it.
+3. Enable **Context Insight**. The dashboard opens under the existing **Home** name and icon.
+4. Use the settings button at the top of the dashboard or **Mods → Context Insight → Settings**. The chat controls work independently of the dashboard.
 
 | Preferred layout | Enable the dashboard | Use Context Insight as Home |
 | --- | --- | --- |
@@ -86,4 +89,4 @@ dotnet build ContextInsight.csproj -c Release -t:EverywherePack -warnaserror -p:
 
 With a local path configured, `./build.sh Release -t:EverywherePack -warnaserror` also works on macOS and Linux. The ZIP is written to `bin/Release/net11.0/`. Run `./proof.sh --dashboard --integration --bundle` to exercise synthetic conversations, rendering, mounting, unloading and the native app in an isolated profile. Screenshots go to `proof-out/`. Add `PROOF_ANIM=1` to exercise motion. Use `--examples` for bilingual drawer examples and `--integration --english` for the English chat window.
 
-[Contributing](AGENTS.md)　/　[Apache-2.0 license](LICENSE)
+[Contributing](AGENTS.md)　/　[Release process](docs/releasing.md)　/　[Apache-2.0 license](LICENSE)

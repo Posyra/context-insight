@@ -32,6 +32,15 @@ emoji type(模块): 具体变更内容
 
 提交前用 `git diff --check` 和 `git diff --cached` 核对内容，按路径暂存。交付时汇总提交、验证范围和未验证的平台或场景。
 
+## 版本更新与自动发布
+
+用户要求更新版本号时，按以下流程完成一次正式发布，除非用户对本次任务另有说明。日常功能提交沿用上面的规则。
+
+1. 在 `main` 核对工作区、`git fetch origin --tags` 和远程分支，先完成各模块提交。版本以 `ContextInsight.csproj` 的 `<Version>` 为准。用户给出版本号时用指定值，只要求常规更新时递增补丁版本。
+2. 运行 `python3 -m build.version bump patch`，参数也可以是 `minor`、`major` 或明确的 `X.Y.Z`。脚本从上一个已合并正式标签之后的提交生成 `CHANGELOG.md`。审阅本次条目，合并重复项，用面向用户的语言说明影响、升级要求和破坏性变化。
+3. 运行 `python3 -m unittest discover -s tests/automation -v` 和 `python3 -m build.ci`，按上面的 Git 检查规则核对差异。只将项目文件和更新日志作为一个 `🚀 deploy(release): 发布上下文洞察 vX.Y.Z` 提交，推送到 `origin/main`。无需手动打标签。
+4. 跟进 [GitHub Actions](https://github.com/Posyra/context-insight/actions/workflows/release.yml) 到结束，检查 [Releases](https://github.com/Posyra/context-insight/releases) 中的版本、标签提交、通用 ZIP 和 SHA-256。失败时先排查原任务，按[发版说明](docs/releasing.md)重试。不得改写已公开的标签或覆盖已发布文件。
+
 ## 工程边界
 
 - 模组 ID 固定为 `posyra.context-insight`，作者为 [Posyra](https://github.com/Posyra)，根命名空间为 `Posyra.ContextInsight`。在 `ContextInsight.csproj` 中声明标识，运行时读取 `IModContext.ModId` 和 `DataDirectory`。勿用本机用户名拼接标识或数据路径。

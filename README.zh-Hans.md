@@ -9,6 +9,8 @@
 
 **EveryWhere 的上下文洞察插件**。从主页找到用量增长的那一天，打开会话，沿着时间线找到具体请求，再看是哪些消息、工具结果或附件占用了窗口。
 
+[**下载最新版**](https://github.com/Posyra/context-insight/releases/latest)　｜　[更新日志](CHANGELOG.md)　｜　[构建与测试](https://github.com/Posyra/context-insight/actions/workflows/release.yml)
+
 ## 界面预览
 
 点开截图，看看一次用量高峰是怎么产生的。启用后，也可以在 **模组 → 上下文洞察 → 概览** 离线浏览这些示例。截图使用合成会话和统计数据。
@@ -21,9 +23,10 @@
 
 ## 安装和首页
 
-1. 在 EveryWhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，选择 `posyra.context-insight-*.zip`，无需解压。
-2. 启用 **上下文洞察**。原来的 **主页** 会直接显示统计总览，名称和导航位置保持不变。
-3. 在 **模组 → 上下文洞察 → 设置** 或总览右上角的设置按钮中调整显示。所有聊天组件均可独立开关。
+1. 在 [Releases](https://github.com/Posyra/context-insight/releases/latest) 的 **Assets** 中下载 `posyra.context-insight-版本号.zip`。Windows、macOS 和 Linux 共用这一个文件。`.sha256` 用于[校验下载](docs/releasing.md#verify-a-download)，`Source code` 是源码。
+2. 在 EveryWhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，直接选择下载的 ZIP，无需解压。
+3. 启用 **上下文洞察**。原来的 **主页** 会直接显示统计总览，名称和导航位置保持不变。
+4. 在 **模组 → 上下文洞察 → 设置** 或总览右上角的设置按钮中调整显示。所有聊天组件均可独立开关。
 
 | 想要的入口 | 启用跨会话统计页 | 使用上下文洞察替换主页 |
 | --- | --- | --- |
@@ -86,4 +89,4 @@ dotnet build ContextInsight.csproj -c Release -t:EverywherePack -warnaserror -p:
 
 配置好本地路径后，在 macOS 或 Linux 运行 `./build.sh Release -t:EverywherePack -warnaserror`。安装包输出到 `bin/Release/net11.0/`。`./proof.sh --dashboard --integration --bundle` 会运行合成数据、界面渲染、装卸和本机应用验证，截图写入 `proof-out/`。加上 `PROOF_ANIM=1` 检查动画。`--examples` 生成中英文侧栏示例，`--integration --english` 渲染英文聊天窗口。
 
-[协作规范](AGENTS.md)　/　[Apache-2.0 许可证](LICENSE)
+[协作规范](AGENTS.md)　/　[发版流程](docs/releasing.md)　/　[Apache-2.0 许可证](LICENSE)
