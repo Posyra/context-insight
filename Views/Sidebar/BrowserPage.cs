@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Posyra.ContextInsight.Core;
@@ -20,18 +18,24 @@ internal sealed class BrowserPage : IPage
     private readonly SessionEngine _engine;
     private readonly ComboBox _picker = new() { MinHeight = 28, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
     private readonly Segmented _baseline;
-    private readonly TextBlock _summary = Text(null, 11.5, K.Muted, wrap: true);
+    private readonly MetricStrip _summary = new(13);
+    private readonly Border _attribution = new();
+    private readonly Button _previous, _next;
+    private readonly Segmented _mode;
+    private WindowReading _reading = WindowReading.Empty;
+    private BrowserMode Mode => (BrowserMode)_mode.Selected;
+    private int _limit = PageSize;
     private readonly StackBar _bar = new(10);
     private readonly StackPanel _list = Col(6);
-    private readonly Button _dna;
     private readonly HashSet<string> _openItems = [];
     private readonly bool[] _openCats = new bool[Cats.Count];
     private readonly int[] _limits = Enumerable.Repeat(PageSize, Cats.Count).ToArray();
     private readonly string?[] _queries = new string?[Cats.Count];
     private readonly Dictionary<Cat, (Disclosure View, object Key)> _sections = [];
+    private bool _showAdded = true, _showRemoved = true, _showAlignment;
     private SessionAnalysis _analysis = SessionAnalysis.Empty(Guid.Empty);
     private int _request = -1; // -1 follows the head
-    private bool _flat, _syncing;
+    private bool _syncing;
     private object? _key;
     public Control Root { get; }
 
@@ -39,19 +43,32 @@ internal sealed class BrowserPage : IPage
     {
         _engine = engine;
         _picker.Classes.Add("Compact");
-        _baseline = new Segmented([Tr.Of("比前步", "vs step"), Tr.Of("比前轮", "vs turn")], engine.Settings.BrowserCompareTurn ? 1 : 0);
-        _dna = Action("DNA", "Ghost", TablerIconKind.Dna2).Tip(Tr.Of("DNA 模式：按模型读取顺序平铺全部条目，最新在上。", "DNA mode: every item in prompt order, newest first."));
-        _dna.Click += (_, _) => { _flat = !_flat; _dna.Classes.Set("Secondary", _flat); _dna.Classes.Set("Ghost", !_flat); _key = null; Render(); };
-        _picker.SelectionChanged += (_, _) => { if (_syncing) return; _request = _picker.SelectedIndex <= 0 ? -1 : _analysis.Head - _picker.SelectedIndex; _key = null; Render(); };
-        _baseline.Changed += _ => { _key = null; Render(); };
-        var head = Card(Col(9, Header(TablerIconKind.ListDetails, Tr.Of("上下文浏览器", "Context browser"), _dna, Palette.Blue),
-            Cols("*,Auto", 8, _picker, _baseline), _summary, _bar));
+        _picker.Named("BrowserRequest");
+        _baseline = new Segmented([Tr.Of("比前步", "Step"), Tr.Of("比前轮", "Turn")], engine.Settings.BrowserCompareTurn ? 1 : 0,
+            stretch: true, fontSize: 11) { Width = 106 };
+        _baseline.Named("BrowserBaseline").Tip(Tr.Of("比较上一步或上一轮的最后一步。", "Compare with the previous step or the last step of the previous turn."));
+        _mode = new Segmented([Tr.Of("分类", "Groups"), Tr.Of("顺序", "Order"), Tr.Of("变化", "Diff"), Tr.Of("大小", "Size")],
+            (int)engine.Settings.DefaultBrowserMode, stretch: true, fontSize: 11.5);
+        _mode.Named("BrowserMode");
+        _previous = IconButton(TablerIconKind.ChevronLeft, Tr.Of("上一步", "Previous step")).Named("PreviousRequest");
+        _next = IconButton(TablerIconKind.ChevronRight, Tr.Of("下一步", "Next step")).Named("NextRequest");
+        _previous.Click += (_, _) => ShowRequest((_request < 0 ? _analysis.Head : _request) - 1);
+        _next.Click += (_, _) => ShowRequest(_request + 1);
+        _picker.SelectionChanged += (_, _) =>
+        {
+            if (!_syncing) ShowRequest(_picker.SelectedIndex <= 0 ? -1 : _analysis.Head - _picker.SelectedIndex);
+        };
+        _mode.Changed += _ => { _limit = PageSize; Render(); };
+        _baseline.Changed += _ => { _limit = PageSize; Render(); };
+        var head = Card(Col(9, Header(TablerIconKind.ListDetails, Tr.Of("上下文", "Items"), _baseline, Palette.Blue),
+            Cols("Auto,*,Auto", 4, _previous, _picker, _next), _summary, _bar, _attribution, _mode), 11);
         Root = Col(10, head.Enter(0), _list.Enter(1));
     }
 
     public void ShowRequest(int index)
     {
         _request = index < 0 || index >= _analysis.Head ? -1 : index;
+        _limit = PageSize;
         _syncing = true;
         _picker.SelectedIndex = _request < 0 ? 0 : _analysis.Head - _request;
         _syncing = false;
@@ -63,12 +80,14 @@ internal sealed class BrowserPage : IPage
     {
         var previous = _analysis;
         _analysis = snapshot.Analysis;
+        _reading = snapshot.Reading;
         if (previous.Head != _analysis.Head || previous.ChatId != _analysis.ChatId)
         {
             if (previous.ChatId != _analysis.ChatId) { _request = -1; _openItems.Clear(); _sections.Clear(); _list.Children.Clear(); Array.Clear(_queries); Array.Fill(_limits, PageSize); }
+            if (_request >= _analysis.Head) _request = -1;
             _syncing = true;
             var names = new List<string> { Shared.StepName(_analysis, _analysis.Head) };
-            for (var i = _analysis.Head - 1; i >= 0; i--) names.Add($"{Shared.StepName(_analysis, i)}   {Fmt.Clock(_analysis.Steps[i].Started)}");
+            for (var i = _analysis.Head - 1; i >= 0; i--) names.Add(Shared.StepName(_analysis, i));
             _picker.ItemsSource = names;
             _picker.SelectedIndex = _request < 0 ? 0 : Math.Clamp(_analysis.Head - _request, 0, names.Count - 1);
             _syncing = false;
@@ -80,51 +99,83 @@ internal sealed class BrowserPage : IPage
     {
         var a = _analysis;
         var request = _request < 0 ? a.Head : Math.Min(_request, a.Head);
-        var mix = a.MixAt(request);
-        var compare = Baseline(a, request);
-        var key = (a.Items, a.Steps, request, compare, _flat, Palette.Accessible, _engine.Settings.AllowContentPreview, _engine.Settings.ShowEmptyCategories);
+        var settings = _engine.Settings;
+        var key = (a.Items, a.Steps, request, _baseline.Selected, Mode, _limit, _reading, Palette.Accessible,
+            settings.AllowContentPreview, settings.ShowEmptyCategories, settings.ShowReasoning);
         if (key.Equals(_key)) return;
         _key = key;
-        var actual = request < a.Head ? a.Steps[request].Actual?.Input : null;
-        _summary.Text = Tr.Of($"估算合计 ≈{Fmt.Tokens(mix.Total)}", $"Estimated ≈{Fmt.Tokens(mix.Total)}") + (actual is { } n ? Tr.Of($"   实际 {Fmt.Tokens(n)}", $"   actual {Fmt.Tokens(n)}") : string.Empty) +
-            (a.Prefix.Source is PrefixSource.Configured or PrefixSource.Stored or PrefixSource.Unavailable ? "\n" + Shared.Source(a.Prefix.Source) : string.Empty);
-        _summary.Tip(a.Prefix.Note);
+        var diff = RequestComparison.At(a, request, _baseline.Selected == 1);
+        var mix = diff.Current;
+        _previous.IsEnabled = request > 0;
+        _next.IsEnabled = request < a.Head;
+        _picker.Tip(request < a.Head ? Fmt.Stamp(a.Steps[request].Started) : null);
+        _summary.Items.Clear();
+        _summary.Add(Tr.Of("本地", "Local"), Fmt.Approx(mix.Total));
+        if (request < a.Head && a.Steps[request].Actual?.Input is { } actual)
+            _summary.Add(Tr.Of("上报", "Reported"), Fmt.Tokens(actual));
+        if (request == a.Head && _reading.IsAnchored)
+            _summary.Add(Tr.Of("校准", "Adjusted"), Fmt.Approx(_reading.NextEstimate));
+        if (diff.Baseline >= 0) _summary.Add("Δ", Fmt.Signed(diff.Delta), tip: Shared.StepName(a, diff.Baseline));
         _bar.Set(Shared.Parts(mix));
-        var present = a.Items.Where(i => i.PresentAt(request)).ToArray();
-        if (_flat) { _sections.Clear(); _list.Children.Clear(); _list.Children.Add(Flat(present)); return; }
-        if (_list.Children.Count > 0 && _sections.Count == 0) _list.Children.Clear();
-
-        var baseMix = compare >= 0 ? a.MixAt(compare) : (Mix?)null;
+        ShowAttribution(a, request);
+        if (Mode != BrowserMode.Groups)
+        {
+            _sections.Clear();
+            _list.Children.Clear();
+            if (Mode == BrowserMode.Changes) Changes(diff);
+            else _list.Children.Add(Ordered(diff.Present, Mode == BrowserMode.Size));
+            return;
+        }
+        if (_sections.Count == 0) _list.Children.Clear();
+        var groups = diff.Present.ToLookup(item => item.Cat);
+        var added = diff.Added.ToLookup(item => item.Cat);
+        var removed = diff.Removed.ToLookup(item => item.Cat);
         foreach (var cat in Cats.All)
         {
             if (cat is Cat.Auxiliary or Cat.Residual) continue;
-            var items = present.Where(i => i.Cat == cat).ToArray();
-            var added = compare >= 0 ? a.Items.Count(i => i.Cat == cat && i.From > compare && i.From <= request && i.PresentAt(request)) : 0;
-            var removed = compare >= 0 ? a.Items.Count(i => i.Cat == cat && i.PresentAt(compare) && !i.PresentAt(request)) : 0;
-            var delta = baseMix is { } b ? mix[cat] - b[cat] : 0;
-            if (items.Length == 0 && removed == 0 && !_engine.Settings.ShowEmptyCategories)
+            var items = groups[cat].ToArray();
+            var entered = diff.Baseline >= 0 ? added[cat].Count() : 0;
+            var left = removed[cat].Count();
+            var delta = diff.Baseline < 0 ? 0 : mix[cat] - diff.Previous[cat];
+            if (items.Length == 0 && left == 0 && !settings.ShowEmptyCategories)
             {
                 if (_sections.Remove(cat, out var empty) && empty.View.Root.Parent is Control parent) _list.Children.Remove(parent);
                 continue;
             }
-            var sectionKey = (items.Length, mix[cat], added, removed, delta, request, mix.Total, a.Revision, a.Items);
+            var sectionKey = (request, diff.Baseline, a.Items, settings.AllowContentPreview, Palette.Accessible);
             if (_sections.TryGetValue(cat, out var existing) && existing.Key.Equals(sectionKey)) continue;
-            var view = Section(cat, items, mix, added, removed, delta);
+            var view = Section(cat, items, mix, entered, left, delta);
             if (existing.View is not null) _list.Children[_list.Children.IndexOf(existing.View.Root.Parent as Control ?? existing.View.Root)] = Wrapped(view);
             else _list.Children.Insert(_sections.Keys.Count(key => key < cat), Wrapped(view));
             _sections[cat] = (view, sectionKey);
         }
+        if (_sections.Count == 0) _list.Children.Add(Empty(TablerIconKind.ListDetails, Tr.Of("暂无已加载的内容", "No content loaded")));
 
         static Border Wrapped(Disclosure d) { var card = Card(d.Root, 4); card.CornerRadius = new CornerRadius(11); return card; }
     }
 
-    private int Baseline(SessionAnalysis a, int request)
+    private void ShowAttribution(SessionAnalysis a, int request)
     {
-        if (request <= 0) return -1;
-        if (_baseline.Selected == 0) return request - 1;
-        var turn = request >= a.Head ? a.Steps.Length > 0 ? a.Steps[^1].Turn : 0 : a.Steps[request].Turn;
-        var first = a.Turns.Length > turn ? a.Turns[turn].FirstStep : 0;
-        return first - 1;
+        _attribution.Child = null;
+        if (request < a.Head && a.Steps[request] is { Actual.Input: > 0 } step)
+        {
+            var raw = step.Context;
+            var adjusted = step.InputMix;
+            var difference = adjusted.Total - raw.Total;
+            var label = Tr.Of("输入对账", "Input alignment");
+            var header = Cols("*,Auto", 6, Text(label, 11.5, K.Ink, FontWeight.Medium), Num(Fmt.Signed(difference), 11.5));
+            var details = new Disclosure(header, () =>
+            {
+                var note = Tr.Of("下方条目按本地分词显示。这里按服务商上报的输入总量校准各类占比，无法直接归因的部分单独显示。",
+                    "Items show local counts. These estimates reconcile to reported input, with any unassigned remainder shown separately.");
+                return Col(6, Shared.Legend(adjusted, raw), Text(note, 11, K.Muted, wrap: true));
+            }, _showAlignment);
+            details.Toggled += open => _showAlignment = open;
+            _attribution.Child = details.Root.Named("InputAlignment");
+        }
+        else if (a.Prefix.Source is PrefixSource.Configured or PrefixSource.Stored or PrefixSource.Unavailable)
+            _attribution.Child = Text(Shared.Source(a.Prefix.Source), 11, K.Muted, wrap: true).Tip(a.Prefix.Note);
+        _attribution.IsVisible = _attribution.Child is not null;
     }
 
     private Disclosure Section(Cat cat, ContextItem[] items, Mix mix, int added, int removed, long delta)
@@ -140,12 +191,17 @@ internal sealed class BrowserPage : IPage
         var share = Num(Fmt.Percent(mix.Share(cat), 0), 11.5, FontWeight.Normal, K.Muted);
         share.MinWidth = 34; share.TextAlignment = TextAlignment.Right;
         right.Children.Add(share);
-        var header = new FlowGrid { MinColumnWidth = 122, MaxColumns = 2, Gap = 4, BalanceRows = true };
         right.HorizontalAlignment = HorizontalAlignment.Right;
-        header.Children.AddRange([left, right]);
+        var header = new AdaptivePair(left, right, 273, 0.46, 4);
         header.Opacity = items.Length == 0 ? 0.55 : 1;
         var index = (int)cat;
-        var view = new Disclosure(header, () => Body(cat, items), _openCats[index] && items.Length > 0, 6);
+        var view = new Disclosure(header, () =>
+        {
+            if (items.Length != 0 || removed == 0) return Body(cat, items);
+            var changes = Action(Tr.Of("查看已移除条目", "Show removed items"), icon: TablerIconKind.ArrowRight);
+            changes.Click += (_, _) => _mode.Select((int)BrowserMode.Changes);
+            return changes;
+        }, _openCats[index] && items.Length > 0, 6);
         view.Toggled += open => _openCats[index] = open;
         return view;
     }
@@ -231,52 +287,92 @@ internal sealed class BrowserPage : IPage
         var panel = Col(6);
         if (content.Fields is { Count: > 0 } fields)
         {
-            var table = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10, RowSpacing = 3 };
-            for (var r = 0; r < fields.Count; r++)
+            var table = new Grid { ColumnDefinitions = new ColumnDefinitions("0.33*,0.67*"), ColumnSpacing = 10, RowSpacing = 3 };
+            for (var r = 0; r < Math.Min(fields.Count, 32); r++)
             {
                 table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
                 var value = fields[r].Value;
-                var cell = new SelectableTextBlock { Text = value.Length > 600 ? value[..600] + "…" : value, FontSize = 11, FontFamily = MonoFont, TextWrapping = TextWrapping.Wrap };
+                var cell = new SelectableTextBlock { Text = value.Length > 600 ? TextPages.Slice(value, 0, 600) + "…" : value, FontSize = 11, FontFamily = MonoFont, TextWrapping = TextWrapping.Wrap };
                 cell.Bind(TextBlock.ForegroundProperty, K.Ink);
-                var name = Text(fields[r].Key, 11, K.Muted, FontWeight.Medium);
+                var name = Text(fields[r].Key, 11, K.Muted, FontWeight.Medium).Tip(fields[r].Key);
                 name.VerticalAlignment = VerticalAlignment.Top;
                 table.Children.Add(name.At(0, r)); table.Children.Add(cell.At(1, r));
             }
             panel.Children.Add(Inset(table, 8, 8));
         }
-        var full = content.Text;
-        var lines = full.Length == 0 ? 0 : full.AsSpan().Count('\n') + 1;
-        var viewer = new SelectableTextBlock { Text = full.Length > previewChars ? full[..previewChars] : full, FontSize = 11, FontFamily = MonoFont, TextWrapping = TextWrapping.Wrap };
-        viewer.Bind(TextBlock.ForegroundProperty, K.Ink);
-        var copy = IconButton(TablerIconKind.Copy, Tr.Of("复制全文", "Copy all"), 13);
-        copy.Click += async (_, _) => { if (_engine.Settings.AllowContentPreview && TopLevel.GetTopLevel(copy)?.Clipboard is { } clipboard) try { await clipboard.SetTextAsync(full); } catch (InvalidOperationException) { } };
-        var meta = Row(8, Text(Tr.Of($"{lines:N0} 行，{full.Length:N0} 字符", $"{lines:N0} lines, {full.Length:N0} chars"), 10.5, K.Muted));
-        var bar = Cols("*,Auto", 6, meta, copy);
-        var scroller = new ScrollViewer { Content = viewer, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var box = Col(4, bar, scroller);
-        if (full.Length > previewChars)
-        {
-            var all = Action(Tr.Of($"显示全部（已显示前 {previewChars:N0} 个字符）", $"Show all (first {previewChars:N0} chars shown)"));
-            all.Click += (_, _) => { viewer.Text = full; all.IsVisible = false; };
-            box.Children.Add(all);
-        }
-        if (full.Length > 0) panel.Children.Add(Inset(box, 8, 8));
+        if (content.Text.Length > 0) panel.Children.Add(TextPages.Preview(content.Text, previewChars, () => _engine.Settings.AllowContentPreview));
         if (content.Note is not null) panel.Children.Add(Text(content.Note, 10.5, K.Muted, wrap: true));
         panel.Margin = new Thickness(0, 2, 4, 8);
         return panel;
     }
 
-    private Control Flat(ContextItem[] present)
+    private void Changes(RequestComparison diff)
     {
-        var rows = Col(1);
-        var limit = 160;
-        for (var i = present.Length - 1; i >= 0 && limit-- > 0; i--) rows.Children.Add(ItemRow(present[i], false, i + 1));
-        if (present.Length > 160) rows.Children.Add(Text(Tr.Of($"仅显示最新的 160 项，共 {present.Length} 项。", $"Showing the newest 160 of {present.Length} items."), 11, K.Muted).Margin(6, 6));
+        if (diff.Baseline < 0)
+            _list.Children.Add(Text(Tr.Of("首个请求，以下为初始内容。", "Initial contents of the first request."), 11, K.Muted, wrap: true));
+        if (diff.Added.Length == 0 && diff.Removed.Length == 0)
+            _list.Children.Add(Empty(TablerIconKind.ListDetails, Tr.Of("内容没有变化", "No changes")));
+        // Show removals first so compaction remains obvious even with a very large new input.
+        if (diff.Removed.Length > 0) _list.Children.Add(ChangeList(diff.Removed, false));
+        if (diff.Added.Length > 0) _list.Children.Add(ChangeList(diff.Added, true));
+    }
+
+    private Control ChangeList(ContextItem[] source, bool added)
+    {
+        var label = added ? Tr.Of("新增", "Added") : Tr.Of("移除", "Removed");
+        var total = source.Sum(i => (long)i.Tokens);
+        var heading = Header(added ? TablerIconKind.Plus : TablerIconKind.Minus, $"{label}  {source.Length}",
+            Num(Fmt.Signed(added ? total : -total), 12), added ? Palette.Green : Palette.Red);
+        var group = new Disclosure(heading, Build, added ? _showAdded : _showRemoved);
+        group.Toggled += open => { if (added) _showAdded = open; else _showRemoved = open; };
+        return Card(group.Root, 6).Named(added ? "AddedItems" : "RemovedItems");
+
+        Control Build()
+        {
+            var rows = Col(4);
+            var sorted = source.OrderByDescending(i => i.Tokens).ToArray();
+            var shown = 0;
+            var more = Action(Tr.Of("显示更多", "Show more"), "Secondary");
+            more.Click += (_, _) => Append(PageSize);
+            Append(4);
+            return rows.Margin(6, 4, 6, 4);
+
+            void Append(int page)
+            {
+                rows.Children.Remove(more);
+                var end = Math.Min(shown + page, sorted.Length);
+                for (; shown < end; shown++)
+                {
+                    var item = sorted[shown];
+                    rows.Children.Add(Col(2, Row(6, Dot(Palette.Of(item.Cat), 7), Text(Tr.Name(item.Cat), 11, K.Muted)), ItemRow(item, true), Rule()));
+                }
+                if (shown < sorted.Length) rows.Children.Add(more);
+            }
+        }
+    }
+
+    private Control Ordered(ContextItem[] present, bool largest)
+    {
+        var rows = Col(3);
+        var indexed = present.Select((item, index) => (item, index));
+        foreach (var (item, index) in (largest ? indexed.OrderByDescending(x => x.item.Tokens) : indexed).Take(_limit))
+            rows.Children.Add(ItemRow(item, false, index + 1));
+        More(rows, present.Length);
         var strip = new SpanStrip(9);
         var spans = new List<SpanStrip.Span>(present.Length);
         double cursor = 0;
         foreach (var item in present) { spans.Add(new(cursor, cursor + item.Tokens, Palette.Of(item.Cat))); cursor += item.Tokens; }
         strip.Set(spans, cursor);
-        return Card(Col(8, Text(Tr.Of("按模型读取顺序的色带，下方列表为其倒排（最新在上）。", "The ribbon follows prompt order; the list below is reversed, newest first."), 11, K.Muted, wrap: true), strip, rows), 10);
+        var label = largest ? Tr.Of("按占用从大到小排列，序号为原请求位置。", "Largest first. Numbers indicate original positions.") :
+            Tr.Of("按请求顺序排列，色带宽度表示估算占用。", "Prompt order. Band widths show estimated sizes.");
+        return Card(Col(8, Text(label, 11, K.Muted, wrap: true), strip, rows), 10);
+    }
+
+    private void More(StackPanel rows, int count)
+    {
+        if (count <= _limit) return;
+        var more = Action(Tr.Of($"显示更多（剩余 {count - _limit}）", $"Show more ({count - _limit} left)"), "Secondary");
+        more.Click += (_, _) => { _limit += PageSize; Render(); };
+        rows.Children.Add(more);
     }
 }

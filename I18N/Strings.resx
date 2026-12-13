@@ -259,6 +259,21 @@
   <data name="ContextInsight_TimelineOverviewSteps" xml:space="preserve">
     <value>Fit the timeline beyond this step count</value>
   </data>
+  <data name="ContextInsight_DefaultBrowserMode" xml:space="preserve">
+    <value>Default context browser view</value>
+  </data>
+  <data name="ContextInsight_Browser_Groups" xml:space="preserve">
+    <value>Categories</value>
+  </data>
+  <data name="ContextInsight_Browser_Order" xml:space="preserve">
+    <value>Prompt order</value>
+  </data>
+  <data name="ContextInsight_Browser_Changes" xml:space="preserve">
+    <value>Added and removed</value>
+  </data>
+  <data name="ContextInsight_Browser_Size" xml:space="preserve">
+    <value>Largest items first</value>
+  </data>
   <data name="ContextInsight_BrowserCompareTurn" xml:space="preserve">
     <value>Compare to the previous turn by default</value>
   </data>
@@ -269,7 +284,7 @@
     <value>Show empty categories</value>
   </data>
   <data name="ContextInsight_BrowserPreviewChars" xml:space="preserve">
-    <value>Preview character limit</value>
+    <value>Characters per preview page</value>
   </data>
   <data name="ContextInsight_Group_Privacy" xml:space="preserve">
     <value>Refresh, alerts and data</value>

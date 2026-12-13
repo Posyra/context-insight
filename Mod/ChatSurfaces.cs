@@ -58,6 +58,7 @@ internal sealed class ChatSurfaces : IDisposable
             nameof(InsightSettings.ShowTools) or nameof(InsightSettings.ShowPerformance) or nameof(InsightSettings.ShowCache) or
             nameof(InsightSettings.ShowReasoning) or nameof(InsightSettings.ShowCostEstimates) or nameof(InsightSettings.AllowContentPreview) or
             nameof(InsightSettings.ShowPolicyEditor) or nameof(InsightSettings.AllowReportExport) or nameof(InsightSettings.ShowCompactAction) or
+            nameof(InsightSettings.DefaultBrowserMode) or nameof(InsightSettings.BrowserCompareTurn) or
             nameof(InsightSettings.DefaultTab) or nameof(InsightSettings.BrowserPreviewChars) or nameof(InsightSettings.ShowEmptyCategories) or
             nameof(InsightSettings.RecentSteps) or nameof(InsightSettings.EnableAnimations) or nameof(InsightSettings.UseAccessiblePalette) or
             nameof(InsightSettings.CompactNumbers))

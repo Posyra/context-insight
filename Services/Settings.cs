@@ -22,6 +22,14 @@ public enum DashboardRange
     [DynamicLocaleKey(LocaleKey.ContextInsight_DashboardRange_All)] All
 }
 
+public enum BrowserMode
+{
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Browser_Groups)] Groups,
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Browser_Order)] Order,
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Browser_Changes)] Changes,
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Browser_Size)] Size
+}
+
 public enum SidebarTab
 {
     [DynamicLocaleKey(LocaleKey.ContextInsight_SidebarTab_Overview)] Overview,
@@ -255,6 +263,10 @@ public sealed partial class InsightSettings : ObservableObject
     [DynamicLocaleKey(LocaleKey.ContextInsight_TimelineOverviewSteps)]
     [SettingsIntegerItem(Group = LocaleKey.ContextInsight_Group_Views, Min = 20, Max = 2000)]
     public int TimelineOverviewSteps { get; set => SetProperty(ref field, Math.Clamp(value, 20, 2000)); } = 150;
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_DefaultBrowserMode)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Views)]
+    public BrowserMode DefaultBrowserMode { get; set => SetProperty(ref field, Enum.IsDefined(value) ? value : BrowserMode.Groups); }
 
     [DynamicLocaleKey(LocaleKey.ContextInsight_BrowserCompareTurn)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Views)]

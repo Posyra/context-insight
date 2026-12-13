@@ -259,6 +259,21 @@
   <data name="ContextInsight_TimelineOverviewSteps" xml:space="preserve">
     <value>时间线自动总览阈值（步）</value>
   </data>
+  <data name="ContextInsight_DefaultBrowserMode" xml:space="preserve">
+    <value>浏览器默认视图</value>
+  </data>
+  <data name="ContextInsight_Browser_Groups" xml:space="preserve">
+    <value>分类明细</value>
+  </data>
+  <data name="ContextInsight_Browser_Order" xml:space="preserve">
+    <value>请求顺序</value>
+  </data>
+  <data name="ContextInsight_Browser_Changes" xml:space="preserve">
+    <value>新增与移除</value>
+  </data>
+  <data name="ContextInsight_Browser_Size" xml:space="preserve">
+    <value>占用从大到小</value>
+  </data>
   <data name="ContextInsight_BrowserCompareTurn" xml:space="preserve">
     <value>默认与上一轮对比</value>
   </data>
@@ -269,7 +284,7 @@
     <value>显示没有内容的分类</value>
   </data>
   <data name="ContextInsight_BrowserPreviewChars" xml:space="preserve">
-    <value>条目预览字数上限</value>
+    <value>每页预览字数</value>
   </data>
   <data name="ContextInsight_Group_Privacy" xml:space="preserve">
     <value>刷新、预警与数据</value>

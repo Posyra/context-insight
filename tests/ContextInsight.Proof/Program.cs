@@ -77,6 +77,16 @@ try
         Check(Math.Abs(raw.Timing.Total - (raw.Timing.Waiting + raw.Timing.Thinking + raw.Timing.Answering + raw.Timing.ToolArgs + raw.Timing.ToolRuns + raw.Timing.Other)) < 1e-6 && raw.Timing.Total > 0, "timing partitions add up");
         Check(Fmt.Tokens(12_345, true) == "12.3k" && Fmt.Tokens(1_234_567, true) == "1.23M" && Fmt.Percent(0.0004) == "<0.1%" && Fmt.Duration(75) == "1m15s" && Fmt.Usd(0.0123) == "$0.012", "number formats");
 
+        var boundaryText = new string('a', 499) + "🧭" + new string('b', 498) + "\r\n世界";
+        var chunks = Enumerable.Range(0, 3).Select(i => TextPages.Slice(boundaryText, i, 500)).ToArray();
+        Check(string.Concat(chunks) == boundaryText && chunks.All(s => !char.IsLowSurrogate(s[0]) && !char.IsHighSurrogate(s[^1]) && !s.EndsWith('\r')),
+            "long previews preserve Unicode pairs, line endings and every character across pages");
+        Check(new[] { false, true }.All(turn => Enumerable.Range(0, raw.Head + 1).All(i =>
+        {
+            var diff = RequestComparison.At(raw, i, turn);
+            return diff.Added.Sum(item => (long)item.Tokens) - diff.Removed.Sum(item => (long)item.Tokens) == diff.Delta &&
+                diff.Present.Sum(item => (long)item.Tokens) == diff.Current.Total;
+        })), "added and removed item totals agree at every step, turn and compaction boundary");
         ProjectionChecks.Run(counter, Check);
         await RequestProjectionChecks.RunAsync(counter, Check);
         UsageChecks.Run(raw, Check);
@@ -131,6 +141,27 @@ try
         }
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        var views = Kit.Row(12);
+        var browsers = new List<SidebarView>();
+        foreach (var mode in Enum.GetValues<BrowserMode>())
+        {
+            var example = new SessionEngine(new() { DefaultBrowserMode = mode, DefaultTab = SidebarTab.Browser }, output);
+            example.Preview(snapshot);
+            var sidebar = new SidebarView(example);
+            browsers.Add(sidebar);
+            sidebar.Root.Width = mode == BrowserMode.Changes ? 285 : 356;
+            sidebar.Root.Height = 835;
+            views.Children.Add(Frame(sidebar.Root));
+            var show = compaction!.Step;
+            sidebar.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => sidebar.Navigate($"browser:{show}"));
+        }
+        await Shot(host, views, Path.Combine(output, "browser-views.png"), inspect: () =>
+        {
+            var names = views.GetVisualDescendants().OfType<Control>().Select(AutomationProperties.GetAutomationId).ToArray();
+            Check(names.Count(s => s == "ContextInsight.InputAlignment") == 4 && names.Contains("ContextInsight.AddedItems") &&
+                names.Contains("ContextInsight.RemovedItems"), "browser shows attribution and both sides of a compaction diff");
+        });
+        foreach (var browser in browsers) browser.Dispose();
         var edgeCases = Kit.Row(12);
         var turns = Kit.Row(12);
         var samples = new List<(RingView Ring, FooterView Footer, double Width)>();
