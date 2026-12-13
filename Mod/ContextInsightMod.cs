@@ -25,6 +25,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     private readonly Dictionary<ChatWindow, (SessionEngine Engine, ChatSurfaces Surfaces)> _windows = [];
     private readonly List<Task> _closing = [];
     private readonly TokenCounter _counter = new();
+    private readonly ActivityIndex _activity = new();
     private IModContext? _context;
     private SettingsRegistration? _preferences;
     private PrefixProvider? _prefix;
@@ -42,7 +43,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         _logger = context.Services.GetRequiredService<ILoggerFactory>().CreateLogger("posyra.context-insight");
         context.Register(LocaleManager.RegisterProvider(typeof(ContextInsightMod).Assembly,
             static () => new ResourceManagerLocaleResourceProvider("Posyra.ContextInsight.I18N.Strings", typeof(ContextInsightMod).Assembly)));
-        _dashboard = new DashboardMount(context.Services, context.Stopping, _logger);
+        _dashboard = new DashboardMount(context.Services, context.Stopping, _logger, _activity);
         _preferences = await SettingsRegistration.OpenAsync(context, cancellationToken).ConfigureAwait(false);
         _prefix = new PrefixProvider(context.DataDirectory, context.Services, context.Stopping);
         var settings = _preferences.Settings;
@@ -67,8 +68,9 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         });
     }
 
-    private static void ApplySettings(InsightSettings settings)
+    private void ApplySettings(InsightSettings settings)
     {
+        _activity.Configure(ActivityIndex.Scope.From(settings));
         Anim.Enabled = settings.EnableAnimations;
         Palette.Accessible = settings.UseAccessiblePalette;
         Fmt.Compact = settings.CompactNumbers;
@@ -147,7 +149,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             active.Surfaces.Configure();
             return;
         }
-        var engine = new SessionEngine(window, _preferences.Settings, context, _counter, _prefix);
+        var engine = new SessionEngine(window, _preferences.Settings, context, _counter, _prefix, _activity);
         var surfaces = new ChatSurfaces(window, engine, message => _logger?.LogWarning("{Detail}", message));
         _windows.Add(window, (engine, surfaces));
         window.Closed += Closed;
@@ -196,6 +198,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         finally
         {
             if (_preferences is not null) await _preferences.DisposeAsync().ConfigureAwait(false);
+            _activity.Configure(default);
             _context = null; _preferences = null; _prefix = null; _windows.Clear(); _closing.Clear();
             _toolHandle = null; _dashboard = null; _tool = null; _logger = null;
         }

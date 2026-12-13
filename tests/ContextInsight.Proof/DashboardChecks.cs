@@ -19,7 +19,8 @@ internal static class DashboardChecks
 {
     public static async Task RunAsync(IModTestContext host, DashboardFixture fixture, string output, Action<bool, string> check)
     {
-        var store = fixture.Store;
+        var visited = new ActivityIndex();
+        var store = new GlobalStatisticsStore(fixture.DatabaseDirectory, fixture.CacheDirectory, visited);
         var today = fixture.Today;
         foreach (var range in Enum.GetValues<DashboardRange>())
         {
@@ -32,6 +33,13 @@ internal static class DashboardChecks
                 $"{range} trend conserves input, output, requests and priced costs across {tokens.Length} intervals");
         }
         var options = new InsightSettings { DashboardRefreshSeconds = 0, DashboardPageSize = 12 };
+        var sample = await Task.Run(() => store.Read(new(DashboardRange.Month, null, today, 18), CancellationToken.None));
+        var selected = sample.Chats.First(c => !c.Archived);
+        var scope = ActivityIndex.Scope.From(options);
+        visited.Configure(scope);
+        var before = store.Stamp();
+        visited.Update(ActivityIndex.Prepare(ActivityIndexChecks.Sample(selected.Id, DateTimeOffset.Now), false, scope));
+        check(store.Stamp() != before, "observed activity invalidates the dashboard even without a database write");
         await using var page = new DashboardPage(options, host.Services, CancellationToken.None, store);
         var frame = new Border { Child = page }.Bind(Border.BackgroundProperty, "DialogBackgroundColor");
         var window = new Window { Content = frame, Width = 1240, Height = 964 };
@@ -74,6 +82,24 @@ internal static class DashboardChecks
             scroll.Offset = new Vector(0, sessions.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
             await SettleAsync(Anim.Enabled ? 1000 : 80);
             Save("dashboard-sessions");
+            var observed = Find<Border>("Observed")!;
+            scroll.Offset = new Vector(0, observed.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
+            await SettleAsync();
+            Save("dashboard-activity");
+            KeyPress(Find<Border>("Rank.Program.0")!, Key.Enter);
+            await SettleAsync();
+            check(grid.Children.Count == 1 && AutomationProperties.GetAutomationId(grid.Children[0]) == $"ContextInsight.Chat.{selected.Id:N}",
+                "clicking an observed program selects exactly the chat that dispatched it");
+            Click(Find<Button>("ClearFilter")!);
+            KeyPress(Find<Border>("Rank.Skill.0")!, Key.Enter);
+            await SettleAsync();
+            check(grid.Children.Count == 1, "observed skill loads are linked to retained sessions");
+            visited.Configure(default);
+            options.AllowContentPreview = false;
+            await UntilAsync(() => !observed.IsVisible && grid.Children.Count > 1);
+            check(Find<Button>("ClearFilter")?.IsEffectivelyVisible is not true, "hiding content removes an active observed filter");
+            options.AllowContentPreview = true;
+            await SettleAsync();
             scroll.Offset = default;
             Find<Segmented>("TrendMetric")!.Select(2);
             Find<Segmented>("CalendarMetric")!.Select(1);

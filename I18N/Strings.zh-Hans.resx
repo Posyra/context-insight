@@ -106,6 +106,15 @@
   <data name="ContextInsight_ShowRankings" xml:space="preserve">
     <value>模型、用途与工具排行</value>
   </data>
+  <data name="ContextInsight_ShowSkillRanking" xml:space="preserve">
+    <value>已查看会话的技能排行</value>
+  </data>
+  <data name="ContextInsight_ShowProgramRanking" xml:space="preserve">
+    <value>已查看会话的程序排行</value>
+  </data>
+  <data name="ContextInsight_ActivityRanking_Help" xml:space="preserve">
+    <value>仅在内存中统计本次启用后已查看的非临时会话。关闭对应排行或内容预览会清除相关记录。</value>
+  </data>
   <data name="ContextInsight_RankingLimit" xml:space="preserve">
     <value>每组排行的显示条数</value>
   </data>

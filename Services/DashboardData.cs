@@ -1,7 +1,7 @@
 namespace Posyra.ContextInsight.Services;
 
 internal sealed record DashboardStamp((long, long) Statistics, (long, long) StatisticsWal, (long, long) Chats,
-    (long, long) ChatsWal, (long, long) Prices);
+    (long, long) ChatsWal, (long, long) Prices, long ActivityVersion);
 
 /// <summary>Local-calendar boundaries are converted independently to honor DST and historical offsets.</summary>
 internal readonly record struct DashboardQuery(DashboardRange Range, DateOnly? Day, DateOnly Today, int Weeks)

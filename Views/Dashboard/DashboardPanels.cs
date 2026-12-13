@@ -14,7 +14,7 @@ namespace Posyra.ContextInsight.Views;
 
 internal sealed partial class DashboardPage
 {
-    private enum Group { Model, Purpose, Tool }
+    private enum Group { Model, Purpose, Tool, Skill, Program }
     private sealed record BucketFilter(Group Group, string Key, string Label);
 
     private void RenderMetrics()
@@ -113,12 +113,29 @@ internal sealed partial class DashboardPage
         _rankings.Child = grid;
     }
 
+    private void RenderObserved()
+    {
+        var observed = _stats.Observed;
+        var skills = _activityScope.Skills && !observed.Skills.IsEmpty;
+        var programs = _activityScope.Programs && !observed.Programs.IsEmpty;
+        _observed.IsVisible = skills || programs;
+        if (!_observed.IsVisible) { _observed.Child = null; return; }
+        var grid = new FlowGrid { MinColumnWidth = 298, MaxColumns = 2, Gap = 13 };
+        if (skills) grid.Children.Add(Ranking(Group.Skill, TablerIconKind.Book2, Tr.Of("技能加载", "Skills loaded"), Palette.Violet, observed.Skills));
+        if (programs) grid.Children.Add(Ranking(Group.Program, TablerIconKind.Terminal2, Tr.Of("程序调用", "Programs dispatched"), Palette.Teal, observed.Programs));
+        var note = Text(Tr.Of($"本次启用后已查看 {observed.Chats} / {_stats.Chats.Length} 个会话，仅统计已加载的分支。",
+            $"Viewed {observed.Chats} of {_stats.Chats.Length} chats since enablement. Only loaded branches are included."), 11.5, K.Muted, wrap: true);
+        note.Tip(Tr.Of($"其中 {observed.Partial} 个会话只覆盖部分内容。按读取 SKILL.md 和派发程序的次数统计，无法解析的动态命令会跳过。名称仅保存在内存中。",
+            $"{observed.Partial} partially loaded chats. Counts SKILL.md reads and program dispatches. Dynamic names are skipped. Names stay in memory."));
+        _observed.Child = Col(8, grid, note);
+    }
+
     private Control Ranking(Group group, TablerIconKind icon, string name, Color color, IReadOnlyList<GlobalBucket> all)
     {
         var body = Col(1);
         var title = Header(icon, name, Tag(all.Count.ToString()), color);
         var limit = _settings.RankingLimit;
-        var byCalls = group == Group.Tool || all.All(b => b.Tokens == 0);
+        var byCalls = group is Group.Tool or Group.Skill or Group.Program || all.All(b => b.Tokens == 0);
         var total = all.Sum(b => byCalls ? b.Calls : b.Tokens);
         var ranked = byCalls ? all.OrderByDescending(b => b.Calls) : all.AsEnumerable();
         foreach (var bucket in ranked.Take(limit))
@@ -126,9 +143,12 @@ internal sealed partial class DashboardPage
             var label = group == Group.Purpose ? GlobalStatisticsStore.PurposeLabel(bucket.Name) : bucket.Name;
             var amount = byCalls ? bucket.Calls : bucket.Tokens;
             var share = total == 0 ? 0d : (double)amount / total;
-            var details = Tr.Of($"{bucket.Calls:N0} 次调用，失败 {bucket.Failures:N0} 次", $"{bucket.Calls:N0} calls, {bucket.Failures:N0} failed");
-            if (_settings.ShowPerformance) details += $"  ({Fmt.Duration(bucket.Seconds)})";
-            if (group != Group.Tool && _settings.ShowCostEstimates) details += $"\n{Fmt.Usd(bucket.Priced > 0 ? bucket.Usd : null)}  ({PriceCoverage(bucket.Priced, bucket.Calls)})";
+            var observed = group is Group.Skill or Group.Program;
+            var details = observed ? Tr.Of($"{bucket.Calls:N0} 次", $"{bucket.Calls:N0} times")
+                : Tr.Of($"{bucket.Calls:N0} 次调用，失败 {bucket.Failures:N0} 次", $"{bucket.Calls:N0} calls, {bucket.Failures:N0} failed");
+            if (!observed && _settings.ShowPerformance) details += $"  ({Fmt.Duration(bucket.Seconds)})";
+            if (bucket.LastAt > 0) details += "\n" + Tr.Of("最近一次  ", "Last recorded  ") + new DateTimeOffset(bucket.LastAt, TimeSpan.Zero).LocalDateTime.ToString("g");
+            if (group is Group.Model or Group.Purpose && _settings.ShowCostEstimates) details += $"\n{Fmt.Usd(bucket.Priced > 0 ? bucket.Usd : null)}  ({PriceCoverage(bucket.Priced, bucket.Calls)})";
             var item = Text(label, 12.5, K.Ink, FontWeight.Medium);
             var measure = Num(byCalls ? $"×{Fmt.Tokens(amount)}" : Fmt.Tokens(amount), 12.5);
             var fraction = Num(Fmt.Percent(share), 11, FontWeight.Normal, K.Muted);
@@ -141,7 +161,10 @@ internal sealed partial class DashboardPage
             };
             track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Palette.Solid(Palette.Fade(color, 0.1)) }.At(0, 0, 2));
             if (share > 0) track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Palette.Solid(Palette.Fade(color, 0.83)) });
-            var row = Col(5, Cols("*,Auto,Auto", 6, item, measure, fraction), track);
+            var line = observed && bucket.LastAt > 0
+                ? Cols("*,Auto,Auto,Auto", 9, item, Text(Fmt.Ago(new DateTimeOffset(bucket.LastAt, TimeSpan.Zero)), 11, K.Muted), measure, fraction)
+                : Cols("*,Auto,Auto", 6, item, measure, fraction);
+            var row = Col(5, line, track);
             var tip = $"{label}\n{details}";
             if (_settings.ShowSessions)
             {

@@ -53,7 +53,8 @@ internal sealed class SessionEngine
     private RootChatContext? _root;
     private SessionPricing? _rates;
     private Task<StatsBatch>? _read;
-    private Task<SessionAnalysis?>? _analysis;
+    private readonly ActivityIndex? _activity;
+    private Task<AnalysisBatch>? _analysis;
     private SessionAnalysis? _matched;
     private CostSummary _cost = CostSummary.None;
     private int _analysisGeneration;
@@ -68,9 +69,9 @@ internal sealed class SessionEngine
     private bool _forceRead, _couldCompact, _merged;
     private string? _notice;
 
-    public SessionEngine(ChatWindow window, InsightSettings settings, IModContext context, TokenCounter counter, PrefixProvider prefix)
+    public SessionEngine(ChatWindow window, InsightSettings settings, IModContext context, TokenCounter counter, PrefixProvider prefix, ActivityIndex activity)
     {
-        _window = window; _manager = window.ViewModel.ChatContextManager; Settings = settings; _prefix = prefix;
+        _window = window; _manager = window.ViewModel.ChatContextManager; Settings = settings; _prefix = prefix; _activity = activity;
         _dbPath = Path.Combine(RuntimeConstants.WritableFolderPath, "db", "statistics.db");
         _cacheDirectory = RuntimeConstants.CacheFolderPath;
         _store = new SessionStatisticsStore(Path.GetDirectoryName(_dbPath)!);
@@ -148,7 +149,9 @@ internal sealed class SessionEngine
     }
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e) => OnUi(() =>
     {
-        if (e.PropertyName is nameof(InsightSettings.SavePrefixCounts) or nameof(InsightSettings.EstimateImages))
+        if (e.PropertyName is nameof(InsightSettings.SavePrefixCounts) or nameof(InsightSettings.EstimateImages)
+            or nameof(InsightSettings.ShowSkillRanking) or nameof(InsightSettings.ShowProgramRanking) or nameof(InsightSettings.AllowContentPreview)
+            or nameof(InsightSettings.ShowRankings) or nameof(InsightSettings.ShowDashboard))
             Interlocked.Exchange(ref _dirty, 1);
         if (e.PropertyName == nameof(InsightSettings.RefreshSeconds)) _nextRead = default;
         Publish();
@@ -218,7 +221,7 @@ internal sealed class SessionEngine
 
     private void Tick(object? sender, EventArgs e)
     {
-        if (_stopped || _stop.IsCancellationRequested || (!Settings.ShowSidebar && !Settings.EnhanceRing && !Settings.ShowFooters)) return;
+        if (_stopped || _stop.IsCancellationRequested || (!Settings.ShowSidebar && !Settings.EnhanceRing && !Settings.ShowFooters && ActivityIndex.Scope.From(Settings) == default)) return;
         SelectCurrent();
         if (_root is not { } root) return;
         var now = DateTimeOffset.UtcNow;
@@ -242,10 +245,11 @@ internal sealed class SessionEngine
         if (_analysis is { IsCompleted: true } done)
         {
             _analysis = null;
-            if (done.IsCompletedSuccessfully && _analysisGeneration == _generation && done.Result is { } analysis && analysis.ChatId == id)
+            if (done.IsCompletedSuccessfully && _analysisGeneration == _generation && done.Result.Analysis is { } analysis && analysis.ChatId == id)
             {
                 if (analysis.Revision == root.Data.BranchRevision)
                 {
+                    _activity?.Update(done.Result.Activity);
                     _latest = analysis; _merged = false; _analysisNotice = null; changed = true;
                 }
                 else Interlocked.Exchange(ref _dirty, 1);
@@ -270,12 +274,14 @@ internal sealed class SessionEngine
             var saveCounts = Settings.SavePrefixCounts;
             var estimateImages = Settings.EstimateImages;
             _analysisGeneration = _generation;
-            _analysis = Task.Run<SessionAnalysis?>(async () =>
+            var scope = ActivityIndex.Scope.From(Settings);
+            var temporary = data.Metadata.IsTemporary;
+            _analysis = Task.Run(async () =>
             {
                 var prefix = await _prefix.ResolveAsync(root, captured, saveCounts, token).ConfigureAwait(false);
                 var result = _analyzer.Analyze(data, prefix with { EstimateImages = estimateImages }, token);
                 if (saveCounts && Settings.SavePrefixCounts) _prefix.Remember(data, result.Prefix);
-                return result;
+                return new AnalysisBatch(result, ActivityIndex.Prepare(result, temporary, scope));
             }, token);
         }
 
@@ -394,6 +400,7 @@ internal sealed class SessionEngine
         finally { _stop.Dispose(); }
     }
 
+    private sealed record AnalysisBatch(SessionAnalysis Analysis, ActivityIndex.Sample? Activity);
     private sealed record StatsBatch(int Generation, Stamp Stamp, SessionHistory? History, SessionPricing? Prices);
     private sealed record Stamp(long DbTime, long WalTime, long WalBytes, long PriceTime)
     {

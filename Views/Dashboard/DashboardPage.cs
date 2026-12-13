@@ -45,7 +45,9 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private readonly WrapPanel _shortcuts = Wrap(4);
     private Button? _start;
     private readonly Border _kpis = new(), _breakdowns = new(), _rankings = new();
+    private readonly Border _observed = new() { IsVisible = false };
     private readonly AdaptivePair _hero;
+    private ActivityIndex.Scope _activityScope;
     private readonly ScrollViewer _scroll;
     private GlobalStats _stats = GlobalStats.Empty;
     private CancellationTokenSource? _reader;
@@ -56,13 +58,13 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private bool _isAttached, _isDisposed, _isPending, _forceRead, _hasResult, _settingsQueued;
     private int _request;
 
-    public DashboardPage(InsightSettings settings, IServiceProvider services, CancellationToken stop, GlobalStatisticsStore? store = null)
+    public DashboardPage(InsightSettings settings, IServiceProvider services, CancellationToken stop, GlobalStatisticsStore? store = null, ActivityIndex? activity = null)
     {
         _settings = settings;
         _stop = stop;
         _navigator = new ChatNavigator(services, stop);
         _logger = services.GetService<ILoggerFactory>()?.CreateLogger("posyra.context-insight");
-        _store = store ?? new GlobalStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db"), RuntimeConstants.CacheFolderPath);
+        _store = store ?? new GlobalStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db"), RuntimeConstants.CacheFolderPath, activity);
         _range = new Segmented([Tr.Of("今天", "Today"), Tr.Of("7 天", "7 days"), Tr.Of("30 天", "30 days"), Tr.Of("全部", "All")],
             (int)settings.DashboardDefaultRange, stretch: true, fontSize: 12) { MinHeight = 32, MaxWidth = 316 };
         _range.Named("Range");
@@ -88,7 +90,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         var header = HeaderRow(services);
         var footer = new AdaptivePair(_updated, _shortcuts, 530, 0.54, 6);
         _body.Children.AddRange([header, _notice, _status, _hero.Enter(), _kpis.Enter(1), _breakdowns.Enter(2),
-            _rankings.Enter(3), SessionSection(), footer]);
+            _rankings.Enter(3), _observed.Named("Observed").Enter(4), SessionSection(), footer]);
         _body.HorizontalAlignment = HorizontalAlignment.Stretch;
         _body.Named("DashboardBody");
         _scroll = Scroll(_body).Named("DashboardScroll");
@@ -191,14 +193,22 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
             or nameof(InsightSettings.RankingLimit) or nameof(InsightSettings.ShowReliability) or nameof(InsightSettings.ShowSessions)
             or nameof(InsightSettings.ShowCostEstimates) or nameof(InsightSettings.ShowCache) or nameof(InsightSettings.ShowReasoning)
             or nameof(InsightSettings.ShowPerformance) or nameof(InsightSettings.ShowTools) or nameof(InsightSettings.CompactNumbers)
+            or nameof(InsightSettings.ShowSkillRanking) or nameof(InsightSettings.ShowProgramRanking) or nameof(InsightSettings.AllowContentPreview)
             or nameof(InsightSettings.UseAccessiblePalette))) return;
         _settingsQueued = true;
         Dispatcher.UIThread.Post(() =>
         {
             _settingsQueued = false;
             if (_isDisposed) return;
+            var previous = _activityScope;
             ApplyOptions();
-            if (Query() != _requestedQuery) Reload();
+            if (previous != _activityScope)
+            {
+                _observed.IsVisible = false;
+                _observed.Child = null;
+                if (_filter?.Group is Group.Skill or Group.Program) ResetFilter();
+            }
+            if (previous != _activityScope || Query() != _requestedQuery) Reload();
             else if (_hasResult && _stats.Query == _requestedQuery) Render(false);
         });
     }
@@ -215,6 +225,8 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         _kpis.IsVisible = _settings.ShowDashboardKpis;
         _breakdowns.IsVisible = _settings.ShowBreakdowns || _settings.ShowReliability;
         _rankings.IsVisible = _settings.ShowRankings;
+        _activityScope = ActivityIndex.Scope.From(_settings);
+        if (_filter is { Group: Group.Tool } && !_settings.ShowTools || !_settings.ShowRankings) ResetFilter();
         _sessionSection.IsVisible = _settings.ShowSessions;
         UpdateMetricOptions();
         UpdateSessionOptions();
@@ -315,6 +327,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         if (_settings.ShowDashboardKpis) RenderMetrics();
         if (_breakdowns.IsVisible) RenderBreakdowns();
         if (_settings.ShowRankings) RenderRanks();
+        RenderObserved();
         if (_settings.ShowSessions) RenderSessions(initial);
         var at = DateTime.Now;
         _updated.Items.Clear();

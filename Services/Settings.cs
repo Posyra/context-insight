@@ -88,6 +88,14 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
     public bool ShowRankings { get; set => SetProperty(ref field, value); } = true;
 
+    [DynamicLocaleKey(LocaleKey.ContextInsight_ShowSkillRanking, LocaleKey.ContextInsight_ActivityRanking_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
+    public bool ShowSkillRanking { get; set => SetProperty(ref field, value); } = true;
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_ShowProgramRanking, LocaleKey.ContextInsight_ActivityRanking_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
+    public bool ShowProgramRanking { get; set => SetProperty(ref field, value); } = true;
+
     [DynamicLocaleKey(LocaleKey.ContextInsight_RankingLimit)]
     [SettingsIntegerItem(Group = LocaleKey.ContextInsight_Group_Home, Min = 3, Max = 20)]
     public int RankingLimit { get; set => SetProperty(ref field, Math.Clamp(value, 3, 20)); } = 6;

@@ -116,12 +116,15 @@ internal sealed partial class DashboardPage
         if (_filter is { } rule)
             chats = chats.Where(c => rule.Group switch
             {
-                Group.Model => c.Models.Contains(rule.Key), Group.Purpose => c.Purposes.Contains(rule.Key), _ => c.ToolNames.Contains(rule.Key)
+                Group.Model => c.Models.Contains(rule.Key), Group.Purpose => c.Purposes.Contains(rule.Key),
+                Group.Skill => _activityScope.Skills && c.Skills.Contains(rule.Key),
+                Group.Program => _activityScope.Programs && c.Programs.Contains(rule.Key), _ => c.ToolNames.Contains(rule.Key)
             });
         if (_search.Text?.Trim() is { Length: > 0 } q)
         {
             bool Matches(string text) => text.Contains(q, StringComparison.OrdinalIgnoreCase);
-            chats = chats.Where(c => Matches(c.Title) || c.Models.Any(Matches) || c.ToolNames.Any(Matches));
+            chats = chats.Where(c => Matches(c.Title) || c.Models.Any(Matches) || _settings.ShowTools && c.ToolNames.Any(Matches) ||
+                _activityScope.Skills && c.Skills.Any(Matches) || _activityScope.Programs && c.Programs.Any(Matches));
         }
         chats = _sortIndex switch
         {

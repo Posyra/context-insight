@@ -27,6 +27,8 @@ internal sealed record GlobalChat(Guid Id, string Title, DateTimeOffset Updated,
     public HashSet<string> Models { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Purposes { get; } = new(StringComparer.Ordinal);
     public HashSet<string> ToolNames { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> Skills { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> Programs { get; } = new(StringComparer.Ordinal);
     public HashSet<DateOnly> Days { get; } = [];
 }
 
@@ -52,6 +54,7 @@ internal sealed record GlobalStats
     public ImmutableArray<GlobalBucket> Tools { get; init; } = [];
     public IReadOnlyDictionary<DateOnly, DayTotals> Calendar { get; init; } = new Dictionary<DateOnly, DayTotals>();
     public ImmutableArray<DayTotals> Hours { get; init; } = [];
+    public ActivityRanks Observed { get; init; } = ActivityRanks.Empty;
     public DashboardQuality Quality { get; init; } = DashboardQuality.Empty;
     public DashboardComparison? Previous { get; init; }
     public UsageSummary Usage { get; init; }
@@ -76,7 +79,7 @@ internal sealed record GlobalStats
 }
 
 /// <summary>Reads only counters, event identifiers, and locally retained chat titles and flags.</summary>
-internal sealed class GlobalStatisticsStore(string databaseDirectory, string cacheDirectory)
+internal sealed class GlobalStatisticsStore(string databaseDirectory, string cacheDirectory, ActivityIndex? activity = null)
 {
     private SessionPricing? _prices;
     private DateTime _priceStamp;
@@ -91,7 +94,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         var stats = Path.Combine(databaseDirectory, "statistics.db");
         var chats = Path.Combine(databaseDirectory, "chat-v2.db");
         return new(FileStamp(stats), FileStamp(stats + "-wal"), FileStamp(chats), FileStamp(chats + "-wal"),
-            FileStamp(Path.Combine(cacheDirectory, "models-dev.json")));
+            FileStamp(Path.Combine(cacheDirectory, "models-dev.json")), activity?.Version ?? 0);
     }
 
     public static string PurposeLabel(string key) => key switch
@@ -128,6 +131,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
             using var tx = db.BeginTransaction(deferred: true);
             var result = Aggregate(db, tx, query, chats, _prices, token);
             tx.Commit();
+            if (activity is not null && hasMetadata) result = result with { Observed = activity.Rank(result, token) };
             return hasMetadata ? result : result with { Notice = Tr.Of("会话目录不可用，仍可查看汇总数据。", "Chat list unavailable. Totals are still available.") };
         }
         catch (SqliteException error) when (error.SqliteErrorCode is 5 or 6)
