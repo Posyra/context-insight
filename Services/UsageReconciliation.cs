@@ -63,8 +63,45 @@ internal static class UsageReconciliation
                 if (actual.Model.Length > 0) lastModel = actual.Model;
             }
         }
-        var matched = analysis with { Steps = steps.ToImmutable(), Events = [.. events.OrderBy(e => e.Time)] };
+        var matched = analysis with
+        {
+            Steps = steps.ToImmutable(), Events = [.. events.OrderBy(e => e.Time)],
+            Agents = MatchAgents(analysis.Agents, history.Requests, prices)
+        };
         return Reconcile(matched, history.Requests);
+    }
+
+    private static ImmutableArray<AgentInfo> MatchAgents(ImmutableArray<AgentInfo> agents, IReadOnlyList<RequestInsight> requests,
+        IReadOnlyDictionary<Guid, double> prices)
+    {
+        if (agents.IsEmpty) return agents;
+        var byAgent = requests.Where(r => r.OriginChatId.HasValue).ToLookup(r => r.OriginChatId!.Value);
+        var result = agents.ToBuilder();
+        for (var index = 0; index < agents.Length; index++)
+        {
+            var agent = agents[index];
+            UsageSummary usage = default;
+            RequestInsight? last = null;
+            var cost = 0d;
+            var priced = 0;
+            foreach (var request in byAgent[agent.ChatId])
+            {
+                usage = usage.Add(request.Tokens);
+                if (request.InvocationId is { } id && prices.TryGetValue(id, out var amount)) { priced++; cost += amount; }
+                if (!request.Succeeded || request.Tokens.Total is not > 0 || last?.Started > request.Started) continue;
+                if (request.Purpose is StatisticsModelInvocationPurpose.SubagentResponse or StatisticsModelInvocationPurpose.ChatResponse or
+                    StatisticsModelInvocationPurpose.ContinueResponse) last = request;
+            }
+            if (usage.Reports == 0) continue;
+            result[index] = agent with
+            {
+                Input = usage.Input, Cached = usage.Cached, Output = usage.Output, Reasoning = usage.Reasoning,
+                RecordedTokens = usage.Total, CacheRatio = usage.CacheHit, Requests = usage.Calls,
+                Model = agent.Model ?? last?.Model, LastWindow = agent.LastWindow ?? last?.Tokens.Total,
+                Priced = priced, UsdCost = priced > 0 ? cost : null
+            };
+        }
+        return result.ToImmutable();
     }
 
     private static bool IsConversation(TimelineEvent e) => e.Lane == TimelineLane.Model && e.NodeId.HasValue && e.RequestId.HasValue &&

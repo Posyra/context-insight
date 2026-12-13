@@ -15,6 +15,8 @@ internal sealed record TurnInsight(Guid NodeId, DateTimeOffset Started, string M
 internal sealed record RequestInsight(Guid? NodeId, string Model, DateTimeOffset Started, UsageTotals Tokens)
 {
     public Guid? InvocationId { get; init; }
+    public Guid? OriginChatId { get; init; }
+    public bool Succeeded { get; init; }
     public StatisticsModelInvocationPurpose? Purpose { get; init; }
 }
 

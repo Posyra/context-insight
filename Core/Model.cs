@@ -128,7 +128,13 @@ internal sealed record AgentInfo(Guid ChatId, string Title, int ParentStep, int 
 {
     public double? UsdCost { get; init; }
     public long? ContextLimit { get; init; }
-    public long? LastInput { get; init; }
+    public long? LastWindow { get; init; }
+    public long? RecordedTokens { get; init; }
+    public double? CacheRatio { get; init; }
+    public int Requests { get; init; }
+    public int Priced { get; init; }
+    public int ReportTokens { get; init; }
+    public Guid? ParentChatId { get; init; }
     public double Seconds => Math.Max(0, ((Finished ?? DateTimeOffset.UtcNow) - Started).TotalSeconds);
 }
 
@@ -164,6 +170,7 @@ internal sealed record SessionAnalysis(Guid ChatId, string Title, DateTimeOffset
     Mix Current, TimingMix Timing, PrefixInfo Prefix, AnalysisCoverage Coverage, int SkillLoads)
 {
     public Mix Billed { get; init; }
+    public ImmutableArray<Guid> ChildIds => [.. Agents.Select(a => a.ChatId).Where(id => id != ChatId && id != Guid.Empty).Distinct().Order()];
     public static SessionAnalysis Empty(Guid id) => new(id, string.Empty, DateTimeOffset.UtcNow, -1, [], [], [], [], [], [], [], [], [],
         Mix.Zero, TimingMix.Empty, PrefixInfo.None, new(0, 0, 0, 0, false), 0);
     /// <summary>The virtual request index that represents the next prompt.</summary>

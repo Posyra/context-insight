@@ -129,7 +129,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
             }
             using var db = Open(path);
             using var tx = db.BeginTransaction(deferred: true);
-            var result = Aggregate(db, tx, query, chats, _prices, token);
+            var result = Aggregate(db, tx, query, chats, _prices, activity?.ParentMap(), token);
             tx.Commit();
             if (activity is not null && hasMetadata) result = result with { Observed = activity.Rank(result, token) };
             return hasMetadata ? result : result with { Notice = Tr.Of("会话目录不可用，仍可查看汇总数据。", "Chat list unavailable. Totals are still available.") };
@@ -146,7 +146,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
     }
 
     private static GlobalStats Aggregate(SqliteConnection db, SqliteTransaction tx, DashboardQuery query,
-        Dictionary<Guid, GlobalChat> chats, SessionPricing rates, CancellationToken token)
+        Dictionary<Guid, GlobalChat> chats, SessionPricing rates, Dictionary<Guid, Guid>? parents, CancellationToken token)
     {
         var zone = TimeZoneInfo.Local;
         var start = DashboardQuery.Midnight(query.Start, zone);
@@ -184,6 +184,13 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
             return totals;
         }
 
+        Guid Owner(SqliteDataReader row, int turnOwnerColumn)
+        {
+            var id = Id(row, 0);
+            return row.IsDBNull(turnOwnerColumn) && !chats.ContainsKey(id) && parents is not null &&
+                parents.TryGetValue(id, out var parent) && parent != Guid.Empty ? parent : id;
+        }
+
         GlobalChat? Visit(Guid id, DateOnly date, long time)
         {
             if (!chats.TryGetValue(id, out var chat)) return null;
@@ -214,7 +221,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         using (var command = Query("""
             SELECT coalesce(t.ChatContextId, m.ChatContextId), m.Purpose, m.ModelId, m.StartedAt, m.FinishedAt,
                    m.IsSuccess, m.IsCanceled, m.InputTokenCount, m.CachedInputTokenCount, m.OutputTokenCount,
-                   m.ReasoningTokenCount, m.TotalTokenCount, m.GenerationSeconds, m.DeviceId
+                   m.ReasoningTokenCount, m.TotalTokenCount, m.GenerationSeconds, m.DeviceId, t.ChatContextId
             FROM ModelInvocationEvents AS m LEFT JOIN TurnEvents AS t ON t.Id = m.TurnEventId
             WHERE m.StartedAt >= $from AND m.StartedAt < $to
             """, first, stop))
@@ -223,7 +230,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
             while (r.Read())
             {
                 token.ThrowIfCancellationRequested();
-                var id = Id(r, 0);
+                var id = Owner(r, 14);
                 var purpose = (StatisticsModelInvocationPurpose)r.GetInt32(1);
                 var model = r.IsDBNull(2) || string.IsNullOrWhiteSpace(r.GetString(2)) ? Tr.Of("模型未记录", "Model not recorded") : r.GetString(2);
                 var at = r.GetInt64(3);
@@ -307,7 +314,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         var toolFailures = 0;
         var toolSeconds = 0d;
         using (var command = Query("""
-            SELECT coalesce(t.ChatContextId, x.ChatContextId), x.FunctionName, x.Status, x.StartedAt, x.FinishedAt
+            SELECT coalesce(t.ChatContextId, x.ChatContextId), x.FunctionName, x.Status, x.StartedAt, x.FinishedAt, t.ChatContextId
             FROM ToolInvocationEvents AS x LEFT JOIN TurnEvents AS t ON t.Id = x.TurnEventId
             WHERE x.StartedAt >= $from AND x.StartedAt < $to
             """, first, stop))
@@ -317,7 +324,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
             {
                 token.ThrowIfCancellationRequested();
                 var at = r.GetInt64(3);
-                var chat = Visit(Id(r, 0), DateOnly.FromDateTime(Local(at)), at);
+                var chat = Visit(Owner(r, 5), DateOnly.FromDateTime(Local(at)), at);
                 if (at < start || at >= end) continue;
                 var name = r.IsDBNull(1) ? Tr.Of("工具未记录", "Tool not recorded") : r.GetString(1);
                 var status = (StatisticsToolInvocationStatus)r.GetInt32(2);

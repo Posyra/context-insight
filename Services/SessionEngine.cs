@@ -55,6 +55,7 @@ internal sealed class SessionEngine
     private Task<StatsBatch>? _read;
     private Task<string?>? _export;
     private readonly ActivityIndex? _activity;
+    private ImmutableArray<Guid> _childIds = [];
     private Task<AnalysisBatch>? _analysis;
     private SessionAnalysis? _matched, _counts;
     private CostSummary _cost = CostSummary.None;
@@ -183,7 +184,7 @@ internal sealed class SessionEngine
         _prefix.Observe(next);
         _generation++;
         _history = null; _stamp = null; _notice = _analysisNotice = null; _merged = false; _matched = null;
-        _counts = null;
+        _counts = null; _childIds = [];
         _latest = SessionAnalysis.Empty(next.Data.Metadata.Id);
         _forceRead = true; _nextRead = default; _nextAnalysis = default;
         Interlocked.Exchange(ref _dirty, 1);
@@ -252,6 +253,13 @@ internal sealed class SessionEngine
                 if (analysis.Revision == root.Data.BranchRevision)
                 {
                     _activity?.Update(done.Result.Activity);
+                    var children = analysis.ChildIds;
+                    if (!_childIds.AsSpan().SequenceEqual(children.AsSpan()))
+                    {
+                        _childIds = children;
+                        _forceRead = true;
+                    }
+                    if (!root.Data.Metadata.IsTemporary) _activity?.RememberChildren(id, children);
                     _latest = analysis; _merged = false; _analysisNotice = null; changed = true;
                 }
                 else Interlocked.Exchange(ref _dirty, 1);
@@ -291,13 +299,14 @@ internal sealed class SessionEngine
         {
             var generation = _generation; var previous = _forceRead ? null : _stamp; var prices = _rates; var stamp0 = _stamp; var token = _stop.Token;
             _forceRead = false;
+            var children = _childIds;
             _nextRead = now.AddSeconds(Settings.RefreshSeconds);
             _read = Task.Run(() =>
             {
                 var stamp = Stamp.Read(_dbPath, _cacheDirectory);
                 if (stamp == previous) return new StatsBatch(generation, stamp, null, prices);
                 var rates = prices is null || stamp0?.PriceTime != stamp.PriceTime ? SessionPricing.Read(_cacheDirectory) : prices;
-                return new StatsBatch(generation, stamp, _store.Read(id, token), rates);
+                return new StatsBatch(generation, stamp, _store.Read(id, token, childIds: children), rates);
             }, token);
         }
 

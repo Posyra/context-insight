@@ -65,6 +65,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         private readonly Dictionary<ChatImageOccurrence, ImageItems> _imagesByPosition = [];
         private readonly Dictionary<int, List<Draft>> _roundItems = [];
         private bool _hasSummary;
+        private Guid _chatId;
         private sealed class ToolSpan
         {
             public readonly List<Draft> Results = [];
@@ -89,6 +90,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         public SessionAnalysis Execute(ChatData data, PrefixContent prefix, int depth)
         {
+            _chatId = data.Metadata.Id;
             var revision = data.BranchRevision;
             var path = data.SelectedNodes;
             _prefix = prefix;
@@ -752,7 +754,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 case "run_subagent" when child is not null && depth < MaxDepth:
                 {
                     var info = Subagent(child, Arg(args, "title") ?? string.Empty, Arg(args, "prompt") ?? string.Empty, step, ok, depth + 1);
-                    _agents.Add(info);
+                    _agents.Add(info with { ReportTokens = resultTokens, ParentChatId = _chatId });
                     Event(EventKind.Subagent, at, info.Title, Tr.Of($"{info.Steps} 步，{info.Tools} 次工具", $"{info.Steps} steps, {info.Tools} tools"), resultTokens, null);
                     break;
                 }
@@ -774,15 +776,16 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 Model = usage?.ModelId, ContextLimit = usage?.ContextLimit ?? 0,
                 EstimateImages = _prefix.EstimateImages, WorkingDirectory = _prefix.WorkingDirectory
             }, depth);
-            _agents.AddRange(inner.Agents);
-            long input = 0, cached = 0, output = 0, reasoning = 0;
+            _agents.AddRange(inner.Agents.Select(descendant => descendant with { ParentStep = parent.Index, ParentTurn = parent.Turn }));
+            long input = 0, cached = 0, cacheInput = 0, output = 0, reasoning = 0;
             DateTimeOffset started = child.Metadata.DateCreated; DateTimeOffset? finished = null;
             var running = false; var failed = ok == false; string report = string.Empty;
             foreach (var node in child.SelectedNodes)
             {
                 if (!node.IsMessageLoaded || node.Message is not AssistantChatMessage a) continue;
                 var u = a.UsageDetails;
-                input += u.InputTokenCount; cached += u.CachedInputTokenCount; output += u.OutputTokenCount; reasoning += u.ReasoningTokenCount;
+                input += u.InputTokenCount; output += u.OutputTokenCount; reasoning += Math.Min(u.OutputTokenCount, u.ReasoningTokenCount);
+                if (u.CachedInputHitRate.HasValue) { cached += Math.Min(u.InputTokenCount, u.CachedInputTokenCount); cacheInput += u.InputTokenCount; }
                 if (a.IsBusy) running = true; else if (a.FinishedAt > started) finished = a.FinishedAt;
                 if (a.ErrorMessageKey is not null || a.Error is not null) failed = true;
                 var text = a.ToString();
@@ -791,7 +794,10 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             return new(child.Metadata.Id, title.Length > 0 ? title : child.Metadata.Topic ?? Tr.Of("子代理", "Subagent"), parent.Index, parent.Turn, started,
                 running ? null : finished, running, failed && !running, inner.Current, inner.Steps.Length, inner.ToolCalls, input, cached, output, reasoning,
                 usage?.ModelId, Brief(prompt, 240), Brief(report, 600), depth)
-            { ContextLimit = usage?.ContextLimit, LastInput = usage?.TotalTokenCount };
+            {
+                ContextLimit = usage?.ContextLimit, LastWindow = usage?.TotalTokenCount is > 0 ? usage.TotalTokenCount : null,
+                CacheRatio = cacheInput > 0 ? (double)cached / cacheInput : null
+            };
         }
 
         internal sealed record PatchFile(string Path, int Added, int Removed);

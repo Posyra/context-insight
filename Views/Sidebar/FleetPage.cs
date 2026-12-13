@@ -22,69 +22,119 @@ internal sealed class FleetPage(SessionEngine engine) : IPage
     public void Update(SessionSnapshot s)
     {
         var a = s.Analysis;
-        var key = (a.Agents, a.Current, s.Window.Used, s.Busy);
+        var key = (a.Agents, s.Reading, s.Busy, s.Title, s.Window.Model, a.Steps.Length, a.ToolCalls, s.History?.UsageCoverage);
         if (key.Equals(_key)) return;
         var first = _key is null;
         _key = key;
-        var agents = a.Agents;
-        var rates = engine.Settings.ShowCostEstimates;
-        var tiles = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 6 };
-        tiles.Children.Add(StatTile(Tr.Of("智能体", "Agents"), (agents.Length + 1).ToString()).At(0));
-        tiles.Children.Add(StatTile(Tr.Of("运行中", "Running"), (agents.Count(x => x.Running) + (s.Busy ? 1 : 0)).ToString(), null, Palette.Green).At(1));
-        tiles.Children.Add(StatTile(Tr.Of("子代理步数", "Sub steps"), agents.Sum(x => x.Steps).ToString(), null, Palette.Teal).At(2));
-        tiles.Children.Add(StatTile(Tr.Of("子代理词元", "Sub tokens"), Fmt.Tokens(agents.Sum(x => x.Input + x.Output)), null, Palette.Violet,
-            Tr.Of("子代理各次请求的输入与输出之和（服务商上报）。", "Sum of provider-reported input and output over all subagent requests.")).At(3));
-        var list = Col(8, tiles, AgentCard(Tr.Of("主智能体", "Main agent"), s.Title, s.Busy, false, a.Current, s.Window.Used, s.Window.Capacity,
-            Tr.Of($"{a.Steps.Length} 步   {a.ToolCalls} 次工具", $"{a.Steps.Length} steps   {a.ToolCalls} tools"), s.Window.Model, null, null, 0, null));
+        var agents = LaunchOrder(a);
+        var tiles = new FlowGrid { Gap = 6, MinColumnWidth = 80, MaxColumns = 4, BalanceRows = true };
+        var used = agents.Sum(x => x.RecordedTokens ?? x.Input + x.Output);
+        tiles.Children.Add(StatTile(Tr.Of("智能体", "Agents"), (agents.Length + 1).ToString()));
+        tiles.Children.Add(StatTile(Tr.Of("运行中", "Running"), (agents.Count(x => x.Running) + (s.Busy ? 1 : 0)).ToString(), null, Palette.Green));
+        tiles.Children.Add(StatTile(Tr.Of("子代理步数", "Agent steps"), agents.Sum(x => x.Steps).ToString(), null, Palette.Teal));
+        tiles.Children.Add(StatTile(Tr.Of("子代理词元", "Agent tokens"), Fmt.Tokens(used > 0 || agents.Length == 0 ? used : null), null, Palette.Violet,
+            Tr.Of("子代理请求的累计用量，可能已包含在会话累计值内。", "Cumulative agent usage. It can already be part of the session total.")));
+        var list = Col(9, tiles, AgentCard(Tr.Of("主智能体", "Main agent"), s.Title, s.Busy, false, s.Reading.Parts,
+            s.Reading.IsReported ? s.Reading.Used : null, s.Reading.Capacity, a.Head, a.ToolCalls, s.Window.Model, null));
         if (agents.Length == 0)
             list.Children.Add(Empty(TablerIconKind.Robot, Tr.Of("本会话没有子代理", "No subagents in this chat"),
-                Tr.Of("助手调用 run_subagent 后，每个子代理的上下文、用量与回报会显示在这里。", "When the assistant calls run_subagent, each subagent's context, usage and report appears here.")));
-        var index = 0;
-        foreach (var agent in agents.OrderBy(x => x.Started))
+                Tr.Of("助手调用子代理后，这里会显示各自的上下文、用量与回报。", "Each subagent's context, usage and report will appear here.")));
+        else
         {
-            var meta = Tr.Of($"{agent.Steps} 步   {agent.Tools} 次工具   {Fmt.Duration(agent.Seconds)}", $"{agent.Steps} steps   {agent.Tools} tools   {Fmt.Duration(agent.Seconds)}");
-            var usage = agent.Input + agent.Output > 0 ? Tr.Of($"输入 {Fmt.Tokens(agent.Input)}   输出 {Fmt.Tokens(agent.Output)}" + (agent.Input > 0 ? $"   缓存 {Fmt.Percent((double)agent.Cached / agent.Input, 0)}" : string.Empty),
-                $"in {Fmt.Tokens(agent.Input)}   out {Fmt.Tokens(agent.Output)}" + (agent.Input > 0 ? $"   cache {Fmt.Percent((double)agent.Cached / agent.Input, 0)}" : string.Empty)) : null;
-            var card = AgentCard(agent.Title, agent.Brief, agent.Running, agent.Failed, agent.Context, agent.LastInput, agent.ContextLimit, meta, agent.Model, usage,
-                agent.Report, agent.Depth, () => engine.InspectStep(agent.ParentStep));
-            list.Children.Add(first ? card.Enter(++index) : card);
+            var text = Tr.Of("子代理用量统计其自身请求。主会话只接收工具回报，两个数字不相加。",
+                "Each agent uses its own context. Only its returned report enters the parent prompt. Do not add the two figures.");
+            list.Children.Add(Text(text, 11, K.Muted, wrap: true).Margin(3, 0, 3));
         }
-        _ = rates;
+        var index = 0;
+        foreach (var agent in agents)
+        {
+            var card = AgentCard(agent.Title, agent.Brief, agent.Running, agent.Failed, agent.Context, agent.LastWindow,
+                agent.ContextLimit, agent.Steps, agent.Tools, agent.Model, agent);
+            list.Children.Add(first ? card.Enter(Math.Min(7, ++index)) : card);
+        }
         _host.Child = list;
     }
 
-    private static Border AgentCard(string title, string? brief, bool running, bool failed, Mix context, long? used, long? limit, string meta, string? model,
-        string? usage, string? report, int depth, Action? locate)
+    private static AgentInfo[] LaunchOrder(SessionAnalysis analysis)
     {
+        var children = analysis.Agents.OrderBy(agent => agent.Started).ToLookup(agent => agent.ParentChatId ?? analysis.ChatId);
+        var order = new List<AgentInfo>(analysis.Agents.Length);
+        var seen = new HashSet<Guid> { analysis.ChatId };
+        Visit(analysis.ChatId);
+        foreach (var agent in analysis.Agents)
+            if (seen.Add(agent.ChatId)) order.Add(agent);
+        return [.. order];
+
+        void Visit(Guid parent)
+        {
+            foreach (var child in children[parent])
+            {
+                if (!seen.Add(child.ChatId)) continue;
+                order.Add(child);
+                Visit(child.ChatId);
+            }
+        }
+    }
+
+    private Border AgentCard(string title, string? brief, bool running, bool failed, Mix context, long? used, long? limit,
+        int steps, int tools, string? model, AgentInfo? agent)
+    {
+        var settings = engine.Settings;
         var status = running ? Chip(Tr.Of("运行中", "Running"), Palette.Green, TablerIconKind.PlayerPlay) : failed ? Chip(Tr.Of("失败", "Failed"), Palette.Red, TablerIconKind.AlertTriangle)
             : Chip(Tr.Of("已完成", "Done"), Palette.Slate, TablerIconKind.Check);
-        var avatar = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(8), Background = Palette.Solid(Palette.Fade(depth == 0 ? Palette.Indigo : Palette.Teal, 0.16)),
-            Child = new TablerIcon { Kind = depth == 0 ? TablerIconKind.Sparkles : TablerIconKind.Robot, Size = 15, Width = 15, Height = 15, Foreground = Palette.Solid(depth == 0 ? Palette.Indigo : Palette.Teal) } };
-        var name = Text(title, 12.5, K.Ink, FontWeight.SemiBold);
-        var body = Col(7, Cols("Auto,*,Auto", 8, avatar, Col(0, name, Text(model ?? string.Empty, 10.5, K.Muted)), status));
-        if (brief is { Length: > 0 }) { var b = Text(brief, 11.5, K.Muted, wrap: true); b.MaxLines = 2; b.TextTrimming = TextTrimming.CharacterEllipsis; body.Children.Add(b); }
+        var avatar = agent is null ? (Control)Brand.Mark(27) : new Border
+        {
+            Width = 27, Height = 27, CornerRadius = new CornerRadius(9), Background = Palette.Solid(Palette.Fade(Palette.Teal, 0.14)),
+            Child = new TablerIcon { Kind = TablerIconKind.Robot, Size = 16, Width = 16, Height = 16 }.Tint(TablerIconBase.ForegroundProperty, Palette.Teal)
+        };
+        var name = Text(title, 12.5, K.Ink, FontWeight.SemiBold).Tip(title);
+        var body = Col(7, Cols("Auto,*,Auto", 8, avatar, Col(1, name, model is null ? null : Text(model, 10.5, K.Muted).Tip(model)), status));
+        if (settings.AllowContentPreview && brief is { Length: > 0 })
+        {
+            var preview = Text(brief, 11.5, K.Muted, wrap: true);
+            preview.MaxLines = 2;
+            preview.TextTrimming = TextTrimming.CharacterEllipsis;
+            body.Children.Add(preview);
+        }
         var total = used ?? context.Total;
         var bar = new StackBar(8);
-        bar.Set(Shared.Parts(context, context.Total > 0 && used is > 0 ? (double)used.Value / context.Total : 1), limit ?? 0);
-        body.Children.Add(bar);
-        var size = (used is null ? "≈" : string.Empty) + Fmt.Tokens(total) + (limit is > 0 ? $" / {Fmt.Tokens(limit)}  ({Fmt.Percent((double)total / limit.Value)})" : string.Empty);
-        body.Children.Add(Cols("*,Auto", 8, Text(meta, 11, K.Muted), Num(size, 11.5, FontWeight.Medium)));
-        if (usage is not null) body.Children.Add(Text(usage, 11, K.Muted));
-        if (report is { Length: > 0 })
-            body.Children.Add(new Disclosure(Text(Tr.Of("最终回报", "Final report"), 11.5, K.Ink, FontWeight.Medium), () =>
-            {
-                var text = new SelectableTextBlock { Text = report, FontSize = 11.5, TextWrapping = TextWrapping.Wrap };
-                text.Bind(TextBlock.ForegroundProperty, K.Ink);
-                return Inset(text, 8, 8).Margin(0, 2, 0, 4);
-            }).Root);
-        if (locate is not null)
+        var parts = UsageReconciliation.AlignInput(context, used, 0);
+        bar.Set(Shared.Parts(parts), limit ?? 0);
+        var size = (used is null ? "≈" : string.Empty) + Fmt.Tokens(total) +
+            (limit is > 0 ? $" / {Fmt.Tokens(limit)}  ({Fmt.Percent((double)total / limit.Value)})" : string.Empty);
+        var window = new Disclosure(Cols("*,Auto", 5, Text(used is null ? Tr.Of("预计输入", "Input estimate") : Tr.Of("最近窗口", "Last window"), 11.5, K.Muted),
+            Num(size, 11.5)), () => Shared.Legend(parts));
+        body.Children.Add(Col(1, bar, window.Root));
+        var counts = new MetricStrip(13);
+        counts.Add(Tr.Of("步骤", "Steps"), steps.ToString());
+        if (settings.ShowTools) counts.Add(Tr.Of("工具", "Tools"), tools.ToString());
+        if (agent is not null && settings.ShowPerformance) counts.Add(Tr.Of("耗时", "Time"), Fmt.Duration(agent.Seconds));
+        body.Children.Add(counts);
+        if (agent is not null)
         {
-            var go = Action(Tr.Of("定位到发起它的那一步", "Locate the launching step"), "Ghost", TablerIconKind.Target);
-            go.Click += (_, _) => locate(); go.HorizontalAlignment = HorizontalAlignment.Left;
-            body.Children.Add(go);
+            var usage = new MetricStrip(13);
+            if (agent.Input > 0) usage.Add(Tr.Of("输入", "In"), Fmt.Tokens(agent.Input));
+            if (agent.Output > 0) usage.Add(Tr.Of("输出", "Out"), Fmt.Tokens(agent.Output));
+            if (settings.ShowReasoning && agent.Reasoning > 0) usage.Add(Tr.Of("其中推理", "Reasoning"), Fmt.Tokens(agent.Reasoning));
+            if (settings.ShowCache && agent.CacheRatio is { } cache) usage.Add(Tr.Of("缓存", "Cache"), Fmt.Percent(cache));
+            if (settings.ShowCostEstimates && agent.UsdCost is { } cost)
+                usage.Add(Tr.Of("估价", "Est."), Fmt.Usd(cost), tip: Tr.Of($"已计价 {agent.Priced} / {agent.Requests} 次请求", $"{agent.Priced} / {agent.Requests} priced"));
+            if (usage.Items.Count > 0) body.Children.Add(usage);
+            if (agent.ReportTokens > 0)
+                body.Children.Add(Pair(Tr.Of("回传给上级", "To parent"), Fmt.Approx(agent.ReportTokens), Tr.Of("此工具结果的估算大小。", "Estimated size of the returned tool result.")));
+            if (settings.AllowContentPreview && agent.Report.Length > 0)
+                body.Children.Add(new Disclosure(Text(Tr.Of("回报摘要", "Report excerpt"), 11.5, K.Ink, FontWeight.Medium), () =>
+                    TextPages.Preview(agent.Report, settings.BrowserPreviewChars, () => settings.AllowContentPreview)).Root);
+            if (engine.CanNavigate("timeline"))
+            {
+                var go = Action(Tr.Of($"定位到主会话第 {agent.ParentStep + 1} 步", $"Go to main step {agent.ParentStep + 1}"), "Ghost", TablerIconKind.Target);
+                go.Click += (_, _) => engine.InspectStep(agent.ParentStep);
+                go.HorizontalAlignment = HorizontalAlignment.Left;
+                body.Children.Add(go);
+            }
         }
         var card = Card(body, 12);
-        card.Margin = new Thickness(Math.Min(depth, 3) * 12, 0, 0, 0);
+        card.Margin = new Thickness(Math.Min(agent?.Depth ?? 0, 3) * 9, 0, 0, 0);
         return card;
     }
 }

@@ -166,6 +166,33 @@ internal sealed class DashboardFixture(string directory)
                 SessionPricing.Read(fixture.CacheDirectory), out var pricing);
             check(ledger.Billed.Total == details.UsageCoverage!.Value.Total && pricing.Priced == 2 && pricing.Usd == yesterday.Usd,
                 "even with no loaded branch, all known tokens and only unambiguous prices reach the session ledger");
+            Execute(scoped, "UPDATE ModelInvocationEvents SET TurnEventId=NULL,CachedInputTokenCount=150,ReasoningTokenCount=40 WHERE Purpose=3");
+            Execute(scoped, "UPDATE ToolInvocationEvents SET TurnEventId=NULL WHERE FunctionName='read_file'");
+            var roots = new ActivityIndex();
+            var observedStore = new GlobalStatisticsStore(fixture.DatabaseDirectory, fixture.CacheDirectory, roots);
+            var allTime = query with { Range = DashboardRange.All };
+            var withoutLink = observedStore.Read(allTime, default);
+            roots.RememberChildren(parent.Id, [nestedId]);
+            var withLink = observedStore.Read(allTime, default);
+            var restored = perSession.Read(parent.Id, default, childIds: [nestedId]);
+            var linkedCard = withLink.Chats.Single(c => c.Id == parent.Id);
+            check(restored.Notice is null && restored.Calls == card.Calls && restored.Tools.Sum(t => t.Calls) == card.Tools &&
+                restored.UsageCoverage == linkedCard.Usage && linkedCard.Tools == card.Tools && withLink.Tokens == withoutLink.Tokens &&
+                withoutLink.Quality.UnlinkedRequests == withLink.Quality.UnlinkedRequests + 1,
+                "known agent identities recover legacy rows with no turn link, preserving whole-database totals");
+            var branch = Core.SessionAnalysis.Empty(parent.Id) with
+            {
+                Agents = [new(nestedId, "task", 0, 0, DateTimeOffset.Now, null, false, false, Core.Mix.Zero, 1, 1,
+                    0, 0, 0, 0, null, "", "", 1) { ReportTokens = 12 }]
+            };
+            var resolved = UsageReconciliation.Match(branch, restored, SessionPricing.Read(fixture.CacheDirectory), out _);
+            check(resolved.Agents.Single() is { Input: 250, Cached: 150, Output: 50, Reasoning: 40, LastWindow: 300,
+                RecordedTokens: 300, UsdCost: > 0, Requests: 1, Priced: 1, ReportTokens: 12, Model: "lumen-2" } &&
+                resolved.Billed.Total == restored.Tokens.Total,
+                "an agent's own usage, price and returned report remain separate without billing it twice");
+            roots.RememberChildren(Guid.NewGuid(), [nestedId]);
+            check(observedStore.Read(allTime, default).Quality.UnlinkedRequests == withoutLink.Quality.UnlinkedRequests,
+                "ambiguous child identity never guesses a parent");
         }
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();

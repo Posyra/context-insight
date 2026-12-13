@@ -198,7 +198,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         finally
         {
             if (_preferences is not null) await _preferences.DisposeAsync().ConfigureAwait(false);
-            _activity.Configure(default);
+            _activity.Clear();
             _context = null; _preferences = null; _prefix = null; _windows.Clear(); _closing.Clear();
             _toolHandle = null; _dashboard = null; _tool = null; _logger = null;
         }

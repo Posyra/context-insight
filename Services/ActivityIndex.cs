@@ -13,6 +13,7 @@ internal sealed class ActivityIndex
     private const int DailyRowLimit = 1024;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Sample> _samples = [];
+    private readonly Dictionary<Guid, ImmutableArray<Guid>> _children = [];
     private long _version;
     private Scope _scope;
 
@@ -25,6 +26,47 @@ internal sealed class ActivityIndex
     internal readonly record struct Entry(bool IsSkill, string Name, DateOnly Day, int Count, long LastAt);
     internal sealed record Sample(Guid ChatId, DateTimeOffset At, Scope Scope, ImmutableArray<Entry> Entries, bool Partial);
     public long Version => Interlocked.Read(ref _version);
+
+    // Older host builds left some nested executions without TurnEventId. Use only explicit child
+    // identities from loaded display blocks. This part is numeric and independent of name previews.
+    public void RememberChildren(Guid parent, ImmutableArray<Guid> children)
+    {
+        lock (_gate)
+        {
+            if (_children.TryGetValue(parent, out var known) && children.AsSpan().SequenceEqual(known.AsSpan())) return;
+            if (children.IsEmpty)
+            {
+                if (!_children.Remove(parent)) return;
+            }
+            else
+            {
+                if (!_children.ContainsKey(parent) && _children.Count >= ChatLimit) _children.Remove(_children.Keys.First());
+                _children[parent] = children;
+            }
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public Dictionary<Guid, Guid> ParentMap()
+    {
+        var parents = new Dictionary<Guid, Guid>();
+        lock (_gate)
+            foreach (var (parent, children) in _children)
+                foreach (var id in children)
+                    if (!parents.TryAdd(id, parent) && parents[id] != parent) parents[id] = Guid.Empty;
+        return parents;
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _samples.Clear();
+            _children.Clear();
+            _scope = default;
+            Interlocked.Increment(ref _version);
+        }
+    }
 
     public void Configure(Scope scope)
     {
