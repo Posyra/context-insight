@@ -167,6 +167,7 @@ try
             ChatThemes.Install(Application.Current!);
             var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
             var zip = Path.GetFullPath($"bin/Release/net11.0/posyra.context-insight-{version}.zip");
+            await PrefixChecks.RunAsync(host, Check);
             var originalHome = MountChecks.Home(host).Content;
             var speech = Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_SPEECH_PACKAGE");
             if (!string.IsNullOrEmpty(speech))

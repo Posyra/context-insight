@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Everywhere.AI;
 using Everywhere.AI.Prompts;
@@ -16,35 +15,46 @@ namespace Posyra.ContextInsight.Services;
 /// </summary>
 internal sealed class PrefixProvider(string dataDirectory, IServiceProvider services, CancellationToken stop)
 {
-    private readonly ConcurrentDictionary<Guid, PrefixContent> _observed = new();
-    private readonly ConditionalWeakTable<GenerationContext, object> _seen = new();
+    private readonly ConditionalWeakTable<ChatData, Observation> _observed = new();
+    private sealed class Observation
+    {
+        public WeakReference<GenerationContext>? Generation { get; set; }
+        public PrefixContent? Prefix { get; set; }
+        public bool IsProjected { get; set; }
+        public PrefixInfo? Persisted { get; set; }
+    }
     private readonly IPromptService? _prompts = services.GetService(typeof(IPromptService)) as IPromptService;
     private readonly IChatPluginManager? _plugins = services.GetService(typeof(IChatPluginManager)) as IChatPluginManager;
     private readonly string _path = Path.Combine(dataDirectory, "prefix-counts.db");
     private readonly Lock _gate = new();
-    private readonly ConcurrentDictionary<Guid, string> _templates = new();
-    private Task? _templateRead;
 
     /// <summary>Copies the published generation. Call it whenever the host publishes or clears one.</summary>
     public bool Observe(ChatContext context)
     {
         if (context.GenerationContext is not { IsConversationTurn: true, IsDisposed: false } generation) return false;
-        if (_seen.TryGetValue(generation, out _)) return false;
+        var observed = _observed.GetOrCreateValue(context.Data);
+        lock (observed)
+            if (observed.Generation?.TryGetTarget(out var current) == true && ReferenceEquals(current, generation)) return false;
         try
         {
             var tools = generation.PluginScope?.Declarations is { } declarations
                 ? declarations.Select(d => new ToolSchema(d.Name, d.Description, Raw(d.JsonSchema))).ToArray() : [];
-            _observed[context.Data.Metadata.Id] = new(PrefixSource.Observed, generation.SystemPrompt, tools,
+            var captured = new PrefixContent(PrefixSource.Observed, generation.SystemPrompt, tools,
                 Model: generation.Session.Configuration.ModelId, MaxContextRounds: generation.MaxContextRounds,
                 Format: RequestFormat.From(generation.Assistant) with
                 {
                     Dialect = generation.Session.Dialect, AcceptsImages = generation.InputModalities.SupportsImage,
                     SupportsResultBlocks = generation.Session.SupportsToolResultBlocks
                 }) { RenderedStrategies = RenderStrategies(generation) };
-            _seen.Add(generation, this);
+            lock (observed)
+            {
+                observed.Generation = new(generation);
+                observed.Prefix = captured;
+                observed.IsProjected = false;
+            }
             return true;
         }
-        catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException or NullReferenceException) { return false; }
+        catch (Exception e) when (e is not OutOfMemoryException) { return false; }
     }
 
     private static Dictionary<Guid, string>? RenderStrategies(GenerationContext generation)
@@ -67,24 +77,89 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         catch (ObjectDisposedException) { return "{}"; }
     }
 
-    public PrefixContent Resolve(RootChatContext root, CustomAssistant? assistant, IToolRulesets? globalRules, int contextLimit)
+    /// <summary>Capture host-owned collections on the caller's thread. No file I/O occurs here.</summary>
+    public PrefixContent Capture(ChatContext context, CustomAssistant? assistant, IToolRulesets? globalRules, int contextLimit)
     {
-        var id = root.Data.Metadata.Id;
-        var live = root.GenerationContext is { IsConversationTurn: true, IsDisposed: false };
-        if (live) Observe(root);
-        if (_observed.TryGetValue(id, out var seen))
-            return seen with { Source = live ? PrefixSource.Live : PrefixSource.Observed, ContextLimit = contextLimit };
-        if (ReadStored(id) is { } stored) return stored with { ContextLimit = contextLimit, MaxContextRounds = assistant?.MaxContextRounds ?? -1, Format = RequestFormat.From(assistant) };
-        return Configured(root, assistant, globalRules) with { ContextLimit = contextLimit };
+        var isLive = context.GenerationContext is { IsConversationTurn: true, IsDisposed: false };
+        if (isLive) Observe(context);
+        if (_observed.TryGetValue(context.Data, out var observed))
+        {
+            lock (observed)
+            {
+                if (observed.Prefix is { } seen && (isLive || assistant is null || string.Equals(assistant.Configuration.ModelId, seen.Model, StringComparison.OrdinalIgnoreCase)))
+                    return seen with { Source = isLive ? PrefixSource.Live : PrefixSource.Observed, ContextLimit = contextLimit };
+            }
+        }
+        return Configured(context.Root, assistant, globalRules) with { ContextLimit = contextLimit };
+    }
+
+    /// <summary>Runs on an analysis worker. Covers cold reopen, template lookup and the optional live prefix projection.</summary>
+    public async ValueTask<PrefixContent> ResolveAsync(ChatContext context, PrefixContent captured, bool allowCounts, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (captured.Source == PrefixSource.Live && _observed.TryGetValue(context.Data, out var observed))
+            return await ProjectAsync(context, observed, captured, token).ConfigureAwait(false);
+        if (captured.Source == PrefixSource.Observed) return captured;
+        if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data.Metadata.Id) is { } stored &&
+            (string.IsNullOrEmpty(captured.Model) || string.Equals(stored.Model, captured.Model, StringComparison.OrdinalIgnoreCase)))
+            return stored with { ContextLimit = captured.ContextLimit, MaxContextRounds = captured.MaxContextRounds, Format = captured.Format };
+        if (_prompts is null || captured.TemplateId is not { } id) return captured;
+        try
+        {
+            var prompt = id == Guid.Empty ? _prompts.DefaultPrompt : await _prompts.GetPromptAsync(id, token).ConfigureAwait(false) ?? _prompts.DefaultPrompt;
+            return captured with { SystemPrompt = prompt.Template };
+        }
+        catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException)) { return captured; }
+    }
+
+    private static async ValueTask<PrefixContent> ProjectAsync(ChatContext context, Observation observation, PrefixContent captured, CancellationToken token)
+    {
+        var generation = context.GenerationContext;
+        if (generation is null || generation.IsDisposed || captured.SystemPrompt is null) return captured;
+        lock (observation)
+        {
+            if (observation.IsProjected || observation.Generation?.TryGetTarget(out var current) != true || !ReferenceEquals(current, generation)) return captured;
+        }
+        try
+        {
+            var path = context.Data.SelectedNodes;
+            if (path.Count == 0 || path.Any(n => !n.IsMessageLoaded) || path[^1] != generation.AppendTailNode) return captured;
+            var selected = ChatHistoryBuilder.SelectContextMessages(path, captured.MaxContextRounds, captured.ContextLimit);
+            var summary = selected.OfType<ContextCompressionChatMessage>().LastOrDefault()?.Owner?.Id;
+            var first = selected.FirstOrDefault(m => m.Owner is not null && m is not ContextCompressionChatMessage)?.Owner?.Id;
+            var identity = new ContextPrefixIdentity(generation.Session.Dialect, captured.Model, generation.Session.Configuration.SupportsToolCall, summary, first);
+            // Text-only capture avoids image reads, downloads and decoding. The host checks that the
+            // prefix still matches before returning its locked tools and anchored reminders.
+            var input = await ChatHistoryBuilder.CaptureModelInputAsync(generation.PromptRenderer, captured.SystemPrompt, selected,
+                Modalities.Text, null, token, context, identity.Dialect, generation.Session.SupportsToolResultBlocks).ConfigureAwait(false);
+            var projected = context.PrefixState.ProjectReadOnly(input.History, identity, DateTimeOffset.UtcNow);
+            if (projected is null || projected.History.Count == 0) return captured;
+            var messages = input.History.ToHashSet(ReferenceEqualityComparer.Instance);
+            var reminders = projected.History.Skip(1).Where(m => !messages.Contains(m)).Select(m => m.Text).Where(t => t.Length > 0).ToArray();
+            var tools = projected.Tools?.OfType<Microsoft.Extensions.AI.AIFunctionDeclaration>()
+                .Select(d => new ToolSchema(d.Name, d.Description, Raw(d.JsonSchema))).ToArray() ?? [];
+            var effective = captured with { SystemPrompt = projected.History[0].Text, Tools = tools, Reminders = reminders };
+            lock (observation)
+            {
+                if (observation.Generation?.TryGetTarget(out var current) == true && ReferenceEquals(current, generation))
+                {
+                    observation.Prefix = effective;
+                    observation.IsProjected = true;
+                }
+            }
+            return effective;
+        }
+        catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+        {
+            // Generations can finish while the read-only projection is queued. The captured prefix remains usable.
+            return captured;
+        }
     }
 
     private PrefixContent Configured(RootChatContext root, CustomAssistant? assistant, IToolRulesets? globalRules)
     {
         if (assistant is null) return PrefixContent.None with { Note = Tr.Of("未选定助手，无法估算系统提示与工具定义。", "No assistant is selected, so the prompt and tools cannot be estimated.") };
         var promptId = assistant.SystemPromptId;
-        if (!_templates.ContainsKey(promptId) && _prompts is not null && _templateRead is not { IsCompleted: false })
-            _templateRead = ReadTemplateAsync(promptId);
-        _templates.TryGetValue(promptId, out var template);
         var tools = new List<ToolSchema>();
         try
         {
@@ -96,6 +171,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                 var rules = new ToolRulesetsPipeline([assistant.ToolEnablementRulesets, strategy?.ToolPatternRulesets, root.ToolPatternRulesets]);
                 foreach (var plugin in _plugins.NativePlugins.Cast<ChatPlugin>().Concat(_plugins.McpPlugins))
                 {
+                    if (tools.Count >= 2048) break;
                     var mcp = plugin as McpChatPlugin;
                     if (!(rules.GetPluginRule(plugin) ?? (mcp is null || (globalRules?.GetPluginRule(plugin) ?? false)))) continue;
                     var prefix = mcp is not null ? McpChatPluginSnapshot.NamespacePrefix : plugin is ModChatPlugin ? ModChatPluginSnapshot.NamespacePrefix : string.Empty;
@@ -110,29 +186,21 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { tools.Clear(); }
-        return new(PrefixSource.Configured, template, tools, Model: assistant.Configuration.ModelId, MaxContextRounds: assistant.MaxContextRounds, Format: RequestFormat.From(assistant),
+        return new PrefixContent(PrefixSource.Configured, null, tools, Model: assistant.Configuration.ModelId, MaxContextRounds: assistant.MaxContextRounds, Format: RequestFormat.From(assistant),
             Note: Tr.Of("尚未观察到本会话的生成请求，按当前助手的提示模板与已启用工具估算；模板中的占位符（如技能目录）未展开。",
-                "No request has been observed for this chat yet. Estimated from the assistant's prompt template and enabled tools; placeholders such as the skill catalog are not expanded."));
+                "No request has been observed for this chat yet. Estimated from the assistant's prompt template and enabled tools; placeholders such as the skill catalog are not expanded.")) { TemplateId = promptId };
     }
-
-    private async Task ReadTemplateAsync(Guid id)
-    {
-        try
-        {
-            var prompt = id == Guid.Empty ? _prompts!.DefaultPrompt : await _prompts!.GetPromptAsync(id, stop).ConfigureAwait(false) ?? _prompts.DefaultPrompt;
-            _templates[id] = prompt.Template;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException) { _templates[id] = string.Empty; }
-    }
-
-    public Task DrainAsync() => _templateRead ?? Task.CompletedTask;
 
     /// <summary>Persists counts of an observed prefix so a reopened chat keeps an exact reading.</summary>
-    public void Remember(Guid chat, PrefixInfo info)
+    public void Remember(ChatData data, PrefixInfo info)
     {
-        if (info.Source is not (PrefixSource.Live or PrefixSource.Observed)) return;
+        if (data.Metadata.IsTemporary || stop.IsCancellationRequested || info.Source is not (PrefixSource.Live or PrefixSource.Observed)) return;
+        var chat = data.Metadata.Id;
+        var observed = _observed.GetOrCreateValue(data);
+        var counts = info with { Source = PrefixSource.Stored, Note = null };
         lock (_gate)
         {
+            if (observed.Persisted == counts) return;
             try
             {
                 Directory.CreateDirectory(dataDirectory);
@@ -151,6 +219,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                 command.Parameters.AddWithValue("$count", info.ToolCount);
                 command.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.UtcTicks);
                 command.ExecuteNonQuery();
+                observed.Persisted = counts;
             }
             catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException) { }
         }

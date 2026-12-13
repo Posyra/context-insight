@@ -17,6 +17,9 @@ internal sealed record PrefixContent(PrefixSource Source, string? SystemPrompt, 
 {
     public static readonly PrefixContent None = new(PrefixSource.Unavailable, null, []);
     public IReadOnlyDictionary<Guid, string>? RenderedStrategies { get; init; }
+    public IReadOnlyList<string> Reminders { get; init; } = [];
+    public Guid? TemplateId { get; init; }
+    public bool EstimateImages { get; init; } = true;
 }
 
 /// <summary>
@@ -49,9 +52,9 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
     internal static ImmutableArray<string> Run_Programs(string command) => Run.Programs(command);
 
     public SessionAnalysis Analyze(ChatData data, PrefixContent prefix, CancellationToken token = default) =>
-        new Run(this, counter, usageOf, token).Execute(data, prefix, 0);
+        new Run(counter, usageOf, token).Execute(data, prefix, 0);
 
-    private sealed class Run(ConversationAnalyzer owner, TokenCounter counter, Func<ChatData, ContextUsageSnapshot?>? usageOf, CancellationToken token)
+    private sealed class Run(TokenCounter counter, Func<ChatData, ContextUsageSnapshot?>? usageOf, CancellationToken token)
     {
         private readonly List<Draft> _drafts = [];
         private readonly List<OpenStep> _steps = [];
@@ -76,6 +79,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         public SessionAnalysis Execute(ChatData data, PrefixContent prefix, int depth)
         {
+            var revision = data.BranchRevision;
             var path = data.SelectedNodes;
             _prefix = prefix;
             AddPrefix(prefix);
@@ -129,7 +133,15 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 }
             }
             CloseStep(null);
-            return Build(data, prefix, _isLimited);
+            // Runtime reminders are non-persistent. Do not retroactively assign them to older requests.
+            for (var i = 0; i < prefix.Reminders.Count; i++)
+            {
+                var text = prefix.Reminders[i];
+                Add(new Draft { Key = $"reminder.{i}", Cat = Cat.Injected, Kind = ItemKind.RuntimeReminder,
+                    Title = Tr.Of("运行时系统提醒", "Runtime reminder"), Detail = Brief(text), Pos = -1,
+                    Tokens = counter.CountText(text, text), Load = () => new(text) });
+            }
+            return Build(data, prefix, _isLimited, revision, path.Count - 1);
         }
 
         // ---- prefix ---------------------------------------------------------------------------------------
@@ -162,7 +174,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 {
                     var t = tool;
                     Add(new() { Key = "tool." + tool.Name, Cat = Cat.Tools, Kind = ItemKind.ToolSchema, Title = tool.Name, Detail = Brief(tool.Description, 96),
-                        Tag = ToolSource(tool.Name), Tokens = TokenCounter.Count(tool.Name) + TokenCounter.Count(tool.Description) + TokenCounter.Count(tool.Schema) + 8,
+                        Tag = ToolSource(tool.Name), Tokens = counter.Count(tool, 0, () => TokenCounter.Json(new Dictionary<string, object?>
+                        { ["name"] = t.Name, ["description"] = t.Description })) + counter.CountText(tool.Schema, tool.Schema) + 3,
                         Pos = -1, Load = () => new(t.Schema, [new(Tr.Of("描述", "Description"), t.Description)]) });
                 }
             }
@@ -630,7 +643,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             DateTimeOffset at, int position, int? outputOf)
         {
             var isOmitted = Format.AcceptsImages == false;
-            var price = isOmitted ? null : ImageEstimate.Tokens(_prefix.Model, width, height);
+            var price = isOmitted || !_prefix.EstimateImages ? null : ImageEstimate.Tokens(_prefix.Model, width, height);
             var item = new Draft
             {
                 Key = key, Cat = Cat.Media, Kind = isOmitted ? ItemKind.ImageReference : ItemKind.Image,
@@ -743,7 +756,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         private AgentInfo Subagent(ChatData child, string title, string prompt, OpenStep parent, bool? ok, int depth)
         {
-            var inner = new Run(owner, counter, usageOf, token).Execute(child, PrefixContent.None, depth);
+            var inner = new Run(counter, usageOf, token).Execute(child, PrefixContent.None with { EstimateImages = _prefix.EstimateImages }, depth);
             _agents.AddRange(inner.Agents);
             long input = 0, cached = 0, output = 0, reasoning = 0;
             DateTimeOffset started = child.Metadata.DateCreated; DateTimeOffset? finished = null;
@@ -897,7 +910,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         // ---- result ---------------------------------------------------------------------------------------
 
-        private SessionAnalysis Build(ChatData data, PrefixContent prefix, bool limited)
+        private SessionAnalysis Build(ChatData data, PrefixContent prefix, bool limited, long revision, int nodeCount)
         {
             var items = _drafts.Select(d => new ContextItem(d.Key, d.Cat, d.Kind, d.Title, d.Detail, d.Tokens, d.Measured, d.From, d.To, d.OutputOf, d.Turn,
                 d.Time, d.NodeId, d.Ok, d.Load) { Tag = d.Tag, IsProtected = d.IsProtected }).ToImmutableArray();
@@ -923,10 +936,10 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             var toolItems = items.Where(i => i.Cat == Cat.Tools).ToArray();
             var info = new PrefixInfo(prefix.Source, sys, skills, toolItems.Sum(i => i.Tokens), prefix.Tools.Count > 0 ? prefix.Tools.Count : prefix.ToolCount ?? 0,
                 prefix.Model, prefix.Note);
-            return new(data.Metadata.Id, data.Metadata.Topic ?? string.Empty, DateTimeOffset.UtcNow, data.BranchRevision, items, steps.ToImmutable(), turns,
+            return new(data.Metadata.Id, data.Metadata.Topic ?? string.Empty, DateTimeOffset.UtcNow, revision, items, steps.ToImmutable(), turns,
                 [.. _events.OrderBy(e => e.Time)], files, [.. _commands], [.. _web], [.. _tools.Values.OrderByDescending(t => t.Calls)], [.. _agents],
                 _cur, new(_waiting, _thinking, _answering, _toolArgs, _toolRuns, _other), info,
-                new(data.SelectedNodes.Count - 1, _unloaded, _unmeasured, _images, limited)
+                new(nodeCount, _unloaded, _unmeasured, _images, limited)
                 {
                     ProtectedBlocks = items.Count(i => i.IsProtected && i.To == ContextItem.Open),
                     OmittedReasoning = _omittedReasoning, OffloadedImages = _offloadedImages

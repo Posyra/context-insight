@@ -1,0 +1,84 @@
+using Everywhere.AI;
+using Everywhere.Chat;
+using Everywhere.Harness;
+using Everywhere.Modding.Testing;
+using Everywhere.StrategyEngine;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Services;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using AI = Microsoft.Extensions.AI;
+
+namespace Posyra.ContextInsight.Proof;
+
+internal static class PrefixChecks
+{
+    public static async Task RunAsync(IModTestContext host, Action<bool, string> check)
+    {
+        var manager = host.Services.GetRequiredService<IChatContextManager>();
+        var root = manager.CreateChat(isTemporary: true);
+        var directory = Path.Combine(host.DataDirectory, "prefix-checks");
+        var source = new PrefixProvider(directory, host.Services, CancellationToken.None);
+        var user = await root.DispatchAsync(() => root.Data.StartTurn(new UserChatMessage("first", [])));
+        var tail = await root.DispatchAsync(() => root.Data.Append(new AssistantChatMessage()));
+        var configuration = new AdvancedAssistantConfiguration { ModelId = Scenario.Model, ContextLimit = 200_000 };
+        var session = new OfflineSession(configuration);
+        await using var generation = new GenerationContext(new ServiceCollection().BuildServiceProvider(), session, null,
+            new Renderer(), "changed prompt", Modalities.Text, 80, -1, new GenerationApprovalState(default), true, tail);
+        var generationProperty = typeof(ChatContext).GetProperty(nameof(ChatContext.GenerationContext))!;
+        await root.DispatchAsync(() =>
+        {
+            var identity = new ContextPrefixIdentity(session.Dialect, Scenario.Model, configuration.SupportsToolCall, null, user.Id);
+            root.PrefixState.Apply([new(AI.ChatRole.System, "original prompt"), new(AI.ChatRole.User, "first")], null, identity, DateTimeOffset.UtcNow);
+            root.PrefixState.Apply([new(AI.ChatRole.System, "changed prompt"), new(AI.ChatRole.User, "first")], null, identity, DateTimeOffset.UtcNow);
+            generationProperty.SetValue(root, generation);
+        });
+        try
+        {
+            var captured = source.Capture(root, null, null, configuration.ContextLimit);
+            var projected = await source.ResolveAsync(root, captured, true, CancellationToken.None);
+            check(projected.SystemPrompt == "original prompt" && projected.Reminders.Count == 1,
+                "read-only host projection preserves the locked system prefix and captures its reminder");
+            var analysis = new ConversationAnalyzer(new TokenCounter()).Analyze(root.Data, projected);
+            check(analysis.ItemsAt(analysis.Head).Count(i => i.Kind == ItemKind.RuntimeReminder) == 1,
+                "transient reminders appear once in the next prompt");
+            source.Remember(root.Data, analysis.Prefix);
+            check(!File.Exists(Path.Combine(directory, "prefix-counts.db")), "temporary conversations never persist their prefix");
+        }
+        finally { await root.DispatchAsync(() => generationProperty.SetValue(root, null)); }
+
+        var saved = manager.CreateChat(isTemporary: false);
+        var counts = new PrefixInfo(PrefixSource.Live, 930, 44, 456, 12, Scenario.Model, "private diagnostic that must not be stored");
+        await Task.Run(() => source.Remember(saved.Data, counts));
+        var dbFile = Path.Combine(directory, "prefix-counts.db");
+        long Stamp()
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbFile, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT at FROM prefix_v2";
+            return (long)cmd.ExecuteScalar()!;
+        }
+        var before = Stamp();
+        await Task.Run(() => source.Remember(saved.Data, counts with { Source = PrefixSource.Observed }));
+        check(before == Stamp(), "unchanged prefix totals are not rewritten while streaming");
+        var reopened = await source.ResolveAsync(saved, PrefixContent.None, true, CancellationToken.None);
+        check(reopened is { Source: PrefixSource.Stored, SystemTokens: 930, SkillTokens: 44, ToolTokens: 456, ToolCount: 12, SystemPrompt: null },
+            "saved prefix round-trip preserves skill counts without retaining prompt text");
+        var bypassed = await source.ResolveAsync(saved, PrefixContent.None, false, CancellationToken.None);
+        check(bypassed.Source == PrefixSource.Unavailable, "opting out bypasses saved prefix counts");
+    }
+
+    private sealed class OfflineSession(AssistantConfiguration configuration) : ModelSession(configuration,
+        new ModelConnection(ModelProviderSchema.OpenAI, "https://example.invalid", null, new HttpClient(), null))
+    {
+        public override AI.IChatClient ChatClient => throw new InvalidOperationException("No model requests are permitted in this test.");
+        public override string Dialect => "openai";
+    }
+
+    private sealed class Renderer : IPromptRenderer
+    {
+        public string RenderSystemPrompt(string prompt) => prompt;
+        public string RenderStrategyUserPrompt(string strategyBody, string? userInput, PreprocessorResult? preprocessorResult) => strategyBody;
+    }
+}

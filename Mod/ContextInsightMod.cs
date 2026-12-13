@@ -111,7 +111,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         {
             if (settings.EnableAssistantTool && _toolHandle is null)
             {
-                _tool = new InspectContextPlugin(_counter, chat => prefix.Resolve(chat.Root, null, null, chat.ContextUsage.Snapshot.ContextLimit ?? 0));
+                _tool = new InspectContextPlugin(_counter, prefix, settings);
                 _toolHandle = context.Services.GetRequiredService<IChatPluginManager>().RegisterChatPlugin(_tool);
             }
             else if (!settings.EnableAssistantTool) await RemoveToolAsync();
@@ -190,7 +190,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
                     try { if (_dashboard is not null) await _dashboard.DisposeAsync(); }
                     finally { await RemoveToolAsync(); }
                 });
-            await Task.WhenAll(_windows.Values.Select(entry => entry.Engine.StopAsync()).Concat(_closing).Append(_prefix?.DrainAsync() ?? Task.CompletedTask)).ConfigureAwait(false);
+            await Task.WhenAll(_windows.Values.Select(entry => entry.Engine.StopAsync()).Concat(_closing)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (exiting && _context.Stopping.IsCancellationRequested) { }
         finally

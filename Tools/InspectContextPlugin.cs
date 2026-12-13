@@ -18,15 +18,16 @@ namespace Posyra.ContextInsight.Tools;
 internal sealed class InspectContextPlugin : ModChatPlugin
 {
     private readonly TokenCounter _counter;
-    private readonly Func<ChatContext, PrefixContent> _prefix;
+    private readonly PrefixProvider _prefix;
+    private readonly InsightSettings _settings;
 
     public override IDynamicLocaleKey HeaderKey { get; } = new DirectLocaleKey(Tr.Of("上下文洞察", "Context Insight"));
     public override IDynamicLocaleKey DescriptionKey { get; } = new DirectLocaleKey(Tr.Of("读取发起调用的会话的上下文构成、用量与活动。", "Reads the context composition, usage and activity of the calling chat."));
     public override TablerIconKind? Icon => TablerIconKind.ChartDonut;
 
-    public InspectContextPlugin(TokenCounter counter, Func<ChatContext, PrefixContent> prefix) : base("inspect_context")
+    public InspectContextPlugin(TokenCounter counter, PrefixProvider prefix, InsightSettings settings) : base("inspect_context")
     {
-        _counter = counter; _prefix = prefix;
+        _counter = counter; _prefix = prefix; _settings = settings;
         _functionsSource.Add(new NativeChatFunction(DescribeAsync, ChatFunctionPermissions.FileRead));
     }
 
@@ -35,17 +36,18 @@ internal sealed class InspectContextPlugin : ModChatPlugin
                  "Use it to decide whether to compact, delegate to a subagent, or avoid re-reading large files. The optional lookback limits the listed recent steps.")]
     private async Task<string> DescribeAsync([FromChatServices] ChatContext chatContext, int lookback = 8, CancellationToken cancellationToken = default)
     {
-        var root = chatContext.Root;
         var id = chatContext.Data.Metadata.Id;
         var window = chatContext.ContextUsage.Snapshot;
-        var prefix = _prefix(chatContext);
-        var (analysis, history) = await Task.Run(() =>
+        var start = _prefix.Capture(chatContext, null, null, window.ContextLimit ?? 0);
+        var (analysis, history) = await Task.Run(async () =>
         {
+            var prefix = await _prefix.ResolveAsync(chatContext, start, _settings.SavePrefixCounts, cancellationToken).ConfigureAwait(false);
+            prefix = prefix with { EstimateImages = _settings.EstimateImages };
             var a = new ConversationAnalyzer(_counter).Analyze(chatContext.Data, prefix, cancellationToken);
             var h = new SessionStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db")).Read(id, cancellationToken);
             return (UsageReconciliation.Match(a, h, null, out _), h);
         }, cancellationToken).ConfigureAwait(false);
-        return Describe(analysis, history, window, Math.Clamp(lookback, 1, 40), root.Data.Metadata.ActualTopic);
+        return Describe(analysis, history, window, Math.Clamp(lookback, 1, 40), chatContext.Data.Metadata.ActualTopic);
     }
 
     internal static string Describe(SessionAnalysis a, SessionHistory? history, ContextUsageSnapshot window, int lookback, string? title)

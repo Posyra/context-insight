@@ -32,7 +32,8 @@ internal sealed record SessionSnapshot(Guid? ChatId, string Title, WindowInsight
     {
         var step = Analysis.Steps.LastOrDefault(s => s.NodeId == assistantNode);
         if (step is null || step.Turn >= Analysis.Turns.Length) return null;
-        return (Analysis.Turns[step.Turn], [.. Analysis.Steps.Where(s => s.Turn == step.Turn)]);
+        var turn = Analysis.Turns[step.Turn];
+        return (turn, Analysis.Steps.Slice(turn.FirstStep, turn.StepCount));
     }
 }
 
@@ -54,6 +55,10 @@ internal sealed class SessionEngine
     private SessionPricing? _rates;
     private Task<StatsBatch>? _read;
     private Task<SessionAnalysis?>? _analysis;
+    private SessionAnalysis? _matched;
+    private CostSummary _cost = CostSummary.None;
+    private int _analysisGeneration;
+    private string? _analysisNotice;
     private SessionAnalysis _latest = SessionAnalysis.Empty(Guid.Empty);
     private SessionHistory? _history;
     private Stamp? _stamp;
@@ -174,7 +179,7 @@ internal sealed class SessionEngine
         next.Data.DurableChanged += MarkDirty;
         _prefix.Observe(next);
         _generation++;
-        _history = null; _stamp = null; _notice = null; _merged = false;
+        _history = null; _stamp = null; _notice = _analysisNotice = null; _merged = false; _matched = null;
         _latest = SessionAnalysis.Empty(next.Data.Metadata.Id);
         _forceRead = true; _nextRead = default; _nextAnalysis = default;
         Interlocked.Exchange(ref _dirty, 1);
@@ -214,7 +219,7 @@ internal sealed class SessionEngine
 
     private void Tick(object? sender, EventArgs e)
     {
-        if (_stopped || _stop.IsCancellationRequested) return;
+        if (_stopped || _stop.IsCancellationRequested || (!Settings.ShowSidebar && !Settings.EnhanceRing && !Settings.ShowFooters)) return;
         SelectCurrent();
         if (_root is not { } root) return;
         var now = DateTimeOffset.UtcNow;
@@ -238,8 +243,20 @@ internal sealed class SessionEngine
         if (_analysis is { IsCompleted: true } done)
         {
             _analysis = null;
-            if (done.IsCompletedSuccessfully && done.Result is { } analysis && analysis.ChatId == id) { _latest = analysis; _merged = false; changed = true; }
-            else if (done.IsFaulted) _ = done.Exception;
+            if (done.IsCompletedSuccessfully && _analysisGeneration == _generation && done.Result is { } analysis && analysis.ChatId == id)
+            {
+                if (analysis.Revision == root.Data.BranchRevision)
+                {
+                    _latest = analysis; _merged = false; _analysisNotice = null; changed = true;
+                }
+                else Interlocked.Exchange(ref _dirty, 1);
+            }
+            else if (done.IsFaulted)
+            {
+                _ = done.Exception;
+                _analysisNotice = Tr.Of("暂时无法重放当前分支，请刷新重试。", "Could not replay this branch. Refresh to retry.");
+                changed = true;
+            }
         }
 
         if (_analysis is null && now >= _nextAnalysis && Interlocked.Exchange(ref _dirty, 0) != 0)
@@ -248,19 +265,18 @@ internal sealed class SessionEngine
             _nextAnalysis = now.AddMilliseconds(root.IsBusy ? 900 : 200);
             var settings = _window.ViewModel.Settings;
             var window = LiveWindow();
-            var prefix = _prefix.Resolve(root, settings.Model.SelectedCustomAssistant, settings.Plugin.ToolEnablementRulesets, (int)Math.Min(int.MaxValue, window.Capacity ?? 0));
+            var captured = _prefix.Capture(root, settings.Model.SelectedCustomAssistant, settings.Plugin.ToolEnablementRulesets, (int)Math.Min(int.MaxValue, window.Capacity ?? 0));
             var data = root.Data;
             var token = _stop.Token;
-            _analysis = Task.Run(() =>
+            var saveCounts = Settings.SavePrefixCounts;
+            var estimateImages = Settings.EstimateImages;
+            _analysisGeneration = _generation;
+            _analysis = Task.Run<SessionAnalysis?>(async () =>
             {
-                try
-                {
-                    var result = _analyzer.Analyze(data, prefix, token);
-                    _prefix.Remember(result.ChatId, result.Prefix);
-                    return result;
-                }
-                catch (OperationCanceledException) { return null; }
-                catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or ArgumentException) { Interlocked.Exchange(ref _dirty, 1); return null; }
+                var prefix = await _prefix.ResolveAsync(root, captured, saveCounts, token).ConfigureAwait(false);
+                var result = _analyzer.Analyze(data, prefix with { EstimateImages = estimateImages }, token);
+                if (saveCounts && Settings.SavePrefixCounts) _prefix.Remember(data, result.Prefix);
+                return result;
             }, token);
         }
 
@@ -288,14 +304,18 @@ internal sealed class SessionEngine
         var root = _root;
         var window = root is null ? SessionSnapshot.NoWindow : LiveWindow();
         var history = _history is { } h && h.ChatId == root?.Data.Metadata.Id ? h : null;
-        var analysis = UsageReconciliation.Match(_latest, history, _rates, out var cost);
-        _merged = true;
+        if (!_merged || _matched is null)
+        {
+            _matched = UsageReconciliation.Match(_latest, history, _rates, out _cost);
+            _merged = true;
+        }
+        var analysis = _matched;
         var reading = WindowReading.Resolve(analysis, window, Settings.UseHistoryMeasurement);
         var insights = Settings.ShowHints && (analysis.Steps.Length > 0 || analysis.Current.Total > 0)
             ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent, reading) : [];
         var title = root?.Data.Metadata.ActualTopic ?? string.Empty;
-        Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, cost,
-            _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _notice, ++_version) { Reading = reading };
+        Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, _cost,
+            _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _analysisNotice ?? _notice, ++_version) { Reading = reading };
         Changed?.Invoke();
     }
 
