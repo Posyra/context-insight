@@ -139,6 +139,15 @@
   <data name="ContextInsight_ShowSidebar" xml:space="preserve">
     <value>Chat drawer</value>
   </data>
+  <data name="ContextInsight_EnableInsightShortcut" xml:space="preserve">
+    <value>Toggle insights with Ctrl/⌘ + Shift + I</value>
+  </data>
+  <data name="ContextInsight_EnableContextCommand" xml:space="preserve">
+    <value>Enable the local /context command</value>
+  </data>
+  <data name="ContextInsight_EnableContextCommand_Help" xml:space="preserve">
+    <value>Type /context alone in an idle, plain-text draft. When the send button shows the mod logo, submit to open insights locally. Also accepts timeline, browse, activity, agents or health after a space.</value>
+  </data>
   <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
     <value>Open insights initially in wide windows</value>
   </data>

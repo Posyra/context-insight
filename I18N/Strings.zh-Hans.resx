@@ -139,6 +139,15 @@
   <data name="ContextInsight_ShowSidebar" xml:space="preserve">
     <value>聊天侧栏</value>
   </data>
+  <data name="ContextInsight_EnableInsightShortcut" xml:space="preserve">
+    <value>用 Ctrl/⌘ + Shift + I 切换洞察侧栏</value>
+  </data>
+  <data name="ContextInsight_EnableContextCommand" xml:space="preserve">
+    <value>启用本地 /context 指令</value>
+  </data>
+  <data name="ContextInsight_EnableContextCommand_Help" xml:space="preserve">
+    <value>闲置时在无附件、无提示词的输入框单独输入 /context。发送键变为洞察标志后，提交仅打开本地侧栏。可在空格后加 timeline、browse、activity、agents 或 health。</value>
+  </data>
   <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
     <value>宽窗口首次显示时打开洞察</value>
   </data>

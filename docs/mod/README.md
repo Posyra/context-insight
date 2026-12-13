@@ -12,6 +12,8 @@ A context inspector for EveryWhere. Find a busy day, open a conversation and tra
 
 Turn off **Use Context Insight as Home** to keep the original Home and use a separate tab. Turn off **Enable the dashboard** to keep just the chat surfaces. The drawer, composer ring, reply summaries, charts and animations have independent settings.
 
+The `Ctrl/⌘ + Shift + I` shortcut and local `/context` command are opt-in. After enabling commands, type `/context` alone. Submit only once the send button shows the mod logo to open the inspector locally. The original icon means a normal send.
+
 ## Read the numbers
 
 The latest window, projected next input and cumulative usage have different scopes. Input includes cached tokens and output includes reasoning. The inspector estimates composition from visible content, never from the length of encrypted reasoning. Unassigned differences stay separate. `≈` marks estimates and `—` indicates missing data. Only requests with a local price contribute to estimated cost. Cross-chat composition, skills and programs cover records analyzed during this run.

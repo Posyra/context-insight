@@ -128,6 +128,14 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Chat)]
     public bool ShowSidebar { get; set => SetProperty(ref field, value); } = true;
 
+    [DynamicLocaleKey(LocaleKey.ContextInsight_EnableInsightShortcut)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Chat)]
+    public bool EnableInsightShortcut { get; set => SetProperty(ref field, value); }
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_EnableContextCommand, LocaleKey.ContextInsight_EnableContextCommand_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Chat)]
+    public bool EnableContextCommand { get; set => SetProperty(ref field, value); }
+
     [DynamicLocaleKey(LocaleKey.ContextInsight_AutoOpenSidebar)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Chat)]
     public bool AutoOpenSidebar { get; set => SetProperty(ref field, value); } = true;

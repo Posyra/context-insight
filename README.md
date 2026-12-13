@@ -33,6 +33,10 @@ The ring-shaped face at the top left of the chat opens the inspector. Select His
 
 [See an expanded reply and the inspector together (Chinese UI)](docs/images/chat.zh-Hans.png). All screenshots use synthetic conversations.
 
+### Optional local shortcuts
+
+In the chat settings, enable `Ctrl/⌘ + Shift + I` or the local `/context` command independently. Both are off by default. While idle, type `/context` alone in a new draft with no attachments or prompt selected. **Once the send icon changes to the mod logo**, submit to open the overview without adding a message. Add a space and `timeline`, `browse`, `activity`, `agents` or `health` for a specific tab. If commands are off or the original send icon is still visible, the text is handled as an ordinary message.
+
 ## Reading the numbers
 
 | Metric | What it measures |

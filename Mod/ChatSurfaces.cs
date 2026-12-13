@@ -34,6 +34,7 @@ internal sealed class ChatSurfaces : IDisposable
     private readonly Dictionary<ChatPresentationRowPresenter, FooterMount> _footers = [];
     private DrawerPanel? _drawer;
     private RingPanel? _ring;
+    private ContextCommand? _localCommand;
     private ChatMessageItemsControl? _messages;
     private Visual? _footerTabStop;
     private bool _disposed;
@@ -70,6 +71,7 @@ internal sealed class ChatSurfaces : IDisposable
     public void Rebuild()
     {
         if (_disposed) return;
+        _localCommand?.Dispose(); _localCommand = null;
         _drawer?.Dispose(); _drawer = null;
         _ring?.Dispose(); _ring = null;
         UntrackRows();
@@ -93,6 +95,17 @@ internal sealed class ChatSurfaces : IDisposable
             _drawer?.Configure(settings.SidebarWidth);
         }
         else { _drawer?.Dispose(); _drawer = null; }
+
+        if (_drawer is not null && settings.EnableContextCommand && _window.FindControl<ChatInputArea>("ChatInputArea") is { } composer &&
+            _window.FindControl<Button>("PART_PrimaryComposerButton") is { } send)
+        {
+            if (_localCommand?.IsMounted(composer, send) != true)
+            {
+                _localCommand?.Dispose();
+                _localCommand = new(_window, composer, send, _engine);
+            }
+        }
+        else { _localCommand?.Dispose(); _localCommand = null; }
 
         if (settings.EnhanceRing)
         {
@@ -183,6 +196,7 @@ internal sealed class ChatSurfaces : IDisposable
         _window.Opened -= OnOpened;
         _window.Loaded -= OnLoaded;
         UntrackRows();
+        _localCommand?.Dispose();
         _ring?.Dispose();
         _drawer?.Dispose();
     }
@@ -272,6 +286,13 @@ internal sealed class ChatSurfaces : IDisposable
         private void HostShortcut(object? sender, KeyEventArgs e)
         {
             // The host processes its shortcuts first. Keep its history/search commands and focus logic.
+            if (!e.Handled && _engine.Settings.EnableInsightShortcut && e.Key == Key.I &&
+                e.KeyModifiers.IsApplicationShortcutModifierOnly(KeyModifiers.Shift))
+            {
+                SelectPane(true, !(_showInsights && _drawer.IsOpened));
+                e.Handled = true;
+                return;
+            }
             if (!_showInsights) return;
             if (e.Key == Key.H && e.KeyModifiers.IsApplicationShortcutModifierOnly() ||
                 e.Key == Key.F && e.KeyModifiers.IsApplicationShortcutModifierOnly(KeyModifiers.Shift)) SelectPane(false, true);

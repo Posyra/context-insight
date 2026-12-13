@@ -1,4 +1,9 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Everywhere.Chat.Plugins;
@@ -85,5 +90,88 @@ internal static class MountChecks
         check(!HasTool(), "disabling the assistant tool removes it from discovery");
         await SetAsync("EnableAssistantTool", true);
         check(HasTool(), "re-enabling the assistant tool restores its registration");
+        await CheckLocalCommandAsync(host, chat, SetAsync, check);
+    }
+
+    private static async Task CheckLocalCommandAsync(IModTestContext host, ChatWindow chat, Func<string, bool, Task> set,
+        Action<bool, string> check)
+    {
+        var input = chat.FindControl<ChatInputArea>("ChatInputArea")!;
+        var button = chat.FindControl<Button>("PART_PrimaryComposerButton")!;
+        var logo = chat.GetVisualDescendants().OfType<ToggleButton>().Single(c => c.Name == "ContextInsightOpen");
+        var model = chat.ViewModel;
+        var draft = model.ChatInputAreaText;
+        var native = input.Command;
+        var send = button.Command;
+        var icon = button.Content;
+        var data = model.ChatContextManager.Current.Data;
+        var revision = data.BranchRevision;
+        bool Restored() => ReferenceEquals(native, input.Command) && ReferenceEquals(button.Command, send) && ReferenceEquals(button.Content, icon);
+        bool Local() => !ReferenceEquals(native, input.Command) && ReferenceEquals(input.Command, button.Command) && button.Content is Image;
+        async Task Settle()
+        {
+            for (var i = 0; i < 6; i++) { await host.DrainUIAsync(); await Task.Delay(40); }
+            chat.UpdateLayout();
+        }
+        void Shortcut() => chat.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.I,
+            KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift });
+        try
+        {
+            model.ChatInputAreaText = "/context";
+            await Settle();
+            check(Restored(), "local commands leave the native composer unchanged by default");
+            await set("EnableInsightShortcut", true);
+            var wasOpen = logo.IsChecked;
+            Shortcut();
+            await Settle();
+            check(wasOpen != logo.IsChecked, "the optional insight shortcut toggles the same drawer as the logo");
+            await set("EnableContextCommand", true);
+            check(Local(), "an exact local command leases both the keyboard and primary button actions");
+            model.ChatInputAreaText = "/context browse";
+            await Settle();
+            if (Local()) input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter,
+                KeyModifiers = input.SendKeyMode == Everywhere.Chat.ChatSendKeyMode.CtrlEnter ? KeyModifiers.Control : KeyModifiers.None });
+            await Settle();
+            check(Restored() && logo.IsChecked == true && string.IsNullOrEmpty(model.ChatInputAreaText) &&
+                chat.GetVisualDescendants().OfType<ComboBox>().Any(box => box.IsEffectivelyVisible && AutomationProperties.GetAutomationId(box) == "ContextInsight.BrowserRequest"),
+                "the host submit key opens the requested inspector tab and restores the native commands");
+            model.ChatInputAreaText = "/context";
+            await Settle();
+            if (Local() && button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), chat) is { } point)
+            {
+                chat.MouseMove(point); chat.MouseDown(point, MouseButton.Left); chat.MouseUp(point, MouseButton.Left);
+                chat.MouseMove(new Point(430, 120));
+            }
+            await Settle();
+            check(Restored() && string.IsNullOrEmpty(model.ChatInputAreaText) && data.BranchRevision == revision,
+                "the primary button opens local context without adding a chat message");
+            model.ChatInputAreaText = "/context is a literal in this example";
+            await Settle();
+            check(Restored(), "ordinary text starting with a command is never intercepted");
+            model.ChatInputAreaText = "/context";
+            await Settle();
+            using (input.SetValue(ChatInputArea.LeadingContentProperty, new Border(), BindingPriority.Animation))
+                check(Restored(), "a draft with a strategy keeps its original submit behavior");
+            using (input.SetValue(ChatInputArea.ChatAttachmentItemsSourceProperty,
+                [new Everywhere.Chat.TextAttachment(new DirectLocaleKey("test"), "fixture")], BindingPriority.Animation))
+                check(Restored(), "an attachment prevents a plain command from consuming the draft");
+            model.ChatInputAreaText = string.Empty;
+            await Settle();
+            using (button.SetValue(ContentControl.ContentProperty, new Border(), BindingPriority.Animation))
+            {
+                model.ChatInputAreaText = "/context";
+                await Settle();
+                check(ReferenceEquals(native, input.Command) && ReferenceEquals(button.Command, send) && button.Content is Border,
+                    "a modified composer button is left entirely to the other mod");
+            }
+            await set("EnableContextCommand", false);
+            check(Restored() && model.ChatInputAreaText == "/context", "disabling local commands preserves the draft and restores button content");
+        }
+        finally
+        {
+            model.ChatInputAreaText = draft;
+            await set("EnableInsightShortcut", false);
+            await set("EnableContextCommand", false);
+        }
     }
 }
