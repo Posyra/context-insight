@@ -164,14 +164,15 @@ try
             await DashboardChecks.RunAsync(host, dashboardFixture, output, Check);
         }
 
+        var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
+        var zip = Path.GetFullPath($"bin/Release/net11.0/posyra.context-insight-{version}.zip");
+        if (args.Contains("--bundle")) await BundleChecks.RunAsync(zip, Check);
         if (args.Contains("--integration"))
         {
             // The packaged mod is loaded by the real mod engine and must mount itself on the host's chat window.
             Anim.Enabled = false;
             Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
             ChatThemes.Install(Application.Current!);
-            var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
-            var zip = Path.GetFullPath($"bin/Release/net11.0/posyra.context-insight-{version}.zip");
             await PrefixChecks.RunAsync(host, Check);
             var originalHome = MountChecks.Home(host).Content;
             var speech = Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_SPEECH_PACKAGE");
