@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -38,6 +39,7 @@ internal sealed partial class DashboardPage
     private Control SessionSection()
     {
         _sessionSection.Named("Sessions");
+        _sessions.AddHandler(Button.ClickEvent, OpenSession);
         _sessionSection.Margin = new Thickness(0, 6, 0, 0);
         _search.Named("Search");
         _search.TextChanged += (_, _) => Refine();
@@ -129,7 +131,7 @@ internal sealed partial class DashboardPage
         var all = chats.ToArray();
         _sessionCount.Text = $"{all.Length} / {_stats.Chats.Length}";
         _sessionCount.Tip(Tr.Of("符合条件的会话 / 此时段内仍保留的会话", "Matching chats / retained chats active in the period"));
-        _sessions.Children.Clear();
+        ClearCards();
         _sessionTail.Child = null;
         foreach (var chat in all.Take(_shown))
         {
@@ -186,28 +188,47 @@ internal sealed partial class DashboardPage
         card.Bind(Button.BackgroundProperty, K.Card).Bind(Button.BorderBrushProperty, K.Line60);
         card.Named($"Chat.{chat.Id:N}");
         AutomationProperties.SetName(card, Tr.Of($"打开会话 {chat.Title}", $"Open chat {chat.Title}"));
-        card.Click += async (_, _) =>
-        {
-            if (_isDisposed || !card.IsEnabled) return;
-            card.IsEnabled = false;
-            note.Text = Tr.Of("正在打开会话…", "Opening chat…");
-            note.IsVisible = true;
-            try
-            {
-                note.Text = await _navigator.OpenAsync(chat.Id) switch
-                {
-                    ChatOpenResult.Missing => Tr.Of("本机已没有这条会话，仅保留用量统计。", "Only usage records remain on this device."),
-                    ChatOpenResult.Failed => Tr.Of("加载会话失败，请重试。", "Could not load this chat. Try again."),
-                    _ => null
-                };
-            }
-            catch (Exception error) when (error is not OutOfMemoryException)
-            {
-                _logger?.LogWarning("Chat navigation failed ({ErrorType}).", error.GetType().Name);
-                note.Text = Tr.Of("无法打开会话，请刷新后重试。", "Could not open the chat. Refresh and try again.");
-            }
-            finally { card.IsEnabled = true; note.IsVisible = !string.IsNullOrEmpty(note.Text); }
-        };
+        card.Tag = (chat.Id, note);
         return card.Tip(Tr.Of($"打开会话 · {chat.Title}", $"Open chat · {chat.Title}"));
+    }
+
+    private async void OpenSession(object? sender, RoutedEventArgs args)
+    {
+        if (_isDisposed || args.Source is not Button { IsEnabled: true, Tag: ValueTuple<Guid, TextBlock> selection } card) return;
+        args.Handled = true;
+        var (id, note) = selection;
+        card.IsEnabled = false;
+        note.Text = Tr.Of("正在打开会话…", "Opening chat…");
+        note.IsVisible = true;
+        try
+        {
+            note.Text = await _navigator.OpenAsync(id) switch
+            {
+                ChatOpenResult.Missing => Tr.Of("本机已没有这条会话，仅保留用量统计。", "Only usage records remain on this device."),
+                ChatOpenResult.Failed => Tr.Of("加载会话失败，请重试。", "Could not load this chat. Try again."),
+                _ => null
+            };
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            _logger?.LogWarning("Chat navigation failed ({ErrorType}).", error.GetType().Name);
+            note.Text = Tr.Of("无法打开会话，请刷新后重试。", "Could not open the chat. Refresh and try again.");
+        }
+        finally { card.IsEnabled = true; note.IsVisible = !string.IsNullOrEmpty(note.Text); }
+    }
+
+    private void ClearCards()
+    {
+        // Avalonia can keep the last tooltip owner and pointer target alive after the window
+        // closes. Leave it only framework objects, without our chart, callbacks or parent panel.
+        foreach (var card in _sessions.Children.OfType<Button>())
+        {
+            ToolTip.SetIsOpen(card, false);
+            ToolTip.SetTip(card, null);
+            if (card.Content is StackPanel body) body.Children.Clear();
+            card.Content = null;
+            card.Tag = null;
+        }
+        _sessions.Children.Clear();
     }
 }

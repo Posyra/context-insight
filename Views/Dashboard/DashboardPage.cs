@@ -335,6 +335,8 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         AttachedToVisualTree -= Attached;
         DetachedFromVisualTree -= Detached;
         SizeChanged -= Resized;
+        _sessions.RemoveHandler(Button.ClickEvent, OpenSession);
+        ClearCards();
         _notice.Child = null;
         Child = null;
     }

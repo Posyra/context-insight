@@ -224,7 +224,7 @@ try
                 bitmap.Save(Path.Combine(output, "chat-window.png"), PngBitmapEncoderOptions.Default);
                 Console.WriteLine($"SHOT  chat-window.png {size.Width}x{size.Height}");
             }
-            await NavigationChecks.RunAsync(host, chat, Check);
+            await NavigationChecks.RunAsync(host, chat, output, Check);
             var unloaded = await host.ModManager.SetEnabledAsync("posyra.context-insight", isEnabled: false);
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
             Check(ReferenceEquals(input.TrailingContent, trailing) && trailing.Children[0] == neighbor && nativeRing?.Content is ShadUI.ProgressRing &&
@@ -234,6 +234,15 @@ try
             Check(!Has("ContextInsightDrawer") && !Has("ContextInsightOpen") && !Has("ContextInsightTurn"), "disabling removes every mounted surface");
             foreach (var diagnostic in unloaded.Diagnostics) Console.WriteLine($"      {diagnostic.Code}: {diagnostic.Detail}");
             Check(unloaded.Status.ToString() == "Applied", $"unload status {unloaded.Status}; restart required: {host.ModManager.IsRestartRequired}");
+            Check(!unloaded.Diagnostics.Any(d => d.Code == "CollectionUnconfirmed") && !host.ModManager.IsRestartRequired,
+                "host confirms retired mod collection without a restart");
+            var enabled = await host.ModManager.SetEnabledAsync("posyra.context-insight", true);
+            for (var i = 0; i < 6; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
+            Check(host.Mods.IsAvailable("posyra.context-insight") && MountChecks.Home(host).Content is Control { Name: "ContextInsightDashboard" },
+                $"packaged mod re-enables cleanly in the same process ({enabled.Status})");
+            var secondStop = await host.ModManager.SetEnabledAsync("posyra.context-insight", false);
+            Check(!host.ModManager.IsRestartRequired && secondStop.Diagnostics.Count == 0 && ReferenceEquals(MountChecks.Home(host).Content, originalHome),
+                $"a second disable cycle restores Home and frees the plugin ({secondStop.Status})");
             chat.Close();
         }
     }, new ModTestHostOptions { IsOnlyDevMods = true, ShouldAutoLoadStagedMods = false });
