@@ -84,6 +84,7 @@ internal sealed record StepInfo(int Index, int Turn, int IndexInTurn, Guid NodeI
     public Mix? Attributed { get; init; }
     public Mix? AttributedDelta { get; init; }
     public Mix? Generated { get; init; }
+    public long ReplayUpperBound { get; init; }
     public Mix InputMix => Attributed ?? Context;
     public Mix InputDelta => AttributedDelta ?? Delta;
     public StepActual? Actual { get; init; }

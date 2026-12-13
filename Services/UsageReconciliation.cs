@@ -47,7 +47,7 @@ internal static class UsageReconciliation
                 if (cursor >= calls.Length) break;
                 var call = calls[cursor];
                 // Never shift every subsequent reading backwards when a span predates a missing ledger row.
-                if (step.Finished is { } end && call.Started > end.AddSeconds(1)) continue;
+                if (step.Finished is { } end && (call.Started - end).TotalSeconds > 1) continue;
                 cursor++;
                 var u = call.Tokens;
                 if (call.RequestId is not { } id) continue;
@@ -97,8 +97,8 @@ internal static class UsageReconciliation
             potential += changes[i];
             var step = steps[i];
             var input = AlignInput(step.Context, step.Actual?.Input, potential);
-            var output = Output(step);
-            steps[i] = step with { Attributed = input, AttributedDelta = input.Minus(previous), Generated = output };
+            var output = ProjectOutput(step, step.Actual?.Output, step.Actual?.Reasoning);
+            steps[i] = step with { Attributed = input, AttributedDelta = input.Minus(previous), Generated = output, ReplayUpperBound = potential };
             previous = input;
             if (step.Actual is not { } reported || !actuals.Add(reported.InvocationId)) continue;
             if (reported.Input is > 0) billed = billed.Plus(input);
@@ -124,15 +124,14 @@ internal static class UsageReconciliation
         return local.Add(Cat.Reasoning, protectedEstimate).Add(Cat.Residual, difference - protectedEstimate);
     }
 
-    private static Mix Output(StepInfo step)
+    // Preserve the reported subset before sharing the remaining output among visible categories.
+    // Scaling the entire mix afterwards would silently change the reported reasoning count.
+    internal static Mix ProjectOutput(StepInfo? step, long? output, long? reasoning)
     {
-        var reported = step.Actual;
-        var total = reported?.Output ?? step.OutputEstimate;
-        var thinking = Math.Clamp(reported?.Reasoning ?? step.OutReasoning, 0, total);
-        var content = Mix.Zero.Add(Cat.Answer, step.OutAnswer).Add(Cat.ToolCalls, step.OutToolCalls);
-        var rest = total - thinking;
-        var other = content.Total > 0 ? Scale(content, rest) : Mix.Zero.Add(Cat.Residual, rest);
-        return other.Add(Cat.Reasoning, thinking);
+        var total = Math.Max(0, output ?? step?.OutputEstimate ?? 0);
+        var thinking = Math.Clamp(reasoning ?? step?.OutReasoning ?? 0, 0, total);
+        var content = Mix.Zero.Add(Cat.Answer, step?.OutAnswer ?? 0).Add(Cat.ToolCalls, step?.OutToolCalls ?? 0);
+        return Scale(content, total - thinking).Add(Cat.Reasoning, thinking);
     }
 
     /// <summary>Cumulative integer rounding guarantees nonnegative buckets and exact conservation.</summary>
@@ -153,51 +152,5 @@ internal static class UsageReconciliation
             assigned = through;
         }
         return Mix.From(result);
-    }
-}
-
-/// <summary>The last request and the projected next prompt describe different points in time.</summary>
-internal sealed record WindowReading(Mix Parts, long Used, string Source, long? LastInput, long? LastOutput, long? Capacity,
-    long NextEstimate, bool IsAnchored)
-{
-    public double? Ratio => Capacity is > 0 ? (double)Used / Capacity.Value : null;
-    public bool IsReported => Source is "ProviderReported" or "Ledger";
-
-    public static WindowReading Resolve(SessionAnalysis analysis, WindowInsight live, bool useHistory = true)
-    {
-        var last = analysis.Steps.LastOrDefault();
-        var actual = last?.Actual;
-        var hasReset = live.AwaitingMeasurement || analysis.Events.Any(e => e.Kind is EventKind.Compaction or EventKind.Prune && e.Step >= analysis.Head);
-        var matchesModel = string.IsNullOrEmpty(live.Model) || string.IsNullOrEmpty(actual?.Model) ||
-            string.Equals(live.Model, actual.Model, StringComparison.OrdinalIgnoreCase);
-        var hasAnchor = !hasReset && useHistory && matchesModel && last is not null && actual is { Input: > 0, IsSuccess: true };
-        var next = analysis.Current.Total;
-        if (hasAnchor && last is not null && actual?.Input is { } anchor && analysis.Current.Total >= last.Context.Total)
-            next = anchor + (analysis.Current.Total - last.Context.Total);
-        if (!hasReset && live is { Used: > 0 } && live.Source == "ProviderReported")
-        {
-            var input = live.Input ?? (live.Output is { } output ? Math.Max(0, live.Used.Value - output) : null);
-            var matchesStep = matchesModel && last is not null && (actual is null || actual.Input == input) &&
-                (live.MeasuredAt is null || last.Started <= live.MeasuredAt.Value.AddSeconds(1));
-            var parts = matchesStep && last is not null && input is > 0
-                ? UsageReconciliation.AlignInput(last.Context, input, Math.Max(0, last.InputMix[Cat.Reasoning] - last.Context[Cat.Reasoning]))
-                    .Plus(UsageReconciliation.AlignInput(last.Generated ?? GeneratedFallback(last, live), live.Output, 0))
-                : analysis.Current;
-            return new(UsageReconciliation.AlignInput(parts, live.Used, 0), live.Used.Value, live.Source, input, live.Output, live.Capacity, next, hasAnchor);
-        }
-        if (hasAnchor && last is not null && actual is { Input: { } i, Output: { } o })
-        {
-            var parts = last.InputMix.Plus(last.Generated ?? GeneratedFallback(last, live));
-            return new(UsageReconciliation.AlignInput(parts, i + o, 0), i + o, "Ledger", i, o, live.Capacity, next, true);
-        }
-        if (!hasReset && live is { Source: "Estimated", Used: > 0 })
-            return new(UsageReconciliation.AlignInput(analysis.Current, live.Used, 0), live.Used.Value, "Estimated", null, null, live.Capacity, next, false);
-        return new(analysis.Current, analysis.Current.Total, hasReset ? "AfterReset" : "Local", null, null, live.Capacity, analysis.Current.Total, false);
-    }
-
-    private static Mix GeneratedFallback(StepInfo step, WindowInsight live)
-    {
-        var reasoning = Math.Clamp(live.Reasoning ?? step.OutReasoning, 0, live.Output ?? int.MaxValue);
-        return Mix.Zero.Add(Cat.Reasoning, reasoning).Add(Cat.Answer, step.OutAnswer).Add(Cat.ToolCalls, step.OutToolCalls);
     }
 }

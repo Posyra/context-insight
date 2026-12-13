@@ -154,9 +154,12 @@ internal static class Scenario
         var coverage = new SessionUsageCoverage(n, new ReportedPair(input, output, n), new ReportedPair(cached, input - cached, n), new ReportedPair(reasoning, output - reasoning, n), input + output, n);
         var history = new SessionHistory(analysis.ChatId, new Dictionary<Guid, TurnInsight>(), new UsageTotals(input, cached, output, reasoning, input + output, 320), n + 9, 1, 0, [], [], 3, 240, 2, 2, null)
         { UsageCoverage = coverage };
-        var used = (long)(analysis.Current.Total * 1.05);
-        var window = new WindowInsight(Model, "ProviderReported", used, 200_000, (long)(used * 0.93), used - 900, 900, 310, DateTimeOffset.UtcNow.AddSeconds(-20), false, 80);
+        var last = analysis.Steps.LastOrDefault();
+        var window = last?.Actual is { } report
+            ? new WindowInsight(report.Model, "ProviderReported", report.Input + report.Output, 200_000, report.Cached,
+                report.Input, report.Output, report.Reasoning, last.Finished, false, 80)
+            : SessionSnapshot.NoWindow with { Model = Model, Capacity = 200_000, CompressionPercent = 80 };
         var cost = new CostSummary(analysis.Steps.Sum(s => s.UsdCost ?? 0) + 0.031, n + 6, n + 9);
-        return new(analysis.ChatId, analysis.Title, window, analysis, history, InsightRules.Evaluate(analysis, window, 70), cost, false, false, true, null, 1);
+        return new(analysis.ChatId, analysis.Title, window, analysis, history, InsightRules.Evaluate(analysis, window, 70), cost, false, false, true, null, 1, WindowReading.Resolve(analysis, window));
     }
 }

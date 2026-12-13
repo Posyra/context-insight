@@ -118,9 +118,9 @@ internal sealed class DiagnosticsPage : IPage
         _key = key;
         var source = Shared.ReadingSource(s.Reading);
         _measure.Child = Card(Col(6, Header(TablerIconKind.Ruler2, Tr.Of("窗口测量", "Window measurement"), null, Palette.Blue),
-            Pair(Tr.Of("模型", "Model"), w.Model ?? Fmt.None), Pair(Tr.Of("数据来源", "Source"), source), Pair(Tr.Of("测量时间", "Measured at"), Fmt.Clock(w.MeasuredAt ?? a.Steps.LastOrDefault()?.Actual?.Finished)),
+            Pair(Tr.Of("模型", "Model"), w.Model ?? Fmt.None), Pair(Tr.Of("数据来源", "Source"), source), Pair(Tr.Of("测量时间", "Measured at"), Fmt.Clock(s.Reading.MeasuredAt)),
             Pair(Tr.Of("已用 / 容量", "Used / limit"), $"{Fmt.Exact(s.Reading.Used)} / {Fmt.Exact(w.Capacity)}"),
-            Pair(Tr.Of("输入（其中缓存）", "Input (cached)"), $"{Fmt.Exact(s.Reading.LastInput)} ({Fmt.Exact(w.Cached)})"), Pair(Tr.Of("输出（其中推理）", "Output (reasoning)"), $"{Fmt.Exact(s.Reading.LastOutput)} ({Fmt.Exact(w.Reasoning)})"),
+            Pair(Tr.Of("输入（其中缓存）", "Input (cached)"), $"{Fmt.Exact(s.Reading.LastInput)} ({Fmt.Exact(s.Reading.LastCached)})"), Pair(Tr.Of("输出（其中推理）", "Output (reasoning)"), $"{Fmt.Exact(s.Reading.LastOutput)} ({Fmt.Exact(s.Reading.LastReasoning)})"),
             Pair(Tr.Of("自动压缩线", "Compaction threshold"), w.CompressionPercent is { } p ? $"{p}%" : Fmt.None), Pair(Tr.Of("占用预警线", "Warning threshold"), $"{_engine.Settings.WarningPercent}%")));
 
         var matched = a.Steps.Count(x => x.Actual is not null);

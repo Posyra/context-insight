@@ -19,12 +19,11 @@ internal sealed record CostSummary(double? Usd, int Priced, int Requests)
 
 /// <summary>Everything a view needs about the active conversation, frozen at one instant.</summary>
 internal sealed record SessionSnapshot(Guid? ChatId, string Title, WindowInsight Window, SessionAnalysis Analysis, SessionHistory? History,
-    ImmutableArray<Insight> Insights, CostSummary Cost, bool Loading, bool Busy, bool CanCompact, string? Notice, long Version)
+    ImmutableArray<Insight> Insights, CostSummary Cost, bool Loading, bool Busy, bool CanCompact, string? Notice, long Version, WindowReading Reading)
 {
     public static readonly WindowInsight NoWindow = new(null, "Unavailable", null, null, null, null, null, null, null, false, null);
     public static readonly SessionSnapshot Empty = new(null, string.Empty, NoWindow, SessionAnalysis.Empty(Guid.Empty), null, [], CostSummary.None,
-        false, false, false, null, 0);
-    public WindowReading Reading { get; init; } = WindowReading.Resolve(Analysis, Window);
+        false, false, false, null, 0, WindowReading.Empty);
     public double? Occupied => Reading.Ratio;
 
     /// <summary>The steps of the turn that owns an assistant node.</summary>
@@ -315,7 +314,7 @@ internal sealed class SessionEngine
             ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent, reading) : [];
         var title = root?.Data.Metadata.ActualTopic ?? string.Empty;
         Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, _cost,
-            _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _analysisNotice ?? _notice, ++_version) { Reading = reading };
+            _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _analysisNotice ?? _notice, ++_version, reading);
         Changed?.Invoke();
     }
 

@@ -76,6 +76,41 @@ internal static class UsageChecks
         var reported = WindowReading.Resolve(sample, live);
         check(reported.Used == 20000 && reported.Parts.Total == 20000 && reported.Source == "ProviderReported",
             "live provider totals take precedence over old statistics");
+        check(!reported.IsAnchored && reported.NextEstimate == sample.Current.Total &&
+            reported.Parts[Cat.Residual] == 18800 && reported.Parts[Cat.Reasoning] == 1200,
+            "unmatched live readings preserve reported reasoning and cannot borrow an old step's prompt");
+        var beforeWrite = sample with
+        {
+            Steps = [sample.Steps[0], sample.Steps[1] with { Actual = null, Generated = null, Attributed = null }]
+        };
+        var current = WindowReading.Resolve(beforeWrite, live with { Cached = 16800 });
+        check(current is { IsAnchored: true, NextEstimate: 18100, LastCached: 16800, LastReasoning: 1200 } &&
+            current.Parts[Cat.Reasoning] == first.OutReasoning + sample.Steps[1].ReplayUpperBound + 1200 && current.Parts.Total == 20000,
+            "a live measurement constrains output and the next input while its ledger write is pending");
+        var clocked = sample with
+        {
+            Steps = [sample.Steps[0], sample.Steps[1] with { Started = start.AddSeconds(2), Finished = start.AddSeconds(4) }]
+        };
+        var overlapping = WindowReading.Resolve(clocked, live with { MeasuredAt = start.AddSeconds(3) });
+        check(overlapping.IsAnchored && overlapping.NextEstimate == 18100 && overlapping.LastReasoning == 1200 &&
+            overlapping.Parts[Cat.Reasoning] == current.Parts[Cat.Reasoning],
+            "a fresh timed reading supersedes the previous generated split without scaling reported reasoning");
+        var stale = WindowReading.Resolve(clocked, live with { MeasuredAt = start.AddMinutes(-1) });
+        check(stale.Source == "Ledger" && stale.MeasuredAt == sample.Steps[1].Actual!.Finished && stale.LastCached == secondUsage.Cached &&
+            stale.LastReasoning == secondUsage.Reasoning, "an older live snapshot cannot overwrite a later matched ledger row");
+        var onlyTotal = WindowReading.Resolve(sample, live with { Input = 0, Output = 0, Cached = 0, Reasoning = 0 });
+        check(onlyTotal.Parts[Cat.Residual] == onlyTotal.Used && !onlyTotal.IsAnchored && onlyTotal.LastInput is null,
+            "total-only readings never invent a split");
+        var missingTotal = WindowReading.Resolve(beforeWrite, live with { Used = 0, Reasoning = 4000, Cached = 25000 });
+        check(missingTotal is { Used: 20000, LastCached: 18000, LastReasoning: 2000 } && missingTotal.Parts.Total == 20000,
+            "missing totals and excess subsets remain bounded by measured input and output");
+        var trimmed = sample with { Coverage = sample.Coverage with { RoundLimited = true },
+            Items = [sample.Items[0] with { From = 0, To = sample.Head }] };
+        check(!WindowReading.Resolve(trimmed, window).IsAnchored,
+            "round pruning invalidates a projection even when more new text masks the drop");
+        var uncovered = UsageReconciliation.ProjectOutput(null, 100, 77);
+        check(uncovered[Cat.Residual] == 23 && uncovered[Cat.Reasoning] == 77 && uncovered.Total == 100,
+            "unavailable generated content cannot become visible answer tokens");
         check(!WindowReading.Resolve(sample, window with { Model = "other" }).IsAnchored &&
             !WindowReading.Resolve(sample, live with { AwaitingMeasurement = true }).IsAnchored &&
             !WindowReading.Resolve(sample, window, false).IsAnchored, "measurement resets, model changes and disabled history reject stale anchors");
