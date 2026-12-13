@@ -30,11 +30,12 @@ internal sealed record SessionProjection(SessionAnalysis Analysis, SessionHistor
     public static SessionProjection Empty(Guid id) => new(SessionAnalysis.Empty(id), null, CostSummary.None,
         ImmutableDictionary<Guid, ReplySummary>.Empty, false);
 
-    public static SessionProjection Build(SessionAnalysis source, SessionHistory? history, SessionPricing? rates, bool preview, CancellationToken token, bool collectAttribution = false)
+    public static SessionProjection Build(SessionAnalysis source, SessionHistory? history, SessionPricing? rates,
+        bool preview, CancellationToken token, bool collectAttribution = false, bool calibrateTools = true)
     {
         token.ThrowIfCancellationRequested();
         if (history?.ChatId != source.ChatId) history = null;
-        var analysis = UsageReconciliation.Match(source, history, rates, out var cost, token);
+        var analysis = UsageReconciliation.Match(source, history, rates, out var cost, token, calibrateTools);
         if (!preview) analysis = analysis.CountsOnly();
         return new(analysis, history, cost, ReplySummary.Index(analysis, token), preview)
         { Attribution = collectAttribution ? RequestIndex.Prepare(analysis, token) : null };

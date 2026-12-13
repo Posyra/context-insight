@@ -45,6 +45,8 @@ The ring-shaped face at the top left of the chat opens the inspector. Select His
 
 Composition uses visible content and the host tokenizer. Supported image estimates use the model and known preview dimensions. **Encrypted reasoning is never decrypted or counted by ciphertext length.** Reported reasoning usage takes precedence for generated output. Visible summaries are counted as text. Unassigned differences stay separate. Open **Health → Request details** to find failed attempts, auxiliary tasks and requests without a matching reply span. These records stay in cumulative usage.
 
+**Calibrate tool exchanges** is on by default. When consecutive requests for one reply and model add only a tool exchange, the inspector uses the input difference and previous output to estimate extra overhead. The browser preserves the raw counts. Images, model changes and history removals rule out calibration for that exchange.
+
 Home totals use the host's statistics. Cross-chat composition and skill and program rankings cover the requests analyzed and matched during the current run. Their coverage can change after restarting or selecting another date range.
 
 ## Controls and privacy

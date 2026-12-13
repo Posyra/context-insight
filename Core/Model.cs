@@ -88,6 +88,8 @@ internal sealed record StepInfo(int Index, int Turn, int IndexInTurn, Guid NodeI
     public long ReplayUpperBound { get; init; }
     public Mix InputMix => Attributed ?? Context;
     public Mix InputDelta => AttributedDelta ?? Delta;
+    public long ToolAdjustment => Math.Max(0, InputMix[Cat.ToolCalls] - Context[Cat.ToolCalls]) +
+        Math.Max(0, InputMix[Cat.ToolResults] - Context[Cat.ToolResults]);
     public StepActual? Actual { get; init; }
     public double? UsdCost { get; init; }
     public int OutputEstimate => OutReasoning + OutAnswer + OutToolCalls;

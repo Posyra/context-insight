@@ -223,6 +223,12 @@
   <data name="ContextInsight_UseHistoryMeasurement_Help" xml:space="preserve">
     <value>仅在当前分支、模型和压缩状态相符时，使用对应请求的上报总量。</value>
   </data>
+  <data name="ContextInsight_CalibrateToolUsage" xml:space="preserve">
+    <value>校准工具调用与结果用量</value>
+  </data>
+  <data name="ContextInsight_CalibrateToolUsage_Help" xml:space="preserve">
+    <value>仅用同一回复、同一模型的连续读数估算工具相关开销。浏览页保留本地分词原值。</value>
+  </data>
   <data name="ContextInsight_EstimateImages" xml:space="preserve">
     <value>按模型和预览尺寸估算图像</value>
   </data>

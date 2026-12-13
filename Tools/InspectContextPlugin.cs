@@ -46,7 +46,7 @@ internal sealed class InspectContextPlugin : ModChatPlugin
             prefix = prefix with { EstimateImages = _settings.EstimateImages };
             var a = new ConversationAnalyzer(_counter).Analyze(chatContext.Data, prefix, cancellationToken);
             var h = new SessionStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db")).Read(id, cancellationToken, includeNested: chatContext is RootChatContext, childIds: a.ChildIds);
-            return (UsageReconciliation.Match(a, h, null, out _, cancellationToken), h);
+            return (UsageReconciliation.Match(a, h, null, out _, cancellationToken, _settings.CalibrateToolUsage), h);
         }, cancellationToken).ConfigureAwait(false);
         if (!_settings.EnableAssistantTool) return "Context reporting is disabled.";
         return Describe(analysis, history, window, Math.Clamp(lookback, 1, 40), _settings);

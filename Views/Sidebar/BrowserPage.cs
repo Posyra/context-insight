@@ -168,7 +168,9 @@ internal sealed class BrowserPage : IPage
             {
                 var note = Tr.Of("下方条目按本地分词显示。这里按服务商上报的输入总量校准各类占比，无法直接归因的部分单独显示。",
                     "Items show local counts. These estimates reconcile to reported input, with any unassigned remainder shown separately.");
-                return Col(6, Shared.Legend(adjusted, raw), Text(note, 11, K.Muted, wrap: true));
+                var correction = step.ToolAdjustment > 0 ? Pair(Tr.Of("工具校准增量", "Tool adjustment"), Fmt.Approx(step.ToolAdjustment),
+                    Tr.Of("同一回复内的连续读数，含工具格式和分词差异。", "Consecutive readings within one reply, including tool framing and tokenizer differences.")) : null;
+                return Col(6, Shared.Legend(adjusted, raw), correction, Text(note, 11, K.Muted, wrap: true));
             }, _showAlignment);
             details.Toggled += open => _showAlignment = open;
             _attribution.Child = details.Root.Named("InputAlignment");

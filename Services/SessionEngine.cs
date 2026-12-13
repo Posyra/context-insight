@@ -147,6 +147,7 @@ internal sealed class SessionEngine
             or nameof(InsightSettings.ShowRankings) or nameof(InsightSettings.ShowDashboard) or nameof(InsightSettings.ShowContextComposition))
             Interlocked.Exchange(ref _dirty, 1);
         if (e.PropertyName == nameof(InsightSettings.RefreshSeconds)) _nextRead = default;
+        if (e.PropertyName == nameof(InsightSettings.CalibrateToolUsage)) _needsMatch = true;
         if (e.PropertyName == nameof(InsightSettings.AllowContentPreview))
         {
             _needsMatch = true;
@@ -356,7 +357,8 @@ internal sealed class SessionEngine
             var preview = Settings.AllowContentPreview;
             var token = _stop.Token;
             var collect = CollectAttribution;
-            _matching = Task.Run(() => SessionProjection.Build(analysis, history, rates, preview, token, collect), token);
+            var calibrate = Settings.CalibrateToolUsage;
+            _matching = Task.Run(() => SessionProjection.Build(analysis, history, rates, preview, token, collect, calibrate), token);
         }
         return changed;
     }

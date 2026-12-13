@@ -53,7 +53,8 @@ internal sealed record WindowReading(Mix Parts, long Used, string Source, long? 
         WindowReading Report(StepInfo? step, long? input, long? output, long total, long? cached, long? reasoning,
             DateTimeOffset? at, string source)
         {
-            var prompt = UsageReconciliation.AlignInput(step?.Context ?? Mix.Zero, input ?? 0, step?.ReplayUpperBound ?? 0);
+            var prompt = step?.Attributed is { } aligned && input == step.Actual?.Input && input == aligned.Total
+                ? aligned : UsageReconciliation.AlignInput(step?.Context ?? Mix.Zero, input ?? 0, step?.ReplayUpperBound ?? 0);
             var generated = UsageReconciliation.ProjectOutput(step, output ?? 0, reasoning);
             var parts = prompt.Plus(generated).Add(Cat.Residual, total - prompt.Total - generated.Total);
             var delta = step is null ? -1 : local - step.Context.Total;

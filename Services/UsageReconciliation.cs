@@ -10,7 +10,8 @@ namespace Posyra.ContextInsight.Services;
 /// </summary>
 internal static class UsageReconciliation
 {
-    public static SessionAnalysis Match(SessionAnalysis analysis, SessionHistory? history, SessionPricing? rates, out CostSummary cost, CancellationToken token = default)
+    public static SessionAnalysis Match(SessionAnalysis analysis, SessionHistory? history, SessionPricing? rates, out CostSummary cost,
+        CancellationToken token = default, bool calibrateTools = true)
     {
         cost = CostSummary.None;
         if (history is null || history.ChatId != analysis.ChatId) return analysis;
@@ -85,7 +86,7 @@ internal static class UsageReconciliation
             Steps = steps.ToImmutable(), Events = [.. events.OrderBy(e => e.Time)],
             Agents = MatchAgents(analysis.Agents, history.Requests, prices)
         };
-        return Reconcile(matched, history.Requests, token);
+        return Reconcile(matched, history.Requests, token, calibrateTools);
     }
 
     private static ImmutableArray<AgentInfo> MatchAgents(ImmutableArray<AgentInfo> agents, IReadOnlyList<RequestInsight> requests,
@@ -125,10 +126,12 @@ internal static class UsageReconciliation
         e.Outcome is TimelineOutcome.Succeeded or TimelineOutcome.Canceled or TimelineOutcome.Failed &&
         e.Purpose is null or StatisticsModelInvocationPurpose.ChatResponse or StatisticsModelInvocationPurpose.ContinueResponse;
 
-    public static SessionAnalysis Reconcile(SessionAnalysis analysis, IReadOnlyList<RequestInsight> requests, CancellationToken token = default)
+    public static SessionAnalysis Reconcile(SessionAnalysis analysis, IReadOnlyList<RequestInsight> requests,
+        CancellationToken token = default, bool calibrateTools = true)
     {
         // One range event per generating request, even for several protected blocks in the same response.
-        var changes = new long[analysis.Head + 1];
+        var changes = new List<(string Model, long Delta)>?[analysis.Head + 1];
+        var bounds = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in analysis.Items.Where(i => i.IsProtected && i.OutputOf.HasValue).GroupBy(i => i.OutputOf!.Value))
         {
             var generated = analysis.Steps[group.Key];
@@ -137,21 +140,24 @@ internal static class UsageReconciliation
             var start = group.Min(i => i.From);
             var end = group.Max(i => i.To);
             if (end <= start || possible == 0) continue;
-            changes[start] += possible;
-            if (end <= analysis.Head) changes[end] -= possible;
+            (changes[start] ??= []).Add((report.Model, possible));
+            if (end <= analysis.Head) (changes[end] ??= []).Add((report.Model, -possible));
         }
 
         var actuals = new HashSet<Guid>();
         var billed = Mix.Zero;
         var previous = Mix.Zero;
-        var potential = 0L;
+        var calibration = calibrateTools && analysis.Head > 1 ? new ToolCalibration(analysis) : null;
         var steps = analysis.Steps.ToBuilder();
         for (var i = 0; i < steps.Count; i++)
         {
             token.ThrowIfCancellationRequested();
-            potential += changes[i];
+            if (changes[i] is { } adjustments)
+                foreach (var (model, delta) in adjustments) bounds[model] = bounds.GetValueOrDefault(model) + delta;
             var step = steps[i];
+            var potential = bounds.GetValueOrDefault(step.Actual?.Model ?? analysis.Prefix.Model ?? string.Empty);
             var input = AlignInput(step.Context, step.Actual?.Input, potential);
+            if (i > 0 && calibration is not null) input = calibration.Apply(steps[i - 1], step, input);
             var output = ProjectOutput(step, step.Actual?.Output, step.Actual?.Reasoning);
             steps[i] = step with { Attributed = input, AttributedDelta = input.Minus(previous), Generated = output, ReplayUpperBound = potential };
             previous = input;

@@ -190,6 +190,9 @@ internal sealed class DiagnosticsPage : IPage
         {
             var replay = Math.Max(0, last.InputMix[Cat.Reasoning] - last.Context[Cat.Reasoning]);
             if (replay > 0) body.Children.Add(Pair(Tr.Of("推理回传估算", "Possible reasoning replay"), Fmt.Approx(replay)));
+            if (last.ToolAdjustment > 0) body.Children.Add(Pair(Tr.Of("工具校准增量", "Tool adjustment"), Fmt.Approx(last.ToolAdjustment),
+                Tr.Of("依据同一模型连续两次请求的输入差与上次输出估算，可能含工具封装和分词差异。",
+                    "Estimated from consecutive inputs and the preceding output of the same model. May include framing and tokenizer differences.")));
             body.Children.Add(Pair(Tr.Of("最近请求差额", "Last residual"), Fmt.Exact(last.InputMix[Cat.Residual])));
             var drift = a.Steps.Where(step => step.Actual?.Input > 0).TakeLast(20)
                 .Select(step => Math.Abs((double)step.Context.Total / step.Actual!.Input!.Value - 1)).Order().ToArray();

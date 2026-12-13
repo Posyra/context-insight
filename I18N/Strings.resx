@@ -223,6 +223,12 @@
   <data name="ContextInsight_UseHistoryMeasurement_Help" xml:space="preserve">
     <value>Use a matching request only when branch, model and compaction state agree.</value>
   </data>
+  <data name="ContextInsight_CalibrateToolUsage" xml:space="preserve">
+    <value>Calibrate tool exchanges</value>
+  </data>
+  <data name="ContextInsight_CalibrateToolUsage_Help" xml:space="preserve">
+    <value>Use consecutive measurements of the same reply and model to estimate tool overhead. Keep the original token counts in the browser.</value>
+  </data>
   <data name="ContextInsight_EstimateImages" xml:space="preserve">
     <value>Estimate known image sizes</value>
   </data>

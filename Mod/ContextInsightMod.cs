@@ -97,6 +97,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not InsightSettings settings) return;
+        if (e.PropertyName is nameof(InsightSettings.CalibrateToolUsage) or nameof(InsightSettings.EstimateImages)) _activity.Requests.Clear();
         ApplySettings(settings);
         if (e.PropertyName is not (nameof(InsightSettings.ShowDashboard) or nameof(InsightSettings.ReplaceHome) or nameof(InsightSettings.EnableAssistantTool))) return;
         Dispatcher.UIThread.Post(() =>

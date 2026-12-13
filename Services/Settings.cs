@@ -224,6 +224,10 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Metrics)]
     public bool UseHistoryMeasurement { get; set => SetProperty(ref field, value); } = true;
 
+    [DynamicLocaleKey(LocaleKey.ContextInsight_CalibrateToolUsage, LocaleKey.ContextInsight_CalibrateToolUsage_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Metrics)]
+    public bool CalibrateToolUsage { get; set => SetProperty(ref field, value); } = true;
+
     [DynamicLocaleKey(LocaleKey.ContextInsight_EstimateImages, LocaleKey.ContextInsight_EstimateImages_Help)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Metrics)]
     public bool EstimateImages { get; set => SetProperty(ref field, value); } = true;
