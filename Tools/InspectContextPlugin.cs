@@ -95,6 +95,7 @@ internal sealed class InspectContextPlugin : ModChatPlugin
     private static string English(Cat c) => c switch
     {
         Cat.System => "System prompt", Cat.Tools => "Tool schemas", Cat.User => "User messages", Cat.Injected => "Injected context", Cat.Skills => "Skill injections",
-        Cat.Reasoning => "Reasoning", Cat.Answer => "Answers", Cat.ToolCalls => "Tool calls", _ => "Tool results"
+        Cat.Reasoning => "Reasoning", Cat.Answer => "Answers", Cat.ToolCalls => "Tool calls", Cat.ToolResults => "Tool results",
+        Cat.Media => "Image input", Cat.Residual => "Request difference", _ => c.ToString()
     };
 }

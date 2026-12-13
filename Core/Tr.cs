@@ -12,7 +12,8 @@ internal static class Tr
         Cat.User => Of("用户消息", "User messages"), Cat.Injected => Of("注入上下文", "Injected context"),
         Cat.Skills => Of("技能注入", "Skill injections"), Cat.Reasoning => Of("模型思考", "Reasoning"),
         Cat.Answer => Of("模型回复", "Answers"), Cat.ToolCalls => Of("工具调用", "Tool calls"),
-        _ => Of("工具结果", "Tool results")
+        Cat.ToolResults => Of("工具结果", "Tool results"), Cat.Media => Of("图像内容", "Image input"),
+        Cat.Residual => Of("请求差额", "Request difference"), _ => c.ToString()
     };
 
     public static string Name(EventKind k) => k switch

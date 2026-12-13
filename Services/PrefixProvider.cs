@@ -35,11 +35,30 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
             var tools = generation.PluginScope?.Declarations is { } declarations
                 ? declarations.Select(d => new ToolSchema(d.Name, d.Description, Raw(d.JsonSchema))).ToArray() : [];
             _observed[context.Data.Metadata.Id] = new(PrefixSource.Observed, generation.SystemPrompt, tools,
-                Model: generation.Session.Configuration.ModelId, MaxContextRounds: generation.MaxContextRounds);
+                Model: generation.Session.Configuration.ModelId, MaxContextRounds: generation.MaxContextRounds,
+                Format: RequestFormat.From(generation.Assistant) with
+                {
+                    Dialect = generation.Session.Dialect, AcceptsImages = generation.InputModalities.SupportsImage,
+                    SupportsResultBlocks = generation.Session.SupportsToolResultBlocks
+                }) { RenderedStrategies = RenderStrategies(generation) };
             _seen.Add(generation, this);
             return true;
         }
         catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException or NullReferenceException) { return false; }
+    }
+
+    private static Dictionary<Guid, string>? RenderStrategies(GenerationContext generation)
+    {
+        Dictionary<Guid, string>? rendered = null;
+        foreach (var node in generation.GetPath())
+        {
+            if (!node.IsMessageLoaded || node.Message is not UserStrategyChatMessage { Strategy.Body.Length: > 0 } user) continue;
+            var body = generation.PromptRenderer.RenderStrategyUserPrompt(user.Strategy.Body, user.Content, user.PreprocessorResult);
+            // The host appends the raw request after its separator. It has its own user item.
+            if (user.Content.Length > 0 && body.EndsWith(user.Content, StringComparison.Ordinal)) body = body[..^user.Content.Length];
+            (rendered ??= [])[node.Id] = body;
+        }
+        return rendered;
     }
 
     private static string Raw(System.Text.Json.JsonElement schema)
@@ -55,7 +74,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         if (live) Observe(root);
         if (_observed.TryGetValue(id, out var seen))
             return seen with { Source = live ? PrefixSource.Live : PrefixSource.Observed, ContextLimit = contextLimit };
-        if (ReadStored(id) is { } stored) return stored with { ContextLimit = contextLimit, MaxContextRounds = assistant?.MaxContextRounds ?? -1 };
+        if (ReadStored(id) is { } stored) return stored with { ContextLimit = contextLimit, MaxContextRounds = assistant?.MaxContextRounds ?? -1, Format = RequestFormat.From(assistant) };
         return Configured(root, assistant, globalRules) with { ContextLimit = contextLimit };
     }
 
@@ -91,7 +110,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { tools.Clear(); }
-        return new(PrefixSource.Configured, template, tools, Model: assistant.Configuration.ModelId, MaxContextRounds: assistant.MaxContextRounds,
+        return new(PrefixSource.Configured, template, tools, Model: assistant.Configuration.ModelId, MaxContextRounds: assistant.MaxContextRounds, Format: RequestFormat.From(assistant),
             Note: Tr.Of("尚未观察到本会话的生成请求，按当前助手的提示模板与已启用工具估算；模板中的占位符（如技能目录）未展开。",
                 "No request has been observed for this chat yet. Estimated from the assistant's prompt template and enabled tools; placeholders such as the skill catalog are not expanded."));
     }
@@ -150,8 +169,8 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                 command.Parameters.AddWithValue("$chat", chat.ToString("N"));
                 using var row = command.ExecuteReader();
                 if (!row.Read()) return null;
-                return new(PrefixSource.Stored, null, [], row.GetInt32(1) + row.GetInt32(2), row.GetInt32(3), row.GetInt32(4), row.IsDBNull(0) ? null : row.GetString(0),
-                    Tr.Of("使用上次生成时保存的计数；提示词与工具正文不落盘，重新对话后可再次浏览。", "Using counts saved at the last generation. Prompt and tool text is never stored; it becomes browsable again after the next request."));
+                return new(PrefixSource.Stored, null, [], row.GetInt32(1), row.GetInt32(3), row.GetInt32(4), row.IsDBNull(0) ? null : row.GetString(0),
+                    Tr.Of("使用上次生成时保存的计数；提示词与工具正文不落盘，重新对话后可再次浏览。", "Using counts saved at the last generation. Prompt and tool text is never stored; it becomes browsable again after the next request."), SkillTokens: row.GetInt32(2));
             }
             catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidCastException) { return null; }
         }

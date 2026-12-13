@@ -12,20 +12,26 @@ namespace Posyra.ContextInsight.Core;
 /// </summary>
 internal sealed class TokenCounter
 {
-    /// <summary>Longer texts are sampled; their density is extrapolated to the full length.</summary>
-    internal const int ExactLimit = 240_000;
-    private const int SampleLength = 48_000;
-    private sealed class Entry { public long Stamp; public int Tokens; }
+    // Most tool outputs are already bounded by the host. Count their complete visible text.
+    // Only pathological unbounded content is sampled, at distributed positions rather than just the ends.
+    internal const int ExactLimit = 2_000_000;
+    private const int SampleLength = 32_768, Samples = 12;
+    private sealed class Entry { public long? Stamp; public int Tokens; }
     private readonly ConditionalWeakTable<object, Entry> _cache = new();
 
     public static int Count(string? text)
     {
         if (string.IsNullOrEmpty(text)) return 0;
         if (text.Length <= ExactLimit) return TokenHelper.EstimateTokenCount(text);
-        // Head and tail samples bound the cost for megabyte tool outputs.
-        var head = TokenHelper.EstimateTokenCount(text.AsSpan(0, SampleLength));
-        var tail = TokenHelper.EstimateTokenCount(text.AsSpan(text.Length - SampleLength));
-        return (int)Math.Min(int.MaxValue, (long)Math.Ceiling((head + tail) / (2d * SampleLength) * text.Length));
+        var total = 0L;
+        for (var i = 0; i < Samples; i++)
+        {
+            var start = (int)((long)(text.Length - SampleLength) * i / (Samples - 1));
+            if (start > 0 && char.IsLowSurrogate(text[start])) start--;
+            var length = char.IsHighSurrogate(text[start + SampleLength - 1]) ? SampleLength - 1 : SampleLength;
+            total += TokenHelper.EstimateTokenCount(text.AsSpan(start, length));
+        }
+        return (int)Math.Min(int.MaxValue, Math.Ceiling((double)total / (Samples * SampleLength) * text.Length));
     }
 
     /// <summary>Counts an immutable or versioned source once per stamp.</summary>
@@ -34,23 +40,28 @@ internal sealed class TokenCounter
         var entry = _cache.GetOrCreateValue(key);
         lock (entry)
         {
-            if (entry.Stamp == stamp + 1) return entry.Tokens;
+            if (entry.Stamp == stamp) return entry.Tokens;
             entry.Tokens = Count(text());
-            entry.Stamp = stamp + 1; // zero means never counted
+            entry.Stamp = stamp;
             return entry.Tokens;
         }
     }
 
     public int Count(ChatTextBuffer buffer) => buffer.Length == 0 ? 0 : Count(buffer, buffer.Version, () => buffer.CaptureSnapshot().Text);
 
-    public int CountText(object key, string? text) => string.IsNullOrEmpty(text) ? 0 : Count(key, text.Length, () => text);
+    public int CountText(object key, string? text) => string.IsNullOrEmpty(text) ? 0 : Count(key, ((long)text.Length << 32) | (uint)StringComparer.Ordinal.GetHashCode(text), () => text);
 
     /// <summary>Compact JSON of tool arguments, written without the shared serializer cache.</summary>
     public static string Json(IReadOnlyDictionary<string, object?>? arguments)
     {
         if (arguments is null || arguments.Count == 0) return "{}";
+        return JsonValue(arguments);
+    }
+
+    public static string JsonValue(object? value)
+    {
         var sb = new StringBuilder(128);
-        Write(sb, arguments, 0);
+        Write(sb, value, 0);
         return sb.ToString();
     }
 
@@ -65,6 +76,8 @@ internal sealed class TokenCounter
                 try { sb.Append(e.ValueKind == JsonValueKind.Undefined ? "null" : e.GetRawText()); }
                 catch (ObjectDisposedException) { sb.Append("null"); }
                 break;
+            case double d when !double.IsFinite(d):
+            case float f when !float.IsFinite(f): sb.Append("null"); break;
             case sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
                 sb.Append(((IFormattable)value).ToString(null, System.Globalization.CultureInfo.InvariantCulture)); break;
             case IEnumerable<KeyValuePair<string, object?>> map when depth < 16:

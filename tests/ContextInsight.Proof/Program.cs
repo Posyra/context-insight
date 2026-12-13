@@ -67,6 +67,7 @@ try
         Check(Math.Abs(raw.Timing.Total - (raw.Timing.Waiting + raw.Timing.Thinking + raw.Timing.Answering + raw.Timing.ToolArgs + raw.Timing.ToolRuns + raw.Timing.Other)) < 1e-6 && raw.Timing.Total > 0, "timing partitions add up");
         Check(Fmt.Tokens(12_345, true) == "12.3k" && Fmt.Tokens(1_234_567, true) == "1.23M" && Fmt.Percent(0.0004) == "<0.1%" && Fmt.Duration(75) == "1m15s" && Fmt.Usd(0.0123) == "$0.012", "number formats");
 
+        ProjectionChecks.Run(counter, Check);
         var analysis = Scenario.WithActuals(raw);
         var snapshot = Scenario.Snapshot(analysis);
         Check(snapshot.Insights.Length > 0, $"insights produced ({snapshot.Insights.Length})");

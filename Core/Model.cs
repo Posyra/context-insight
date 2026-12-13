@@ -3,17 +3,17 @@ using System.Collections.Immutable;
 namespace Posyra.ContextInsight.Core;
 
 /// <summary>Fine-grained context categories. Reasoning, Answer and ToolCalls together form the assistant group.</summary>
-internal enum Cat { System = 0, Tools = 1, User = 2, Injected = 3, Skills = 4, Reasoning = 5, Answer = 6, ToolCalls = 7, ToolResults = 8 }
+internal enum Cat { System = 0, Tools = 1, User = 2, Injected = 3, Skills = 4, Reasoning = 5, Answer = 6, ToolCalls = 7, ToolResults = 8, Media = 9, Residual = 10 }
 
 internal enum ItemKind
 {
     PromptSection, SkillCatalog, ToolSchema, UserText, Attachment, Image, Summary, Notice, SkillLoad,
-    Thinking, Answer, ToolCall, ToolResult
+    Thinking, Answer, ToolCall, ToolResult, RetainedUser, ImageReference, RuntimeReminder
 }
 
 internal static class Cats
 {
-    public const int Count = 9;
+    public const int Count = (int)Cat.Residual + 1;
     public static readonly Cat[] All = Enum.GetValues<Cat>();
     public static bool IsAssistant(Cat c) => c is Cat.Reasoning or Cat.Answer or Cat.ToolCalls;
 }
@@ -54,6 +54,7 @@ internal sealed record ContextItem(string Key, Cat Cat, ItemKind Kind, string Ti
     public bool PresentAt(int request) => From <= request && request < To;
     /// <summary>Source label for tool schemas (plugin key), file extension for attachments, and similar chips.</summary>
     public string? Tag { get; init; }
+    public bool IsProtected { get; init; }
 }
 
 /// <summary>Provider-reported usage of the model request matched to a step.</summary>
@@ -134,7 +135,12 @@ internal sealed record PrefixInfo(PrefixSource Source, int SystemTokens, int Ski
     public static readonly PrefixInfo None = new(PrefixSource.Unavailable, 0, 0, 0, 0, null, null);
 }
 
-internal sealed record AnalysisCoverage(int Nodes, int Unloaded, int Unmeasured, int Images, bool RoundLimited);
+internal sealed record AnalysisCoverage(int Nodes, int Unloaded, int Unmeasured, int Images, bool RoundLimited)
+{
+    public int ProtectedBlocks { get; init; }
+    public int OmittedReasoning { get; init; }
+    public int OffloadedImages { get; init; }
+}
 
 /// <summary>The complete immutable reading of one conversation branch.</summary>
 internal sealed record SessionAnalysis(Guid ChatId, string Title, DateTimeOffset At, long Revision,
