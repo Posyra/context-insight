@@ -69,6 +69,8 @@ internal sealed class RingView : LiveSurface
     private readonly ContextCard _context = new(true);
     private readonly TimelineChart _recent = new() { Compact = true, Height = 46 };
     private readonly Border _counts = new(), _recentCard;
+    private readonly Button _open;
+    private readonly TextBlock _recentTitle = Text(null, 11.5, K.Muted, FontWeight.Medium, true);
     private readonly ScrollViewer _scroll;
     private object? _countKey, _recentKey;
     private int _first;
@@ -76,9 +78,9 @@ internal sealed class RingView : LiveSurface
     public RingView(SessionEngine engine) : base(engine)
     {
         Root.Named("Ring");
-        var open = Action(Tr.Of("打开洞察", "Open insights"), "Ghost", TablerIconKind.LayoutSidebarRight);
-        open.Click += (_, _) => Engine.Navigate("overview");
-        _recentCard = Card(Col(6, Cols("*,Auto", 6, Text(Tr.Of("最近 20 步的上下文增量", "Context growth, last 20 steps"), 11.5, K.Muted, FontWeight.Medium), open), _recent), 12);
+        _open = Action(Tr.Of("打开洞察", "Open insights"), "Ghost", TablerIconKind.LayoutSidebarRight);
+        _open.Click += (_, _) => Engine.Navigate("overview");
+        _recentCard = Card(Col(6, Cols("*,Auto", 6, _recentTitle, _open), _recent), 12);
         _recent.Picked += i => Engine.InspectStep(_first + i);
         _scroll = Scroll(Col(8, _context.Root, _recentCard, _counts));
         _scroll.MaxHeight = 560;
@@ -92,32 +94,36 @@ internal sealed class RingView : LiveSurface
     {
         var a = s.Analysis;
         _context.Update(s, Engine.Settings.WarningPercent);
-        _first = Math.Max(0, a.Steps.Length - 20);
-        var recentKey = (a.ChatId, a.Steps, Palette.Accessible);
+        var settings = Engine.Settings;
+        _first = Math.Max(0, a.Steps.Length - settings.RecentSteps);
+        _open.IsVisible = settings.ShowSidebar;
+        _recentCard.IsVisible = settings.ShowRingTrend && a.Steps.Length > 0;
+        _counts.IsVisible = settings.ShowRingActivity;
+        var n = a.Steps.Length - _first;
+        _recentTitle.Text = Tr.Of($"最近 {n} 步增量", $"Last {n} steps");
+        _recent.IsHitTestVisible = Engine.CanNavigate("timeline");
+        var recentKey = (a.ChatId, a.Steps, Palette.Accessible, _first);
         if (!recentKey.Equals(_recentKey))
         {
             _recentKey = recentKey;
-            _recentCard.IsVisible = a.Steps.Length > 0;
             var first = _first;
             _recent.TipOf = i => { var step = a.Steps[first + i]; return $"{Shared.StepName(a, step.Index)}\nΔ {Fmt.Signed(step.InputDelta.Total, false)} → ≈{Fmt.Exact(step.InputMix.Total)}"; };
             _recent.Set([.. a.Steps.Skip(first).Select(x => new TimelineBar(string.Empty, x.InputDelta, null, [], x.Turn))], true);
         }
-        var countKey = (a.ChatId, a.ToolCalls, a.Commands.Length, a.Files.Length, a.SkillLoads, a.Agents.Length, a.Events.Length);
+        var countKey = (a.ChatId, a.ToolCalls, a.Commands.Length, a.Files.Length, a.SkillLoads, a.Agents.Length, a.Events.Length, settings.ShowTools, settings.ShowActivity, settings.ShowSidebar, settings.ShowFleet);
         if (countKey.Equals(_countKey)) return;
         _countKey = countKey;
         var chips = Wrap(5);
         void Add(string text, Color color, TablerIconKind icon, string target)
         {
             var chip = Chip(text, color, icon);
-            chip.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
-            chip.PointerPressed += (_, _) => Engine.Navigate(target);
-            chips.Children.Add(chip);
+            chips.Children.Add(Engine.CanNavigate(target) ? Clickable(chip, () => Engine.Navigate(target), 1, text) : chip);
         }
-        Add(Tr.Of($"工具 {a.ToolCalls}", $"{a.ToolCalls} tools"), Palette.Amber, TablerIconKind.Tool, "activity:tools");
+        if (settings.ShowTools) Add(Tr.Of($"工具 {a.ToolCalls}", $"{a.ToolCalls} tools"), Palette.Amber, TablerIconKind.Tool, "activity:tools");
         Add(Tr.Of($"命令 {a.Commands.Length}", $"{a.Commands.Length} commands"), Palette.Slate, TablerIconKind.Terminal2, "activity:commands");
         Add(Tr.Of($"文件 {a.Files.Length}", $"{a.Files.Length} files"), Palette.Green, TablerIconKind.Files, "activity:files");
         if (a.SkillLoads > 0) Add(Tr.Of($"技能 {a.SkillLoads}", $"{a.SkillLoads} skills"), Palette.Orange, TablerIconKind.Book2, "activity:events");
-        if (a.Agents.Length > 0) Add(Tr.Of($"子代理 {a.Agents.Length}", $"{a.Agents.Length} subagents"), Palette.Indigo, TablerIconKind.Robot, "fleet");
+        if (settings.ShowFleet && a.Agents.Length > 0) Add(Tr.Of($"子代理 {a.Agents.Length}", $"{a.Agents.Length} subagents"), Palette.Indigo, TablerIconKind.Robot, "fleet");
         if (a.Events.Length > 0) Add(Tr.Of($"事件 {a.Events.Length}", $"{a.Events.Length} events"), Palette.Red, TablerIconKind.Bolt, "activity:events");
         _counts.Child = chips;
     }
@@ -131,7 +137,7 @@ internal sealed class FooterView : LiveSurface
     private readonly TablerIcon _chevron = Icon(TablerIconKind.ChevronDown, 12);
     private readonly Border _detail = new() { IsVisible = false, Margin = new Thickness(0, 6, 0, 2) };
     private readonly Border _pill;
-    private bool _open;
+    private bool _open, _initialized;
     private object? _key, _detailKey;
 
     public FooterView(SessionEngine engine, Guid assistantNode) : base(engine)
@@ -170,7 +176,14 @@ internal sealed class FooterView : LiveSurface
             return;
         }
         _pill.IsEnabled = true; _chevron.IsVisible = true;
-        var key = (steps[^1], steps.Length, settings.ShowCache, settings.ShowCostEstimates, settings.ShowPerformance, settings.ShowTools, settings.ShowReasoning, settings.ShowSidebar, Fmt.Compact, Palette.Accessible);
+        if (!_initialized)
+        {
+            _initialized = true;
+            _open = settings.ExpandFooters;
+            _detail.IsVisible = _open;
+            if (_open) _chevron.RenderTransform = TransformOperations.Parse("rotate(180deg)");
+        }
+        var key = (steps[^1], steps.Length, settings.ShowCache, settings.ShowCostEstimates, settings.ShowPerformance, settings.ShowTools, settings.ShowReasoning, settings.ShowSidebar, settings.ShowTimeline, settings.ShowBrowser, settings.ShowFooterChart, Fmt.Compact, Palette.Accessible);
         if (!key.Equals(_key))
         {
             _key = key;
@@ -186,7 +199,11 @@ internal sealed class FooterView : LiveSurface
             {
                 parts.Add(Fmt.Duration(steps.Sum(x => (x.Seconds ?? 0) + x.ToolSeconds)));
                 var timed = steps.Where(x => x.Actual is { Output: > 0, GenerationSeconds: > 0.05 }).ToArray();
-                if (timed.Length > 0) parts.Add(Fmt.Rate(timed.Sum(x => (double)x.Actual!.Output!.Value) / timed.Sum(x => x.Actual!.GenerationSeconds!.Value)));
+                if (timed.Length > 0)
+                {
+                    var rate = timed.Sum(x => (double)x.Actual!.Output!.Value) / timed.Sum(x => x.Actual!.GenerationSeconds!.Value);
+                    if (rate <= 1000) parts.Add(Fmt.Rate(rate));
+                }
             }
             if (settings.ShowCostEstimates && steps.Any(x => x.UsdCost.HasValue)) parts.Add(Fmt.Usd(steps.Sum(x => x.UsdCost ?? 0)));
             _summary.Text = string.Join("  ·  ", parts);
@@ -215,22 +232,24 @@ internal sealed class FooterView : LiveSurface
         if (settings.ShowCostEstimates && steps.Any(x => x.UsdCost.HasValue)) Tile(Tr.Of("费用", "Cost"), Fmt.Usd(steps.Sum(x => x.UsdCost ?? 0)), Tr.Of("估算", "estimated"), Palette.Green);
 
         var body = Col(8, tiles);
-        if (steps.Length > 1)
+        if (settings.ShowFooterChart && steps.Length > 1)
         {
-            var chart = new TimelineChart { Compact = true, Height = 44 };
+            var chart = new TimelineChart { Compact = true, Height = 48, IsHitTestVisible = Engine.CanNavigate("timeline") };
             chart.TipOf = i => $"{Shared.StepName(a, steps[i].Index)}\nΔ {Fmt.Signed(steps[i].InputDelta.Total, false)} · {steps[i].ResponseBrief}";
             chart.Picked += i => Engine.InspectStep(steps[i].Index);
             chart.Set([.. steps.Select(x => new TimelineBar(string.Empty, x.InputDelta, null, [], x.Turn))], true);
-            body.Children.Add(Col(3, Text(Tr.Of("逐步增量（点击柱子在侧栏定位）", "Per-step growth (click a bar to locate it)"), 10.5, K.Muted), chart));
+            body.Children.Add(Col(3, Text(Engine.CanNavigate("timeline") ? Tr.Of("逐步增量 · 点击查看请求", "Growth · select a request") : Tr.Of("逐步增量", "Growth"), 11, K.Muted, wrap: true), chart));
         }
         var bar = new StackBar(8);
         bar.Set(Shared.Parts(last.InputMix));
-        body.Children.Add(bar);
+        if (settings.ShowFooterChart) body.Children.Add(bar);
         var locate = Action(Tr.Of("在时间线中查看", "View in timeline"), "Ghost", TablerIconKind.ArrowRight);
         locate.Click += (_, _) => Engine.InspectStep(last.Index);
         var browse = Action(Tr.Of("浏览上下文", "Browse context"), "Ghost", TablerIconKind.ListDetails);
         browse.Click += (_, _) => Engine.Navigate($"browser:{last.Index}");
-        if (settings.ShowSidebar) body.Children.Add(Wrap(4, locate, browse));
+        locate.IsVisible = Engine.CanNavigate("timeline");
+        browse.IsVisible = Engine.CanNavigate("browser");
+        if (locate.IsVisible || browse.IsVisible) body.Children.Add(Wrap(4, locate, browse));
         return Card(body, 12).Named("TurnDetail");
     }
 }

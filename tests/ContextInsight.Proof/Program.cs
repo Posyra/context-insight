@@ -168,6 +168,14 @@ try
             var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
             var zip = Path.GetFullPath($"bin/Release/net11.0/posyra.context-insight-{version}.zip");
             var originalHome = MountChecks.Home(host).Content;
+            var speech = Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_SPEECH_PACKAGE");
+            if (!string.IsNullOrEmpty(speech))
+            {
+                var speechLoad = await host.ModManager.ImportZipAsync(speech);
+                if (!host.Mods.IsAvailable("everywhere.speech")) speechLoad = await host.ModManager.SetEnabledAsync("everywhere.speech", true);
+                Check(host.Mods.IsAvailable("everywhere.speech"), $"official speech mod activates ({speechLoad.Status})");
+                foreach (var diag in speechLoad.Diagnostics) Console.WriteLine($"      {diag.Code}: {diag.Detail}");
+            }
             var imported = await ((Everywhere.Modding.IModManager)host.ModManager).ImportZipAsync(zip);
             Check(host.Mods.IsAvailable("posyra.context-insight"), $"packaged mod activates in the test host ({imported})");
             await MountChecks.RunAsync(host, originalHome, Check);
@@ -190,6 +198,19 @@ try
             Check(Has("ContextInsightDrawer"), "drawer is mounted in the chat window");
             Check(Has("ContextInsightOpen"), "title-bar entry is mounted");
             Check(Has("ContextInsightTurn"), "reply footers are mounted");
+            var input = chat.FindControl<Everywhere.Views.ChatInputArea>("ChatInputArea")!;
+            var trailing = (Panel)input.TrailingContent!;
+            var nativeRing = trailing.Children.OfType<Button>().SingleOrDefault(button => button.Flyout is Avalonia.Controls.Flyout);
+            var speechButton = trailing.Children.FirstOrDefault(c => c.GetType().Name == "SpeechRecognitionButton");
+            Check(nativeRing?.Content is StackPanel && nativeRing.Flyout is Flyout { Content: StackPanel popup } && popup.Children.Any(c => c.Name == "ContextInsightRing"),
+                "the native context button owns the enhanced ring and preserves its flyout");
+            if (!string.IsNullOrEmpty(speech))
+                Check(speechButton is not null && nativeRing is not null && trailing.Children.IndexOf(speechButton) > trailing.Children.IndexOf(nativeRing),
+                    "the official dictation control stays between the enhanced ring and composer actions");
+            var neighbor = new Button { Content = "Other mod", Width = 48 };
+            trailing.Children.Insert(0, neighbor);
+            await MountChecks.CheckChatSettingsAsync(host, chat, Check);
+            Check(ReferenceEquals(input.TrailingContent, trailing) && trailing.Children[0] == neighbor, "ring toggles keep the host panel and other mod controls");
             var size = new PixelSize((int)Math.Max(chat.Bounds.Width, chat.ClientSize.Width), (int)Math.Max(chat.Bounds.Height, chat.ClientSize.Height));
             using (var bitmap = new RenderTargetBitmap(size, new Vector(96, 96)))
             {
@@ -200,9 +221,13 @@ try
             await NavigationChecks.RunAsync(host, chat, Check);
             var unloaded = await host.ModManager.SetEnabledAsync("posyra.context-insight", isEnabled: false);
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
+            Check(ReferenceEquals(input.TrailingContent, trailing) && trailing.Children[0] == neighbor && nativeRing?.Content is ShadUI.ProgressRing &&
+                (speechButton is null || trailing.Children.Contains(speechButton)), "unloading restores the host ring and preserves sibling controls");
+            trailing.Children.Remove(neighbor);
             Check(ReferenceEquals(MountChecks.Home(host).Content, originalHome), "unloading restores the same Home control tree");
             Check(!Has("ContextInsightDrawer") && !Has("ContextInsightOpen") && !Has("ContextInsightTurn"), "disabling removes every mounted surface");
-            Check(unloaded.Status.ToString() is "Applied" or "RestartRequired", $"unload status {unloaded.Status}; restart required: {host.ModManager.IsRestartRequired}");
+            foreach (var diagnostic in unloaded.Diagnostics) Console.WriteLine($"      {diagnostic.Code}: {diagnostic.Detail}");
+            Check(unloaded.Status.ToString() == "Applied", $"unload status {unloaded.Status}; restart required: {host.ModManager.IsRestartRequired}");
             chat.Close();
         }
     }, new ModTestHostOptions { IsOnlyDevMods = true, ShouldAutoLoadStagedMods = false });

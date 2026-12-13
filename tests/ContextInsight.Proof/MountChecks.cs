@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Everywhere.Chat.Plugins;
 using Everywhere.Configuration;
 using Everywhere.I18N;
 using Everywhere.Modding.Testing;
@@ -41,5 +43,35 @@ internal static class MountChecks
         await SetAsync("ShowDashboard", true);
         await SetAsync("ReplaceHome", true);
         check(Replaced() && Separate() == 0, "turning replacement back on removes the standalone route");
+    }
+
+    public static async Task CheckChatSettingsAsync(IModTestContext host, ChatWindow chat, Action<bool, string> check)
+    {
+        var registry = host.Services.GetRequiredService<IModSettingsRegistry>();
+        var items = ((SettingsItemsControl)registry.CreateView("posyra.context-insight")!).ItemsSource!.OfType<SettingsGroupItem>()
+            .SelectMany(g => g.Children ?? []).ToArray();
+        async Task SetAsync(string name, bool value)
+        {
+            var item = items.Single(i => i.HeaderKey is DynamicLocaleKey { Key: string key } && key == "ContextInsight_" + name);
+            item.SetCurrentValue(SettingsItem.ValueProperty, value);
+            for (var pass = 0; pass < 3; pass++) { await host.DrainUIAsync(); await Task.Delay(35); }
+        }
+        var plugins = host.Services.GetRequiredService<IChatPluginManager>();
+        bool HasTool() => plugins.NativePlugins.Any(p => p.GetType().Name == "InspectContextPlugin");
+        bool Has(string name) => chat.GetVisualDescendants().OfType<Control>().Any(c => c.Name == name);
+        await SetAsync("EnhanceRing", false);
+        var panel = (Panel)chat.FindControl<ChatInputArea>("ChatInputArea")!.TrailingContent!;
+        check(panel.Children.OfType<Button>().Any(c => c.Content is ShadUI.ProgressRing), "ring enhancement can be disabled independently");
+        await SetAsync("EnhanceRing", true);
+        await SetAsync("ShowSidebar", false);
+        check(!Has("ContextInsightDrawer") && !Has("ContextInsightOpen") && Has("ContextInsightTurn"), "sidebar removal preserves footers");
+        await SetAsync("ShowSidebar", true);
+        await SetAsync("ShowFooters", false);
+        check(Has("ContextInsightDrawer") && !Has("ContextInsightTurn"), "disabling reply statistics restores native footer slots");
+        await SetAsync("ShowFooters", true);
+        await SetAsync("EnableAssistantTool", false);
+        check(!HasTool(), "disabling the assistant tool removes it from discovery");
+        await SetAsync("EnableAssistantTool", true);
+        check(HasTool(), "re-enabling the assistant tool restores its registration");
     }
 }

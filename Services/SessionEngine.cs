@@ -100,8 +100,26 @@ internal sealed class SessionEngine
     {
         if (Snapshot.Analysis.Steps.LastOrDefault(s => s.NodeId == assistantNode) is { } step) InspectStepRequested?.Invoke(step.Index);
     }
-    public void InspectStep(int index) => InspectStepRequested?.Invoke(index);
-    public void Navigate(string target) => NavigateRequested?.Invoke(target);
+    public void InspectStep(int index)
+    {
+        if (Settings.ShowSidebar && Settings.ShowTimeline) InspectStepRequested?.Invoke(index);
+    }
+
+    public bool CanNavigate(string target)
+    {
+        if (!Settings.ShowSidebar) return false;
+        return target.Split(':', 2)[0] switch
+        {
+            "overview" => true, "timeline" => Settings.ShowTimeline, "browser" => Settings.ShowBrowser,
+            "activity" => Settings.ShowActivity && (target != "activity:tools" || Settings.ShowTools),
+            "fleet" => Settings.ShowFleet, "diagnostics" => Settings.ShowDiagnostics, _ => false
+        };
+    }
+
+    public void Navigate(string target)
+    {
+        if (CanNavigate(target)) NavigateRequested?.Invoke(target);
+    }
 
     public void Start()
     {
@@ -124,7 +142,13 @@ internal sealed class SessionEngine
     {
         if (e.PropertyName is nameof(IChatContextManager.Current) or nameof(IChatContextManager.CurrentMetadata)) OnUi(SelectCurrent);
     }
-    private void SettingsChanged(object? sender, PropertyChangedEventArgs e) => OnUi(() => { _nextRead = default; Publish(); });
+    private void SettingsChanged(object? sender, PropertyChangedEventArgs e) => OnUi(() =>
+    {
+        if (e.PropertyName is nameof(InsightSettings.SavePrefixCounts) or nameof(InsightSettings.EstimateImages))
+            Interlocked.Exchange(ref _dirty, 1);
+        if (e.PropertyName == nameof(InsightSettings.RefreshSeconds)) _nextRead = default;
+        Publish();
+    });
     private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (_stopped || e.Property != Visual.IsVisibleProperty) return;
@@ -266,10 +290,12 @@ internal sealed class SessionEngine
         var history = _history is { } h && h.ChatId == root?.Data.Metadata.Id ? h : null;
         var analysis = UsageReconciliation.Match(_latest, history, _rates, out var cost);
         _merged = true;
-        var insights = analysis.Steps.Length > 0 || analysis.Current.Total > 0 ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent) : [];
+        var reading = WindowReading.Resolve(analysis, window, Settings.UseHistoryMeasurement);
+        var insights = Settings.ShowHints && (analysis.Steps.Length > 0 || analysis.Current.Total > 0)
+            ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent, reading) : [];
         var title = root?.Data.Metadata.ActualTopic ?? string.Empty;
         Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, cost,
-            _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _notice, ++_version);
+            _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _notice, ++_version) { Reading = reading };
         Changed?.Invoke();
     }
 

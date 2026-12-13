@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -46,7 +47,21 @@ internal sealed class ChatSurfaces : IDisposable
 
     private void OnOpened(object? sender, EventArgs e) => Configure();
     private void OnLoaded(object? sender, RoutedEventArgs e) => Configure();
-    private void OnSettings(object? sender, PropertyChangedEventArgs e) => _engine.OnUi(Configure);
+    private void OnSettings(object? sender, PropertyChangedEventArgs e) => _engine.OnUi(() =>
+    {
+        if (_disposed) return;
+        if (e.PropertyName is nameof(InsightSettings.ExpandFooters)) UntrackRows();
+        Configure();
+        if (e.PropertyName is nameof(InsightSettings.ShowTimeline) or nameof(InsightSettings.ShowBrowser) or
+            nameof(InsightSettings.ShowActivity) or nameof(InsightSettings.ShowFleet) or nameof(InsightSettings.ShowDiagnostics) or
+            nameof(InsightSettings.ShowTools) or nameof(InsightSettings.ShowPerformance) or nameof(InsightSettings.ShowCache) or
+            nameof(InsightSettings.ShowReasoning) or nameof(InsightSettings.ShowCostEstimates) or nameof(InsightSettings.AllowContentPreview) or
+            nameof(InsightSettings.ShowPolicyEditor) or nameof(InsightSettings.AllowReportExport) or nameof(InsightSettings.ShowCompactAction) or
+            nameof(InsightSettings.DefaultTab) or nameof(InsightSettings.BrowserPreviewChars) or nameof(InsightSettings.ShowEmptyCategories) or
+            nameof(InsightSettings.RecentSteps) or nameof(InsightSettings.EnableAnimations) or nameof(InsightSettings.UseAccessiblePalette) or
+            nameof(InsightSettings.CompactNumbers))
+            _drawer?.RecreateSidebar(e.PropertyName == nameof(InsightSettings.DefaultTab));
+    });
 
     public void Rebuild()
     {
@@ -80,9 +95,12 @@ internal sealed class ChatSurfaces : IDisposable
             var input = _window.FindControl<ChatInputArea>("ChatInputArea");
             if (_ring is not null && !_ring.IsMounted(input?.TrailingContent as Panel)) { _ring.Dispose(); _ring = null; }
             if (_ring is null && input?.TrailingContent is Panel trailing &&
-                trailing.Children.OfType<Button>().FirstOrDefault(b => b.Content is ProgressRing && b.Flyout is Flyout) is { } button &&
+                trailing.Children.OfType<Button>().FirstOrDefault(b => b.Content is ProgressRing &&
+                    b.Classes.Contains("Rounded") && b.Flyout is Flyout { Content: StackPanel flyout } &&
+                    flyout.Children.OfType<Button>().Any(c => ReferenceEquals(c.Command, _window.ViewModel.CompactContextCommand) ||
+                        c.Command is null && c.Classes.Contains("Secondary") && c.Classes.Contains("Compact"))) is { } button &&
                 button.Flyout is Flyout { Content: StackPanel panel })
-                _ring = new RingPanel(_window, button, panel, _engine);
+                _ring = new RingPanel(_window, input, trailing, button, panel, _engine);
         }
         else { _ring?.Dispose(); _ring = null; }
 
@@ -145,13 +163,13 @@ internal sealed class ChatSurfaces : IDisposable
         private readonly DockPanel _history;
         private readonly Grid _wrapper = new() { Name = "ContextInsightDrawer", RowDefinitions = new("Auto,*") };
         private readonly Border _historySlot = new();
-        private readonly SidebarView _sidebar;
+        private SidebarView _sidebar;
         private readonly SessionEngine _engine;
         private readonly Segmented _mode;
         private readonly Button _open = new() { Name = "ContextInsightOpen", FontSize = 12 };
         private readonly ToggleButton _historyButton;
         private readonly Panel? _tools;
-        private IDisposable? _widthLease, _modeLease, _responsiveLease, _contentWidthLease;
+        private IDisposable? _widthLease, _modeLease, _responsiveLease, _maxWidthLease;
         private int _width, _appliedWidth;
         private bool _showInsights = true, _firstOpen = true;
 
@@ -165,8 +183,6 @@ internal sealed class ChatSurfaces : IDisposable
             _engine.NavigateRequested += RevealTarget;
             UpdateBackdrop(null, EventArgs.Empty);
             _window.ActualThemeVariantChanged += UpdateBackdrop;
-            // The drawer owns the width and lets the content shrink on a narrow window.
-            _contentWidthLease = _sidebar.Root.SetValue(Layoutable.WidthProperty, double.NaN, BindingPriority.Animation);
             _mode = new Segmented([Tr.Of("上下文洞察", "Insights"), Tr.Of("会话历史", "History")], 0, null, true) { Name = "ContextInsightTab", Margin = new Thickness(12, 10, 12, 4) };
             _mode.Changed += ModeChanged;
             _wrapper.Children.Add(_mode);
@@ -198,7 +214,7 @@ internal sealed class ChatSurfaces : IDisposable
             if (!_firstOpen) return;
             _firstOpen = false;
             // Keep the native narrow overlay closed on very small windows; the title button opens it.
-            if (_window.ClientSize.Width >= 860) _historyButton.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+            if (_engine.Settings.AutoOpenSidebar && _window.ClientSize.Width >= 860) _historyButton.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
         }
 
         private void ModeChanged(int index) => SetMode(index == 0);
@@ -229,6 +245,16 @@ internal sealed class ChatSurfaces : IDisposable
             UpdateWidth();
         }
 
+        public void RecreateSidebar(bool useDefaultTab)
+        {
+            var current = _sidebar.SelectedTab;
+            _wrapper.Children.Remove(_sidebar.Root);
+            _sidebar.Dispose();
+            _sidebar = new SidebarView(_engine, useDefaultTab ? null : current);
+            _sidebar.Root.IsVisible = _showInsights;
+            _wrapper.Children.Add(_sidebar.Root.At(0, 1));
+        }
+
         private void UpdateWidth()
         {
             var available = _window.ClientSize.Width;
@@ -236,9 +262,11 @@ internal sealed class ChatSurfaces : IDisposable
             if (_appliedWidth != width)
             {
                 _widthLease?.Dispose(); _widthLease = null; _appliedWidth = width;
+                _maxWidthLease?.Dispose(); _maxWidthLease = null;
+                if (width > _drawer.DrawerMaxWidth) _maxWidthLease = _drawer.SetValue(Drawer.DrawerMaxWidthProperty, (double)width, BindingPriority.Animation);
                 if (width > 0) _widthLease = _drawer.SetValue(Drawer.DrawerWidthProperty, (double)width, BindingPriority.Animation);
             }
-            if (_showInsights && available is > 0 and < 860)
+            if (_showInsights && available > 0 && available < Math.Max(860, width + 500))
             {
                 _responsiveLease ??= _drawer.SetValue(ResponsiveDrawer.ResponsiveWidthProperty, 0d, BindingPriority.Animation);
                 _modeLease ??= _drawer.SetValue(Drawer.DisplayModeProperty, DrawerDisplayMode.Overlay, BindingPriority.Animation);
@@ -267,7 +295,7 @@ internal sealed class ChatSurfaces : IDisposable
             _mode.Changed -= ModeChanged;
             _open.Click -= OpenInsights;
             _tools?.Children.Remove(_open);
-            _widthLease?.Dispose(); _modeLease?.Dispose(); _responsiveLease?.Dispose(); _contentWidthLease?.Dispose();
+            _widthLease?.Dispose(); _modeLease?.Dispose(); _responsiveLease?.Dispose(); _maxWidthLease?.Dispose();
             if (ReferenceEquals(_border.Child, _wrapper)) { _border.Child = null; _historySlot.Child = null; _border.Child = _history; }
             _wrapper.Children.Clear();
             _sidebar.Dispose();
@@ -279,12 +307,14 @@ internal sealed class ChatSurfaces : IDisposable
         private readonly ChatWindow _window;
         private readonly SessionEngine _engine;
         private readonly Button _button;
+        private readonly ChatInputArea _input;
+        private readonly Panel _trailing;
         private readonly StackPanel _popup;
         private readonly ProgressRing _native;
         private readonly Grid _glyph = new() { Width = 27, Height = 27, IsHitTestVisible = false };
         private readonly DonutChart _inner = new(17) { Thickness = 0.2, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         private readonly StackPanel _pill = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        private readonly TextBlock _percent = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _percent = Kit.Num(null, 11, FontWeight.Medium).Named("RingPercent");
         private readonly RingView _view;
         private readonly List<IDisposable> _leases = [];
         private IDisposable? _width;
@@ -294,13 +324,17 @@ internal sealed class ChatSurfaces : IDisposable
         public bool IsMounted(Panel? trailing) => trailing?.Children.Contains(_button) == true &&
             ReferenceEquals(_button.Content, _pill) && ReferenceEquals((_button.Flyout as Flyout)?.Content, _popup) && _popup.Children.Contains(_view.Root);
 
-        public RingPanel(ChatWindow window, Button button, StackPanel popup, SessionEngine engine)
+        public RingPanel(ChatWindow window, ChatInputArea input, Panel trailing, Button button, StackPanel popup, SessionEngine engine)
         {
+            _input = input; _trailing = trailing;
             _window = window; _button = button; _popup = popup; _engine = engine; _native = (ProgressRing)button.Content!;
             _view = new RingView(engine);
             _view.Root.Name = "ContextInsightRing";
-            foreach (var old in popup.Children.OfType<TextBlock>())
+            // Only the host's leading description block is replaced. Preserve any contributed actions.
+            foreach (var old in popup.Children.TakeWhile(c => c is TextBlock).OfType<TextBlock>().Take(8))
                 _leases.Add(old.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation)!);
+            _trailing.Children.CollectionChanged += TrailingChanged;
+            _input.SizeChanged += Resized;
             Resize(window.ClientSize);
             window.SizeChanged += Resized;
             _leases.Add(button.SetValue(Layoutable.WidthProperty, double.NaN, BindingPriority.Animation)!);
@@ -316,6 +350,17 @@ internal sealed class ChatSurfaces : IDisposable
         }
 
         private void Resized(object? sender, SizeChangedEventArgs e) => Resize(_window.ClientSize);
+        private void TrailingChanged(object? sender, NotifyCollectionChangedEventArgs e) => FitComposer();
+
+        private void FitComposer()
+        {
+            var available = _input.Bounds.Width > 0 ? _input.Bounds.Width : _window.ClientSize.Width;
+            // Speech inserts its button immediately before the native send/stop slots. Never replace
+            // TrailingContent or reserve an absolute screen position for the ring.
+            var extras = _trailing.Children.Where(c => c.IsVisible && !ReferenceEquals(c, _button))
+                .Sum(c => Math.Max(32, c.DesiredSize.Width));
+            _percent.IsVisible = _engine.Settings.ShowRingPercent && available - extras >= 460;
+        }
 
         private void Resize(Size size)
         {
@@ -327,22 +372,26 @@ internal sealed class ChatSurfaces : IDisposable
                 _width = _popup.SetValue(Layoutable.WidthProperty, width, BindingPriority.Animation);
             }
             _view.SetAvailableHeight(size.Height);
+            FitComposer();
         }
 
         private void Update()
         {
             var s = _engine.Snapshot;
             _percent.Text = Fmt.Percent(s.Occupied);
-            var key = (s.Analysis.Current, Palette.Accessible);
+            FitComposer();
+            var key = (s.Reading.Parts, Palette.Accessible);
             if (_lastMix == key) return;
             _lastMix = key;
-            _inner.Set([.. Cats.All.Where(c => s.Analysis.Current[c] > 0).Select(c => new DonutChart.Slice(Tr.Name(c), s.Analysis.Current[c], Palette.Of(c)))], string.Empty, string.Empty);
+            _inner.Set([.. Cats.All.Where(c => s.Reading.Parts[c] > 0).Select(c => new DonutChart.Slice(Tr.Name(c), s.Reading.Parts[c], Palette.Of(c)))], string.Empty, string.Empty);
         }
 
         public void Dispose()
         {
             _engine.Changed -= Update;
             _window.SizeChanged -= Resized;
+            _input.SizeChanged -= Resized;
+            _trailing.Children.CollectionChanged -= TrailingChanged;
             _popup.Children.Remove(_view.Root);
             _view.Dispose();
             _width?.Dispose();

@@ -16,6 +16,7 @@ internal sealed class ActivityPage : IPage
     private static readonly string[] Keys = ["events", "files", "commands", "tools", "web"];
     private readonly SessionEngine _engine;
     private readonly Segmented _tabs;
+    private readonly int[] _visible;
     private readonly PageHost _host = new();
     private readonly Border[] _sections = [new(), new(), new(), new(), new()];
     private readonly object?[] _keys = new object?[5], _data = new object?[5];
@@ -28,8 +29,10 @@ internal sealed class ActivityPage : IPage
     {
         _engine = engine;
         _fileSort = Math.Clamp(engine.Settings.FileSort, 0, 3);
-        _tabs = new Segmented([Tr.Of("事件", "Events"), Tr.Of("文件", "Files"), Tr.Of("命令", "Commands"), Tr.Of("工具", "Tools"), Tr.Of("网络", "Web")], 0, null, true);
-        _tabs.Changed += i => { _host.Show(_sections[i], 1); Render(); };
+        _visible = engine.Settings.ShowTools ? [0, 1, 2, 3, 4] : [0, 1, 2, 4];
+        string[] labels = [Tr.Of("事件", "Events"), Tr.Of("文件", "Files"), Tr.Of("命令", "Commands"), Tr.Of("工具", "Tools"), Tr.Of("网络", "Web")];
+        _tabs = new Segmented([.. _visible.Select(i => labels[i])], 0, null, true);
+        _tabs.Changed += i => { _host.Show(_sections[_visible[i]], 1); Render(); };
         _host.Show(_sections[0], 0);
         Root = Col(10, _tabs, _host);
     }
@@ -37,15 +40,16 @@ internal sealed class ActivityPage : IPage
     public void ShowSection(string key)
     {
         var index = Array.IndexOf(Keys, key);
-        if (index < 0) return;
-        _tabs.Select(index, false); _host.Show(_sections[index], 1); Render();
+        var position = Array.IndexOf(_visible, index);
+        if (position < 0) return;
+        _tabs.Select(position, false); _host.Show(_sections[index], 1); Render();
     }
 
     public void Update(SessionSnapshot snapshot) { _a = snapshot.Analysis; Render(); }
 
     private void Render()
     {
-        var i = _tabs.Selected;
+        var i = _visible[_tabs.Selected];
         object key = i switch
         {
             0 => _a.Events, 1 => (_a.Files, _fileFilter, _fileSort, _fileQuery), 2 => (_a.Commands, _commandFilter, _commandSort, _commandQuery),

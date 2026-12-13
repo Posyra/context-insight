@@ -140,13 +140,13 @@ internal sealed class TimelinePage : IPage
             Add(Tr.Of($"输出 {Fmt.Tokens(u.Output)}", $"Out {Fmt.Tokens(u.Output)}"), Palette.Pink);
             if (u.Reasoning is > 0 && _engine.Settings.ShowReasoning) Add(Tr.Of($"其中推理 {Fmt.Tokens(u.Reasoning)}", $"Reasoning {Fmt.Tokens(u.Reasoning)}"), Palette.Violet);
             if (_engine.Settings.ShowCache && u.CacheRatio is { } hit) Add(Tr.Of($"缓存 {Fmt.Percent(hit)}", $"Cache {Fmt.Percent(hit)}"), Palette.Teal, Tr.Of("缓存读取 ÷ 本次输入。", "Cache reads ÷ this request's input."));
-            if (u.Throughput is { } speed) Add(Fmt.Rate(speed), Palette.Violet, Tr.Of("输出词元 ÷ 生成时间（首个输出到完成）。", "Output tokens ÷ generation time (first output to completion)."));
-            if (u.TimeToFirstToken is { } wait) Add(Tr.Of($"首字 {Fmt.Duration(wait)}", $"TTFT {Fmt.Duration(wait)}"), Palette.Slate);
+            if (_engine.Settings.ShowPerformance && u.Throughput is { } speed and <= 1000) Add(Fmt.Rate(speed), Palette.Violet, Tr.Of("输出词元 ÷ 生成时间（首个输出到完成）。", "Output tokens ÷ generation time (first output to completion)."));
+            if (_engine.Settings.ShowPerformance && u.TimeToFirstToken is { } wait) Add(Tr.Of($"首字 {Fmt.Duration(wait)}", $"TTFT {Fmt.Duration(wait)}"), Palette.Slate);
             if (u.Retries > 0) Add(Tr.Of($"重试 {u.Retries} 次", $"{u.Retries} retries"), Palette.Amber);
         }
         else Add(Tr.Of($"估算输出 ≈{Fmt.Tokens(s.OutputEstimate)}", $"Est. out ≈{Fmt.Tokens(s.OutputEstimate)}"), Palette.Pink, Tr.Of("统计库中没有与此步匹配的请求记录。", "No request record matched this step."));
-        if (s.Seconds is { } seconds) Add(Tr.Of($"耗时 {Fmt.Duration(seconds)}", $"{Fmt.Duration(seconds)}"), Palette.Slate, Tr.Of("模型活跃时间，不含工具执行与等待确认。", "Model-active time, excluding tool runs and approvals."));
-        if (s.ToolCount > 0) Add(Tr.Of($"工具 {s.ToolCount} · {Fmt.Duration(s.ToolSeconds)}", $"{s.ToolCount} tools · {Fmt.Duration(s.ToolSeconds)}"), Palette.Teal);
+        if (_engine.Settings.ShowPerformance && s.Seconds is { } seconds) Add(Tr.Of($"耗时 {Fmt.Duration(seconds)}", $"{Fmt.Duration(seconds)}"), Palette.Slate, Tr.Of("模型活跃时间，不含工具执行与等待确认。", "Model-active time, excluding tool runs and approvals."));
+        if (_engine.Settings.ShowTools && s.ToolCount > 0) Add(Tr.Of($"工具 {s.ToolCount} · {Fmt.Duration(s.ToolSeconds)}", $"{s.ToolCount} tools · {Fmt.Duration(s.ToolSeconds)}"), Palette.Teal);
         if (s.UsdCost is { } cost && _engine.Settings.ShowCostEstimates) Add(Fmt.Usd(cost), Palette.Green);
         foreach (var flag in s.Flags) Add(Tr.Name(flag), Palette.Of(flag));
 
@@ -154,13 +154,14 @@ internal sealed class TimelinePage : IPage
         var bar = new StackBar(10);
         bar.Set(Shared.Parts(s.InputMix));
         var browse = Action(Tr.Of("浏览此步上下文", "Browse this request"), "Secondary", TablerIconKind.ListDetails);
+        browse.IsVisible = _engine.Settings.ShowBrowser;
         browse.Click += (_, _) => _engine.Navigate($"browser:{index}");
         var title = Cols("*,Auto", 8, Col(1, Text(Shared.StepName(a, index), 13, K.Ink, FontWeight.SemiBold), Text(s.Actual?.Model ?? string.Empty, 11, K.Muted)),
             Row(6, Chip($"Δ {Fmt.Signed(s.InputDelta.Total)}", s.InputDelta.Total >= 0 ? Palette.Green : Palette.Red, strong: true), Text(Fmt.Clock(s.Started), 11, K.Muted)));
         var body = Col(9, title, chips);
-        if (turn is { UserBrief.Length: > 0 }) body.Children.Add(Brief(Tr.Of("用户", "User"), turn.UserBrief));
-        if (s.InBrief.Length > 0) body.Children.Add(Brief(Tr.Of("输入", "In"), s.InBrief));
-        if (s.ResponseBrief.Length > 0) body.Children.Add(Brief(Tr.Of("回复", "Response"), s.ResponseBrief));
+        if (_engine.Settings.AllowContentPreview && turn is { UserBrief.Length: > 0 }) body.Children.Add(Brief(Tr.Of("用户", "User"), turn.UserBrief));
+        if (_engine.Settings.AllowContentPreview && s.InBrief.Length > 0) body.Children.Add(Brief(Tr.Of("输入", "In"), s.InBrief));
+        if (_engine.Settings.AllowContentPreview && s.ResponseBrief.Length > 0) body.Children.Add(Brief(Tr.Of("回复", "Response"), s.ResponseBrief));
         body.Children.Add(bar);
         body.Children.Add(Shared.Legend(s.InputMix, previous));
         if (s.Actual?.Input is { } input)
@@ -190,7 +191,7 @@ internal sealed class TimelinePage : IPage
         var bar = new StackBar(10);
         bar.Set(Shared.Parts(last.InputMix));
         var title = Cols("*,Auto", 8, Text(Tr.Of($"第 {turn.Index + 1} 轮", $"Turn {turn.Index + 1}"), 13, K.Ink, FontWeight.SemiBold), Text(Fmt.Stamp(turn.Started), 11, K.Muted));
-        return Card(Col(9, title, chips, turn.UserBrief.Length > 0 ? Brief(Tr.Of("用户", "User"), turn.UserBrief) : null, bar, Shared.Legend(last.InputMix, before)));
+        return Card(Col(9, title, chips, _engine.Settings.AllowContentPreview && turn.UserBrief.Length > 0 ? Brief(Tr.Of("用户", "User"), turn.UserBrief) : null, bar, Shared.Legend(last.InputMix, before)));
     }
 
     private static Grid Brief(string label, string text)

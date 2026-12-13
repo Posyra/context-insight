@@ -16,7 +16,7 @@ namespace Posyra.ContextInsight.Views;
 /// <summary>Opens any request and lists what it carried, category by category, down to the text of each item.</summary>
 internal sealed class BrowserPage : IPage
 {
-    private const int PageSize = 30, PreviewChars = 12_000;
+    private const int PageSize = 30;
     private readonly SessionEngine _engine;
     private readonly ComboBox _picker = new() { MinHeight = 28, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
     private readonly Segmented _baseline;
@@ -49,7 +49,15 @@ internal sealed class BrowserPage : IPage
         Root = Col(10, head.Enter(0), _list.Enter(1));
     }
 
-    public void ShowRequest(int index) { _request = index >= _analysis.Head ? -1 : index; _key = null; Render(); }
+    public void ShowRequest(int index)
+    {
+        _request = index < 0 || index >= _analysis.Head ? -1 : index;
+        _syncing = true;
+        _picker.SelectedIndex = _request < 0 ? 0 : _analysis.Head - _request;
+        _syncing = false;
+        _key = null;
+        Render();
+    }
 
     public void Update(SessionSnapshot snapshot)
     {
@@ -57,7 +65,7 @@ internal sealed class BrowserPage : IPage
         _analysis = snapshot.Analysis;
         if (previous.Head != _analysis.Head || previous.ChatId != _analysis.ChatId)
         {
-            if (previous.ChatId != _analysis.ChatId) { _request = -1; _openItems.Clear(); _sections.Clear(); _list.Children.Clear(); }
+            if (previous.ChatId != _analysis.ChatId) { _request = -1; _openItems.Clear(); _sections.Clear(); _list.Children.Clear(); Array.Clear(_queries); Array.Fill(_limits, PageSize); }
             _syncing = true;
             var names = new List<string> { Shared.StepName(_analysis, _analysis.Head) };
             for (var i = _analysis.Head - 1; i >= 0; i--) names.Add($"{Shared.StepName(_analysis, i)} · {Fmt.Clock(_analysis.Steps[i].Started)}");
@@ -74,7 +82,7 @@ internal sealed class BrowserPage : IPage
         var request = _request < 0 ? a.Head : Math.Min(_request, a.Head);
         var mix = a.MixAt(request);
         var compare = Baseline(a, request);
-        var key = (a.Items, request, compare, _flat, Palette.Accessible);
+        var key = (a.Items, a.Steps, request, compare, _flat, Palette.Accessible, _engine.Settings.AllowContentPreview, _engine.Settings.ShowEmptyCategories);
         if (key.Equals(_key)) return;
         _key = key;
         var actual = request < a.Head ? a.Steps[request].Actual?.Input : null;
@@ -89,15 +97,21 @@ internal sealed class BrowserPage : IPage
         var baseMix = compare >= 0 ? a.MixAt(compare) : (Mix?)null;
         foreach (var cat in Cats.All)
         {
+            if (cat is Cat.Auxiliary or Cat.Residual) continue;
             var items = present.Where(i => i.Cat == cat).ToArray();
             var added = compare >= 0 ? a.Items.Count(i => i.Cat == cat && i.From > compare && i.From <= request && i.PresentAt(request)) : 0;
             var removed = compare >= 0 ? a.Items.Count(i => i.Cat == cat && i.PresentAt(compare) && !i.PresentAt(request)) : 0;
             var delta = baseMix is { } b ? mix[cat] - b[cat] : 0;
-            var sectionKey = (items.Length, mix[cat], added, removed, delta, request, mix.Total);
+            if (items.Length == 0 && removed == 0 && !_engine.Settings.ShowEmptyCategories)
+            {
+                if (_sections.Remove(cat, out var empty) && empty.View.Root.Parent is Control parent) _list.Children.Remove(parent);
+                continue;
+            }
+            var sectionKey = (items.Length, mix[cat], added, removed, delta, request, mix.Total, a.Revision, a.Items);
             if (_sections.TryGetValue(cat, out var existing) && existing.Key.Equals(sectionKey)) continue;
             var view = Section(cat, items, mix, added, removed, delta);
             if (existing.View is not null) _list.Children[_list.Children.IndexOf(existing.View.Root.Parent as Control ?? existing.View.Root)] = Wrapped(view);
-            else _list.Children.Add(Wrapped(view));
+            else _list.Children.Insert(_sections.Keys.Count(key => key < cat), Wrapped(view));
             _sections[cat] = (view, sectionKey);
         }
 
@@ -117,7 +131,7 @@ internal sealed class BrowserPage : IPage
     {
         var name = Text(Tr.Name(cat), 12.5, K.Ink, FontWeight.SemiBold);
         var count = Text(Tr.Of($"{items.Length} 项", $"{items.Length} items"), 11, K.Muted);
-        var left = Row(6, Dot(Palette.Of(cat), 9, 3), name, count);
+        var left = Wrap(5, Dot(Palette.Of(cat), 9, 3), name, count);
         if (added > 0) left.Children.Add(Chip($"+{added}", Palette.Green));
         if (removed > 0) left.Children.Add(Chip($"−{removed}", Palette.Red));
         var right = Row(6);
@@ -126,7 +140,9 @@ internal sealed class BrowserPage : IPage
         var share = Num(Fmt.Percent(mix.Share(cat), 0), 11.5, FontWeight.Normal, K.Muted);
         share.MinWidth = 34; share.TextAlignment = TextAlignment.Right;
         right.Children.Add(share);
-        var header = Cols("*,Auto", 6, left, right);
+        var header = new FlowGrid { MinColumnWidth = 122, MaxColumns = 2, Gap = 4, BalanceRows = true };
+        right.HorizontalAlignment = HorizontalAlignment.Right;
+        header.Children.AddRange([left, right]);
         header.Opacity = items.Length == 0 ? 0.55 : 1;
         var index = (int)cat;
         var view = new Disclosure(header, () => Body(cat, items), _openCats[index] && items.Length > 0, 6);
@@ -140,7 +156,7 @@ internal sealed class BrowserPage : IPage
         var host = new Border();
         var body = Col(4);
         body.Margin = new Thickness(0, 2, 4, 6);
-        if (all.Length > 8)
+        if (_engine.Settings.AllowContentPreview && all.Length > 8)
         {
             var search = new TextBox { PlaceholderText = Tr.Of("按名称或摘要筛选…", "Filter by name or summary…"), Text = _queries[index], FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 3) };
             search.TextChanged += (_, _) => { _queries[index] = search.Text; _limits[index] = PageSize; Fill(); };
@@ -183,7 +199,9 @@ internal sealed class BrowserPage : IPage
 
     private Control ItemRow(ContextItem item, bool showTime, int? position = null)
     {
-        var left = Row(6);
+        if (!_engine.Settings.AllowContentPreview)
+            return Pair(Tr.Name(item.Cat), item.Measured || item.Tokens > 0 ? Fmt.Approx(item.Tokens) : Tr.Of("未计量", "Unmeasured")).Margin(8, 3, 8, 3);
+        var left = Wrap(5);
         if (position is { } p) left.Children.Add(Text($"#{p}", 10.5, K.Muted).Tip(Tr.Of("在提示词中的位置", "Position in the prompt")));
         if (position is not null) left.Children.Add(Dot(Palette.Of(item.Cat), 7, 2));
         if (item.Ok == false) left.Children.Add(Dot(Palette.Red, 7, 4).Tip(Tr.Of("调用失败", "Failed")));
@@ -193,16 +211,20 @@ internal sealed class BrowserPage : IPage
         var right = Row(6);
         if (item.Tag is { Length: > 0 } tag && item.Kind == ItemKind.ToolSchema) right.Children.Add(Chip(tag, tag == "builtin" ? Palette.Slate : tag == "mod" ? Palette.Indigo : Palette.Teal));
         if (showTime && item.Time is { } time) right.Children.Add(Text(Fmt.Clock(time), 10.5, K.Muted));
-        right.Children.Add(Num(item.Measured ? Fmt.Approx(item.Tokens) : Tr.Of("未测", "n/a"), 11.5, FontWeight.Medium, item.Measured ? K.Ink : K.Muted));
-        var header = Cols("Auto,*,Auto", 6, left, caption, right);
+        right.Children.Add(Num(item.Measured || item.Tokens > 0 ? Fmt.Approx(item.Tokens) : Tr.Of("未测", "n/a"), 11.5, FontWeight.Medium, item.Measured ? K.Ink : K.Muted));
+        var header = Col(3, Cols("*,Auto", 5, left, right), caption);
+        caption.IsVisible = !string.IsNullOrWhiteSpace(caption.Text);
+        caption.Tip(caption.Text);
         if (item.Load is null) { header.Margin = new Thickness(25, 5, 6, 5); return header; }
         var view = new Disclosure(header, () => Content(item), _openItems.Contains(item.Key), 19);
         view.Toggled += open => { if (open) _openItems.Add(item.Key); else _openItems.Remove(item.Key); };
         return view.Root;
     }
 
-    private static Control Content(ContextItem item)
+    private Control Content(ContextItem item)
     {
+        var previewChars = _engine.Settings.BrowserPreviewChars;
+        if (!_engine.Settings.AllowContentPreview) return new Panel();
         ItemContent? content;
         try { content = item.Load?.Invoke(); } catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) { content = null; }
         if (content is null) return Text(Tr.Of("内容已不可用。", "The content is no longer available."), 11.5, K.Muted).Margin(0, 4);
@@ -224,17 +246,17 @@ internal sealed class BrowserPage : IPage
         }
         var full = content.Text;
         var lines = full.Length == 0 ? 0 : full.AsSpan().Count('\n') + 1;
-        var viewer = new SelectableTextBlock { Text = full.Length > PreviewChars ? full[..PreviewChars] : full, FontSize = 11, FontFamily = MonoFont, TextWrapping = TextWrapping.Wrap };
+        var viewer = new SelectableTextBlock { Text = full.Length > previewChars ? full[..previewChars] : full, FontSize = 11, FontFamily = MonoFont, TextWrapping = TextWrapping.Wrap };
         viewer.Bind(TextBlock.ForegroundProperty, K.Ink);
         var copy = IconButton(TablerIconKind.Copy, Tr.Of("复制全文", "Copy all"), 13);
-        copy.Click += async (_, _) => { if (TopLevel.GetTopLevel(copy)?.Clipboard is { } clipboard) try { await clipboard.SetTextAsync(full); } catch (InvalidOperationException) { } };
+        copy.Click += async (_, _) => { if (_engine.Settings.AllowContentPreview && TopLevel.GetTopLevel(copy)?.Clipboard is { } clipboard) try { await clipboard.SetTextAsync(full); } catch (InvalidOperationException) { } };
         var meta = Row(8, Text(Tr.Of($"{lines:N0} 行 · {full.Length:N0} 字符", $"{lines:N0} lines · {full.Length:N0} chars"), 10.5, K.Muted));
         var bar = Cols("*,Auto", 6, meta, copy);
         var scroller = new ScrollViewer { Content = viewer, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var box = Col(4, bar, scroller);
-        if (full.Length > PreviewChars)
+        if (full.Length > previewChars)
         {
-            var all = Action(Tr.Of($"显示全部（已显示前 {PreviewChars:N0} 个字符）", $"Show all (first {PreviewChars:N0} chars shown)"));
+            var all = Action(Tr.Of($"显示全部（已显示前 {previewChars:N0} 个字符）", $"Show all (first {previewChars:N0} chars shown)"));
             all.Click += (_, _) => { viewer.Text = full; all.IsVisible = false; };
             box.Children.Add(all);
         }
