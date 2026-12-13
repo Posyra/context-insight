@@ -133,6 +133,33 @@
   <data name="ContextInsight_ShowSessions" xml:space="preserve">
     <value>会话搜索与列表</value>
   </data>
+  <data name="ContextInsight_Grouping_None" xml:space="preserve">
+    <value>不分组</value>
+  </data>
+  <data name="ContextInsight_Grouping_Activity" xml:space="preserve">
+    <value>最近活跃日期</value>
+  </data>
+  <data name="ContextInsight_Grouping_Model" xml:space="preserve">
+    <value>最近使用的模型</value>
+  </data>
+  <data name="ContextInsight_Grouping_Workspace" xml:space="preserve">
+    <value>工作区日期（UTC）</value>
+  </data>
+  <data name="ContextInsight_SessionGrouping" xml:space="preserve">
+    <value>主页会话分组</value>
+  </data>
+  <data name="ContextInsight_SessionGrouping_Help" xml:space="preserve">
+    <value>每个会话只归入一组。活跃日期使用本地时间。工作区按 EveryWhere 的 UTC 创建日期归组。</value>
+  </data>
+  <data name="ContextInsight_CompactSessionList" xml:space="preserve">
+    <value>使用紧凑会话列表</value>
+  </data>
+  <data name="ContextInsight_ShowWorkspaces" xml:space="preserve">
+    <value>显示并搜索会话工作区</value>
+  </data>
+  <data name="ContextInsight_ShowWorkspaces_Help" xml:space="preserve">
+    <value>根据会话元数据展示预期目录，不检查或创建文件夹。关闭内容预览时隐藏。</value>
+  </data>
   <data name="ContextInsight_Group_Chat" xml:space="preserve">
     <value>聊天窗口</value>
   </data>

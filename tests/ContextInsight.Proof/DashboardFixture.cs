@@ -48,6 +48,13 @@ internal sealed class DashboardFixture(string directory)
             Execute(metadata, "INSERT INTO Chats VALUES ($p0,$p1,$p2,$p3,$p4,$p5)", ids[i], titles[i % titles.Length] + (i >= titles.Length ? $" ({i + 1})" : ""),
                 Local(0, 0), i == 1 || i % 11 == 9 ? Local(0, 0) : null, i % 9 == 0, i == ids.Length - 1);
         }
+        // The small fixture deliberately keeps the older metadata shape without creation dates.
+        if (!small)
+        {
+            Execute(metadata, "ALTER TABLE Chats ADD COLUMN CreatedAt INTEGER");
+            for (var i = 0; i < ids.Length; i++)
+                Execute(metadata, "UPDATE Chats SET CreatedAt = $p0 WHERE Id = $p1", Local(-i / 8, 1), ids[i]);
+        }
         if (small)
         {
             var first = Guid.NewGuid();

@@ -25,7 +25,7 @@ If another mod has replaced the original Home view or the host layout is unfamil
 ## Follow a spike back to its source
 
 - **Choose a date.** Compare tokens, requests and estimated cost over today, 7 days, 30 days or all time. The activity calendar has its own week range. Select a day to narrow the results. Dates and active hours use local time.
-- **Open a chat.** Filter by purpose, model or tool. Search titles or models, include archived chats and sort the results. Select a card to open that conversation without changing its archive status.
+- **Open a chat.** Filter by purpose, model or tool. Search titles or models, include archived chats and sort the results. The layout button next to search switches between cards and a [compact grouped list](docs/images/groups.zh-Hans.png). Group the results by last active day, model or UTC workspace date. Optional folder search uses the relative path calculated from chat metadata without examining the file system. Select a card to open that conversation without changing its archive status.
 - **Inspect a turn.** Expand the row below a reply and select a growth bar. Use the arrow keys on the timeline to move between requests and `⌘` or `Ctrl` plus the scroll wheel to zoom. Switch to turns to see the effect of compaction.
 - **Compare prompts.** In the browser, group items by category, follow their send order or sort by size. Use **Diff** to compare the previous step or turn. Check file, command and tool activity, then inspect individual subagents and their reports.
 

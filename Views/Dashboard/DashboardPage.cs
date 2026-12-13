@@ -192,6 +192,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
             or nameof(InsightSettings.ShowDashboardKpis) or nameof(InsightSettings.ShowUsageTrend) or nameof(InsightSettings.ShowHeatmap)
             or nameof(InsightSettings.HeatmapWeeks) or nameof(InsightSettings.ShowBreakdowns) or nameof(InsightSettings.ShowRankings)
             or nameof(InsightSettings.RankingLimit) or nameof(InsightSettings.ShowReliability) or nameof(InsightSettings.ShowSessions)
+            or nameof(InsightSettings.SessionGrouping) or nameof(InsightSettings.CompactSessionList) or nameof(InsightSettings.ShowWorkspaces)
             or nameof(InsightSettings.ShowCostEstimates) or nameof(InsightSettings.ShowCache) or nameof(InsightSettings.ShowReasoning)
             or nameof(InsightSettings.ShowPerformance) or nameof(InsightSettings.ShowTools) or nameof(InsightSettings.CompactNumbers)
             or nameof(InsightSettings.ShowActiveHours) or nameof(InsightSettings.ShowContextComposition)
@@ -386,7 +387,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         AttachedToVisualTree -= Attached;
         DetachedFromVisualTree -= Detached;
         SizeChanged -= Resized;
-        _sessions.RemoveHandler(Button.ClickEvent, OpenSession);
+        _sessionSection.RemoveHandler(Button.ClickEvent, OpenSession);
         ClearCards();
         _notice.Child = null;
         Child = null;

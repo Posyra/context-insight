@@ -22,6 +22,14 @@ public enum DashboardRange
     [DynamicLocaleKey(LocaleKey.ContextInsight_DashboardRange_All)] All
 }
 
+public enum ChatGrouping
+{
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Grouping_None)] None,
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Grouping_Activity)] ActivityDay,
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Grouping_Model)] Model,
+    [DynamicLocaleKey(LocaleKey.ContextInsight_Grouping_Workspace)] WorkspaceDay
+}
+
 public enum BrowserMode
 {
     [DynamicLocaleKey(LocaleKey.ContextInsight_Browser_Groups)] Groups,
@@ -123,6 +131,18 @@ public sealed partial class InsightSettings : ObservableObject
     [DynamicLocaleKey(LocaleKey.ContextInsight_ShowSessions)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
     public bool ShowSessions { get; set => SetProperty(ref field, value); } = true;
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_SessionGrouping, LocaleKey.ContextInsight_SessionGrouping_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
+    public ChatGrouping SessionGrouping { get; set => SetProperty(ref field, Enum.IsDefined(value) ? value : ChatGrouping.None); }
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_CompactSessionList)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
+    public bool CompactSessionList { get; set => SetProperty(ref field, value); }
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_ShowWorkspaces, LocaleKey.ContextInsight_ShowWorkspaces_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
+    public bool ShowWorkspaces { get; set => SetProperty(ref field, value); }
 
     [DynamicLocaleKey(LocaleKey.ContextInsight_ShowSidebar)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Chat)]

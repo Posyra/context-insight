@@ -9,6 +9,10 @@ internal sealed record GlobalDay(DateOnly Day, long Tokens, int Calls, int Sessi
 
 internal sealed record GlobalChat(Guid Id, string Title, DateTimeOffset Updated, bool Archived, bool Pinned)
 {
+    public DateOnly? WorkspaceDay { get; init; }
+    // Match RootChatContext's UTC workspace convention without probing or creating folders.
+    public string? Workspace => WorkspaceDay is { } day
+        ? $"workspaces/{day.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture)}/{Id.ToString("N")[^12..]}" : null;
     public int Turns { get; set; }
     public int Calls { get; set; }
     public int Tools { get; set; }
@@ -433,7 +437,9 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         {
             using var db = Open(path);
             using var command = db.CreateCommand();
-            command.CommandText = "SELECT Id, Topic, UpdatedAt, ArchivedAt, IsPinned FROM Chats WHERE IsTemporary = 0";
+            command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Chats') WHERE name='CreatedAt' COLLATE NOCASE";
+            var creation = command.ExecuteScalar() is 1L ? "CreatedAt" : "NULL";
+            command.CommandText = $"SELECT Id, Topic, UpdatedAt, ArchivedAt, IsPinned, {creation} FROM Chats WHERE IsTemporary = 0";
             using var r = command.ExecuteReader();
             while (r.Read())
             {
@@ -441,7 +447,11 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                 var id = Id(r, 0);
                 if (id == Guid.Empty) continue;
                 var title = r.IsDBNull(1) || string.IsNullOrWhiteSpace(r.GetString(1)) ? Tr.Of("未命名会话", "Untitled chat") : r.GetString(1);
-                chats[id] = new(id, title, new(r.GetInt64(2), TimeSpan.Zero), !r.IsDBNull(3), r.GetBoolean(4));
+                var ticks = r.IsDBNull(5) ? 0 : r.GetInt64(5);
+                chats[id] = new(id, title, new(r.GetInt64(2), TimeSpan.Zero), !r.IsDBNull(3), r.GetBoolean(4))
+                {
+                    WorkspaceDay = ticks > 0 && ticks <= DateTime.MaxValue.Ticks ? DateOnly.FromDateTime(new DateTime(ticks, DateTimeKind.Utc)) : null
+                };
             }
             hasMetadata = true;
         }

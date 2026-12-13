@@ -99,6 +99,59 @@ internal static class DashboardChecks
             scroll.Offset = new Vector(0, sessions.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
             await SettleAsync(Anim.Enabled ? 1000 : 80);
             Save("dashboard-sessions");
+            var grouped = Find<StackPanel>("GroupedSessions")!;
+            var grouping = Find<Segmented>("ChatGrouping")!;
+            var density = Find<Segmented>("ChatDensity")!;
+            var folders = Find<CheckBox>("ShowWorkspaces")!;
+            var sortedPage = grid.Children.Select(AutomationProperties.GetAutomationId).ToHashSet();
+            string[] GroupedIds() => grouped.GetVisualDescendants().OfType<Button>()
+                .Select(AutomationProperties.GetAutomationId).OfType<string>().Where(id => id.StartsWith("ContextInsight.Chat.", StringComparison.Ordinal)).ToArray();
+            Click(Find<Button>("ChatLayout")!);
+            await SettleAsync(Anim.Enabled ? 400 : 70);
+            density.Select(1);
+            grouping.Select((int)ChatGrouping.Model);
+            folders.IsChecked = true;
+            await SettleAsync(150);
+            var ids = GroupedIds();
+            check(ids.Length == options.DashboardPageSize && sortedPage.SetEquals(ids) && !grid.IsVisible &&
+                grouped.IsEffectivelyVisible && Find<Grid>("SessionGroup") is not null && Find<TextBlock>("Workspace") is not null,
+                "compact model groups list every visible chat exactly once with optional workspace paths");
+            scroll.Offset = new Vector(0, sessions.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
+            await SettleAsync(120);
+            Save("dashboard-groups");
+            grouping.Select((int)ChatGrouping.WorkspaceDay);
+            await SettleAsync(120);
+            var path = selected.Workspace!;
+            check(path.StartsWith("workspaces/") && path.EndsWith(selected.Id.ToString("N")[^12..], StringComparison.Ordinal) &&
+                grouped.GetVisualDescendants().OfType<TextBlock>().Any(c => c.Text?.EndsWith(" UTC", StringComparison.Ordinal) == true),
+                "workspace groups use UTC creation dates and the host's twelve-character directory suffix");
+            search.Text = path.Replace('/', '\\');
+            await SettleAsync();
+            check(GroupedIds().SequenceEqual([$"ContextInsight.Chat.{selected.Id:N}"]), "workspace search accepts Windows separators");
+            options.AllowContentPreview = false;
+            await SettleAsync(130);
+            check(string.IsNullOrEmpty(search.Text), "turning previews off clears potentially sensitive search text");
+            search.Text = path;
+            await SettleAsync();
+            check(GroupedIds().Length == 0 && !folders.IsEffectivelyVisible && Find<TextBlock>("Workspace") is null,
+                "turning previews off immediately hides workspaces and excludes them from search");
+            search.Text = null;
+            options.AllowContentPreview = true;
+            grouping.Select((int)ChatGrouping.ActivityDay);
+            await SettleAsync(150);
+            check(GroupedIds().Length == options.DashboardPageSize, "activity-day grouping respects the session page size");
+            await ResizeAsync(352);
+            check(scroll.Extent.Width <= scroll.Viewport.Width + 1 && grouped.GetVisualDescendants().OfType<Button>()
+                .All(c => c.TranslatePoint(new Point(c.Bounds.Width, 0), page) is { X: <= 352.6 }),
+                "compact grouped sessions stay within a narrow dashboard");
+            await ResizeAsync(1240);
+            density.Select(0);
+            grouping.Select(0);
+            folders.IsChecked = false;
+            Click(Find<Button>("ChatLayout")!);
+            visited.Update(ActivityIndex.Prepare(ActivityIndexChecks.Sample(selected.Id, DateTimeOffset.Now), false, scope));
+            Click(Find<Button>("Reload")!);
+            await UntilAsync(() => grid.Children.Count == options.DashboardPageSize && Find<Border>("Observed")!.IsVisible);
             var profiles = Find<Border>("UsageProfiles")!;
             scroll.Offset = new Vector(0, profiles.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
             await SettleAsync(Anim.Enabled ? 1100 : 80);

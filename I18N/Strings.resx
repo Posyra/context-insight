@@ -133,6 +133,33 @@
   <data name="ContextInsight_ShowSessions" xml:space="preserve">
     <value>Searchable conversation list</value>
   </data>
+  <data name="ContextInsight_Grouping_None" xml:space="preserve">
+    <value>No grouping</value>
+  </data>
+  <data name="ContextInsight_Grouping_Activity" xml:space="preserve">
+    <value>Last active day</value>
+  </data>
+  <data name="ContextInsight_Grouping_Model" xml:space="preserve">
+    <value>Last model</value>
+  </data>
+  <data name="ContextInsight_Grouping_Workspace" xml:space="preserve">
+    <value>Workspace day (UTC)</value>
+  </data>
+  <data name="ContextInsight_SessionGrouping" xml:space="preserve">
+    <value>Group conversations by</value>
+  </data>
+  <data name="ContextInsight_SessionGrouping_Help" xml:space="preserve">
+    <value>Each chat belongs to one group. Activity uses local time. Workspace folders use the UTC creation date.</value>
+  </data>
+  <data name="ContextInsight_CompactSessionList" xml:space="preserve">
+    <value>Compact conversation list</value>
+  </data>
+  <data name="ContextInsight_ShowWorkspaces" xml:space="preserve">
+    <value>Show and search workspace folders</value>
+  </data>
+  <data name="ContextInsight_ShowWorkspaces_Help" xml:space="preserve">
+    <value>Shows the expected relative path from chat metadata without checking or creating folders. Requires content previews.</value>
+  </data>
   <data name="ContextInsight_Group_Chat" xml:space="preserve">
     <value>Chat window</value>
   </data>

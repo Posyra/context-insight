@@ -34,12 +34,13 @@ internal sealed partial class DashboardPage
     private readonly Border _sessionTail = new();
     private BucketFilter? _filter;
     private bool? _sortAllowsCost, _archivedDefault;
+    private bool _previewAllowed;
     private int _shown, _pageSize, _sortIndex;
 
     private Control SessionSection()
     {
         _sessionSection.Named("Sessions");
-        _sessions.AddHandler(Button.ClickEvent, OpenSession);
+        _sessionSection.AddHandler(Button.ClickEvent, OpenSession);
         _sessionSection.Margin = new Thickness(0, 6, 0, 0);
         _search.Named("Search");
         _search.TextChanged += (_, _) => Refine();
@@ -51,15 +52,25 @@ internal sealed partial class DashboardPage
         _failed.IsCheckedChanged += (_, _) => Refine();
         var flags = Wrap(13, _archived, _pinned, _failed);
         var title = Row(9, Text(Tr.Of("会话", "Chats"), 18, K.Ink, FontWeight.SemiBold), _sessionCount);
-        var primary = new AdaptivePair(title, _search, 400, 0.32, 8);
+        var layout = IconButton(TablerIconKind.LayoutGrid, Tr.Of("会话布局与分组", "Chat layout and grouping"), 16).Named("ChatLayout");
+        var primary = new AdaptivePair(title, Cols("*,Auto", 6, _search, layout), 400, 0.32, 8);
         var secondary = new AdaptivePair(flags, _sortSlot, 478, 0.49, 8);
-        _sessionSection.Children.AddRange([new AdaptivePair(primary, secondary, 920, 0.42), _filterLabel,
-            _sessions.Named("SessionGrid"), _sessionTail]);
+        _sessionSection.Children.AddRange([new AdaptivePair(primary, secondary, 920, 0.42), LayoutOptions(layout), _filterLabel,
+            _sessions.Named("SessionGrid"), _grouped.Named("GroupedSessions"), _sessionTail]);
         return _sessionSection;
     }
 
     private void UpdateSessionOptions()
     {
+        if (_previewAllowed && !_settings.AllowContentPreview) _search.Text = null;
+        _previewAllowed = _settings.AllowContentPreview;
+        _search.PlaceholderText = PathsVisible ? Tr.Of("搜索标题、模型、工具或工作区", "Search chats, models, tools or folders")
+            : _previewAllowed ? Tr.Of("搜索标题、模型或工具", "Search chats, models or tools")
+            : _settings.ShowTools ? Tr.Of("搜索模型或工具", "Search models or tools") : Tr.Of("搜索模型", "Search models");
+        _groupSelector.Select((int)_settings.SessionGrouping, false);
+        _layoutSelector.Select(_settings.CompactSessionList ? 1 : 0, false);
+        _workspaces.IsVisible = _settings.AllowContentPreview;
+        _workspaces.IsChecked = _settings.ShowWorkspaces;
         if (_pageSize != _settings.DashboardPageSize) _shown = _pageSize = _settings.DashboardPageSize;
         if (_archivedDefault != _settings.IncludeArchived)
         {
@@ -125,8 +136,10 @@ internal sealed partial class DashboardPage
         if (_search.Text?.Trim() is { Length: > 0 } q)
         {
             bool Matches(string text) => text.Contains(q, StringComparison.OrdinalIgnoreCase);
+            var folder = q.Replace('\\', '/');
             chats = chats.Where(c => _settings.AllowContentPreview && Matches(c.Title) || c.Models.Any(Matches) || _settings.ShowTools && c.ToolNames.Any(Matches) ||
-                _activityScope.Skills && c.Skills.Any(Matches) || _activityScope.Programs && c.Programs.Any(Matches));
+                _activityScope.Skills && c.Skills.Any(Matches) || _activityScope.Programs && c.Programs.Any(Matches) ||
+                PathsVisible && c.Workspace?.Contains(folder, StringComparison.OrdinalIgnoreCase) == true);
         }
         chats = _sortIndex switch
         {
@@ -138,12 +151,7 @@ internal sealed partial class DashboardPage
         _sessionCount.Tip(Tr.Of("符合条件的会话 / 此时段内仍保留的会话", "Matching chats / retained chats active in the period"));
         ClearCards();
         _sessionTail.Child = null;
-        foreach (var chat in all.Take(_shown))
-        {
-            var card = SessionCard(chat);
-            var index = _sessions.Children.Count;
-            _sessions.Children.Add(initial && index < 5 ? card.Enter(4 + index) : card);
-        }
+        RenderCards(all, initial);
         if (all.Length > _shown)
         {
             var more = Action(Tr.Of($"加载更多（剩余 {all.Length - _shown} 个会话）", $"Show more ({all.Length - _shown} remaining)"), "Secondary",
@@ -160,12 +168,10 @@ internal sealed partial class DashboardPage
 
     private Button SessionCard(GlobalChat chat)
     {
-        var ring = new DonutChart(72) { Thickness = 0.15, VerticalAlignment = VerticalAlignment.Center };
-        ring.Set(Shared.TokenSlices(chat.Usage, _settings), Fmt.Tokens(chat.Tokens, true), Tr.Of("总用量", "tokens"));
         var label = _settings.AllowContentPreview ? chat.Title : Tr.Of($"会话 {chat.Id.ToString("N")[..6]}", $"Chat {chat.Id.ToString("N")[..6]}");
         var title = Text(label, 14, K.Ink, FontWeight.SemiBold);
         var when = chat.LastAt > 0 ? Fmt.Ago(new DateTimeOffset(chat.LastAt, TimeSpan.Zero)) : Fmt.None;
-        var model = chat.Model ?? chat.Models.Order(StringComparer.Ordinal).FirstOrDefault();
+        var model = PrimaryModel(chat);
         var metadata = Wrap(4, chat.Pinned ? Chip(Tr.Of("置顶", "Pinned"), Palette.Amber) : null,
             chat.Archived ? Chip(Tr.Of("归档", "Archived"), Palette.Slate) : null,
             chat.SubagentCalls > 0 ? Chip(Tr.Of("子代理", "Agents"), Palette.Indigo) : null,
@@ -173,19 +179,35 @@ internal sealed partial class DashboardPage
         var models = model is null ? Text(Fmt.None, 11.5, K.Muted) : Text(model + (chat.Models.Count > 1 ? $"  +{chat.Models.Count - 1}" : string.Empty), 11.5, K.Muted);
         models.FontFamily = MonoFont;
         models.Tip(string.Join("\n", chat.Models.Order(StringComparer.Ordinal)));
-        var facts = Col(0, Pair(Tr.Of("最近窗口", "Last window"), Fmt.Tokens(chat.LastWindow > 0 ? chat.LastWindow : null),
-            Tr.Of("此时段内最后一次成功的对话请求，上报的输入加输出。", "Reported input plus output of the last successful chat request in this period.")),
-            Pair(Tr.Of("轮次 / 请求", "Turns / calls"), $"{Fmt.Tokens(chat.Turns)} / {Fmt.Tokens(chat.Calls)}"));
-        if (_settings.ShowCache) facts.Children.Add(Pair(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Usage.CacheHit), Shared.CacheCoverage(chat.Usage)));
-        if (_settings.ShowCostEstimates) facts.Children.Add(Pair(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(chat.Priced > 0 ? chat.Usd : null), PriceCoverage(chat.Priced, chat.Calls)));
-        var body = Col(8, Cols("*,Auto", 8, title, Text(when, 11, K.Muted)), Cols("*,Auto", 6, models, metadata),
-            Cols("Auto,*", 14, ring, facts));
+        var caption = Cols("*,Auto", 8, title, Text(when, 11, K.Muted));
+        var details = Cols("*,Auto", 6, models, metadata);
+        var compact = _settings.CompactSessionList;
+        StackPanel body;
+        if (compact) body = CompactChat(chat, caption, details);
+        else
+        {
+            var ring = new DonutChart(72) { Thickness = 0.15, VerticalAlignment = VerticalAlignment.Center };
+            ring.Set(Shared.TokenSlices(chat.Usage, _settings), Fmt.Tokens(chat.Tokens, true), Tr.Of("总用量", "tokens"));
+            var facts = Col(0, Pair(Tr.Of("最近窗口", "Last window"), Fmt.Tokens(chat.LastWindow > 0 ? chat.LastWindow : null),
+                Tr.Of("此时段内最后一次成功的对话请求，上报的输入加输出。", "Reported input plus output of the last successful chat request in this period.")),
+                Pair(Tr.Of("轮次 / 请求", "Turns / calls"), $"{Fmt.Tokens(chat.Turns)} / {Fmt.Tokens(chat.Calls)}"));
+            if (_settings.ShowCache) facts.Children.Add(Pair(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Usage.CacheHit), Shared.CacheCoverage(chat.Usage)));
+            if (_settings.ShowCostEstimates) facts.Children.Add(Pair(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(chat.Priced > 0 ? chat.Usd : null), PriceCoverage(chat.Priced, chat.Calls)));
+            body = Col(8, caption, details, Cols("Auto,*", 14, ring, facts));
+        }
+        if (PathsVisible && chat.Workspace is { } path)
+        {
+            var directory = Text(path, 11, K.Muted).Named("Workspace");
+            directory.FontFamily = MonoFont;
+            directory.TextTrimming = TextTrimming.PathSegmentEllipsis;
+            body.Children.Add(Cols("Auto,*", 5, Kit.Icon(TablerIconKind.Folder, 13), directory.Tip(path)));
+        }
         var note = Text(null, 11.5, K.Muted, wrap: true);
         note.IsVisible = false;
         body.Children.Add(note);
         var card = new Button
         {
-            Content = body, Padding = new Thickness(15), CornerRadius = new CornerRadius(14),
+            Content = body, Padding = compact ? new Thickness(13, 9) : new Thickness(15), CornerRadius = new CornerRadius(14),
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             BorderThickness = new Thickness(1), Cursor = new Cursor(StandardCursorType.Hand)
@@ -227,7 +249,7 @@ internal sealed partial class DashboardPage
     {
         // Avalonia can keep the last tooltip owner and pointer target alive after the window
         // closes. Leave it only framework objects, without our chart, callbacks or parent panel.
-        foreach (var card in _sessions.Children.OfType<Button>())
+        foreach (var card in _cards)
         {
             ToolTip.SetIsOpen(card, false);
             ToolTip.SetTip(card, null);
@@ -235,6 +257,8 @@ internal sealed partial class DashboardPage
             card.Content = null;
             card.Tag = null;
         }
+        _cards.Clear();
         _sessions.Children.Clear();
+        _grouped.Children.Clear();
     }
 }
