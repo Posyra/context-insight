@@ -22,6 +22,12 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
 
+  <!-- A portable PDB reference in the DLL would expose the builder's local directory. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="Core/**/*.cs;Services/**/*.cs;Ui/**/*.cs;Views/**/*.cs;Mod/**/*.cs;Tools/**/*.cs" />
   </ItemGroup>

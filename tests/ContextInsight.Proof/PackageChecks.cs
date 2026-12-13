@@ -60,6 +60,8 @@ internal static class PackageChecks
             entry.CopyTo(contents);
             contents.Position = 0;
             using var pe = new PEReader(contents);
+            check(!pe.ReadDebugDirectory().Any(e => e.Type is DebugDirectoryEntryType.CodeView or DebugDirectoryEntryType.EmbeddedPortablePdb),
+                $"{file} publishes no local symbol paths or embedded debug sources");
             var metadata = pe.GetMetadataReader();
             return metadata.ManifestResources.Select(handle => metadata.GetString(metadata.GetManifestResource(handle).Name))
                 .ToHashSet(StringComparer.Ordinal);
