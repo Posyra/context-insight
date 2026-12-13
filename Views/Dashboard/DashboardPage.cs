@@ -210,10 +210,12 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
             }
             // Conceal existing titles immediately, even if the database is temporarily unavailable.
             if (!_settings.AllowContentPreview && _hasResult && _settings.ShowSessions) RenderSessions(false);
-            if (previous != _activityScope || Query() != _requestedQuery) Reload();
+            if (AllHidden || !_hasResult || previous != _activityScope || Query() != _requestedQuery || _stats.Query != Query()) Reload();
             else if (_hasResult && _stats.Query == _requestedQuery) Render(false);
         });
     }
+
+    private bool AllHidden => !_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible && !_sessionSection.IsVisible;
 
     private void ApplyOptions()
     {
@@ -238,7 +240,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private void ConfigureTimer()
     {
         _timer.Stop();
-        if (!_isAttached || _settings.DashboardRefreshSeconds == 0) return;
+        if (!_isAttached || AllHidden || _settings.DashboardRefreshSeconds == 0) return;
         _timer.Interval = TimeSpan.FromSeconds(_settings.DashboardRefreshSeconds);
         _timer.Start();
     }
@@ -260,6 +262,14 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private void Reload(bool force = true)
     {
         if (!_isAttached || _isDisposed || _stop.IsCancellationRequested) return;
+        if (AllHidden)
+        {
+            _isPending = false;
+            _reader?.Cancel();
+            _request++;
+            SetStatus(Tr.Of("已隐藏所有统计组件。可在模组设置中重新开启。", "All dashboard sections are hidden. Show them in mod settings."));
+            return;
+        }
         _requestedQuery = Query();
         _isPending = true;
         _forceRead |= force;
@@ -335,8 +345,6 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         _updated.Items.Clear();
         _updated.Add(Tr.Of("本机统计更新于", "Last local update"), at.ToString("HH:mm:ss"), TablerIconKind.Clock);
         if (_stats.Quality.Devices > 0) _updated.Add(Tr.Of("记录设备", "Recorded devices"), _stats.Quality.Devices.ToString());
-        if (!_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible && !_sessionSection.IsVisible)
-            SetStatus(Tr.Of("已隐藏所有统计组件。可在模组设置中重新开启。", "All dashboard sections are hidden. Show them in mod settings."));
     }
 
     public void Dispose()
