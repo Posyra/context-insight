@@ -63,7 +63,10 @@ internal static class ToolProjection
     /// <summary>Yield even unavailable files so later occurrence indexes match the host's offload records.</summary>
     public static IEnumerable<PromptImage> Images(ToolResultRecord record, RequestFormat format)
     {
-        switch (record.Result)
+        // The host unwraps structured results for rich blocks, but additional attachments
+        // are selected from the persisted result itself.
+        var result = record.Result is ChatFunctionResult { Value: ToolContentResult blocks } ? blocks : record.Result;
+        switch (result)
         {
             case ViewImageFunctionResult views:
                 foreach (var item in views.Items.OfType<ViewImageItem.Success>())

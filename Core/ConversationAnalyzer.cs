@@ -38,7 +38,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         public string? Detail, Tag; public int Tokens; public bool Measured = true; public int From, To = ContextItem.Open;
         public int? OutputOf; public int Turn, Pos; public DateTimeOffset? Time; public Guid? NodeId; public bool? Ok;
         public Func<ItemContent?>? Load;
-        public bool IsProtected;
+        public bool IsProtected, IsReplacement;
+        public Draft? Replacement;
     }
 
     private sealed class OpenStep
@@ -62,7 +63,14 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         private readonly List<(ChatMessageNode Node, int Position, string Text)> _users = [];
         private sealed record ImageItems(PromptImage Source, Draft Image, Draft? Caption);
         private readonly Dictionary<ChatImageOccurrence, ImageItems> _imagesByPosition = [];
-        private readonly Queue<Draft> _roundItems = new();
+        private readonly Dictionary<int, List<Draft>> _roundItems = [];
+        private bool _hasSummary;
+        private sealed class ToolSpan
+        {
+            public readonly List<Draft> Results = [];
+            public readonly List<Draft> Extras = [];
+            public int ImageIndex;
+        }
         private PrefixContent _prefix = PrefixContent.None;
         private RequestFormat Format => _prefix.Format ?? RequestFormat.Unknown;
         private int _omittedReasoning, _offloadedImages;
@@ -241,15 +249,23 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         // ---- plumbing -------------------------------------------------------------------------------------
 
-        private void Add(Draft d)
+        private void Add(Draft d, List<Draft>? destination = null, Draft? replaces = null)
         {
-            d.Turn = Math.Max(0, _turn);
+            d.Turn = replaces?.Turn ?? Math.Max(0, _turn);
+            if (replaces is not null)
+            {
+                replaces.Replacement = d;
+                d.IsReplacement = true;
+            }
             if (_open is null) { d.From = _request; _cur = _cur.Add(d.Cat, d.Tokens); }
             else { d.From = _request + 1; _pending = _pending.Add(d.Cat, d.Tokens); }
             if (!d.Measured) _unmeasured++;
-            _drafts.Add(d);
+            (destination ?? _drafts).Add(d);
             if (_prefix.MaxContextRounds >= 0 && d.Pos >= 0 && d.Kind is not (ItemKind.Summary or ItemKind.RetainedUser))
-                _roundItems.Enqueue(d);
+            {
+                if (!_roundItems.TryGetValue(d.Turn, out var items)) _roundItems[d.Turn] = items = [];
+                items.Add(d);
+            }
         }
 
         private OpenStep EnsureStep(ChatMessageNode node, DateTimeOffset at)
@@ -424,25 +440,31 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                         var groups = calls.Items;
                         DateTimeOffset? first = null, last = null;
                         var busy = false;
-                        var imageIndex = 0;
-                        var extraAttachments = false;
+                        var batch = new ToolSpan();
                         for (var g = 0; g < groups.Count; g++)
                         {
                             var group = groups[g];
                             if (group.Calls.IsDefaultOrEmpty) continue;
-                            ReadCalls(node, group, $"{key}.{g}", pos, step, depth, s, ref imageIndex, ref extraAttachments);
+                            ReadCalls(node, group, $"{key}.{g}", pos, step, depth, s, batch);
                             first = first is null || group.CreatedAt < first ? group.CreatedAt : first;
                             if (group.IsBusy) busy = true;
                             else last = last is null || group.FinishedAt > last ? group.FinishedAt : last;
                         }
-                        if (extraAttachments)
+                        // The wire order is one assistant message with every call, one tool message
+                        // with every result, then a single optional user message with extra attachments.
+                        _drafts.AddRange(batch.Results);
+                        if (batch.Extras.Count > 0)
                         {
-                            const string startTag = "<ExtraToolCallResultAttachments>";
-                            const string endTag = "</ExtraToolCallResultAttachments>";
-                            Add(new Draft { Key = key + ".frame", Cat = Cat.Attachments, Kind = ItemKind.AttachmentFrame,
-                                Title = Tr.Of("工具附件标记", "Tool attachment wrapper"), Tokens = TokenCounter.Count(startTag) + TokenCounter.Count(endTag),
-                                Time = last ?? span.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(startTag + "\n" + endTag) });
+                            Frame("start", "<ExtraToolCallResultAttachments>");
+                            _drafts.AddRange(batch.Extras);
+                            Frame("end", "</ExtraToolCallResultAttachments>");
                         }
+                        void Frame(string part, string text) => Add(new Draft
+                        {
+                            Key = $"{key}.frame.{part}", Cat = Cat.Attachments, Kind = ItemKind.AttachmentFrame,
+                            Title = Tr.Of("工具附件标记", "Tool attachment wrapper"), Tokens = TokenCounter.Count(text),
+                            Time = last ?? span.CreatedAt, NodeId = node.Id, Pos = pos, Load = () => new(text)
+                        });
                         if (first is { } start)
                         {
                             var args = Math.Clamp((start - span.CreatedAt).TotalSeconds, 0, 3600);
@@ -478,7 +500,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             }
         }
 
-        private void ReadCalls(ChatMessageNode node, FunctionCallChatMessage group, string key, int pos, OpenStep step, int depth, int spanIndex, ref int imageIndex, ref bool extraAttachments)
+        private void ReadCalls(ChatMessageNode node, FunctionCallChatMessage group, string key, int pos, OpenStep step, int depth, int spanIndex, ToolSpan batch)
         {
             var calls = group.Calls;
             var results = group.Results;
@@ -521,17 +543,16 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     Add(new() { Key = resultKey, Cat = skill ? Cat.Skills : isReport ? Cat.AgentResults : Cat.ToolResults,
                         Kind = skill ? ItemKind.SkillLoad : isReport ? ItemKind.AgentReport : ItemKind.ToolResult, Title = name, Detail = brief,
                         Tag = call.PluginName, Tokens = resultTokens, Time = group.IsBusy ? group.CreatedAt : group.FinishedAt, NodeId = node.Id, Pos = pos, Ok = ok,
-                        Load = () => new(Project(), Fields(args)) });
+                        Load = () => new(Project(), Fields(args)) }, batch.Results);
                     if (record.Result is ChatAttachment extra and not FileAttachment)
                     {
-                        extraAttachments = true;
-                        Add(AttachmentDraft(extra, resultKey + ".extra", node, pos));
+                        Add(AttachmentDraft(extra, resultKey + ".extra", node, pos), batch.Extras);
                     }
                     foreach (var image in ToolProjection.Images(record, format))
                     {
-                        extraAttachments |= !image.Inline;
-                        var occurrence = new ChatImageOccurrence(node.Id, spanIndex, imageIndex++);
-                        AddImage(occurrence, $"{resultKey}.i{occurrence.ImageIndex}", image, group.FinishedAt, pos, null);
+                        var occurrence = new ChatImageOccurrence(node.Id, spanIndex, batch.ImageIndex++);
+                        AddImage(occurrence, $"{resultKey}.i{occurrence.ImageIndex}", image, group.FinishedAt, pos, null,
+                            image.Inline ? batch.Results : batch.Extras);
                     }
                 }
                 else if (!group.IsBusy)
@@ -539,7 +560,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     // The host synthesizes an error result for a call that never returned.
                     resultTokens = TokenCounter.Count(PromptProjection.MissingResult(call.Id)) + 4;
                     Add(new() { Key = resultKey, Cat = Cat.ToolResults, Kind = ItemKind.ToolResult, Title = name, Detail = Tr.Of("没有返回结果", "No result returned"),
-                        Tokens = resultTokens, Time = group.FinishedAt, NodeId = node.Id, Pos = pos, Ok = false });
+                        Tokens = resultTokens, Time = group.FinishedAt, NodeId = node.Id, Pos = pos, Ok = false }, batch.Results);
                 }
 
                 var toolId = $"{call.PluginName}\0{name}";
@@ -615,7 +636,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         internal static bool IsSkillPath(string? path) => path is { Length: > 0 } &&
             Path.GetFileName(path.Replace('\\', '/')).Equals("SKILL.md", StringComparison.OrdinalIgnoreCase);
 
-        private Draft? AddCaption(PromptImage source, string key, Guid nodeId, DateTimeOffset at, int position, bool offloaded)
+        private Draft? AddCaption(PromptImage source, string key, Guid nodeId, DateTimeOffset at, int position, bool offloaded,
+            List<Draft>? destination = null, Draft? replaces = null)
         {
             var accepted = Format.AcceptsImages != false;
             var caption = source.Caption(accepted, offloaded);
@@ -626,13 +648,14 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 !accepted ? Tr.Of("模型不接收图像", "Text-only model") : Tr.Of("图像说明", "Image caption");
             var item = new Draft { Key = key, Cat = Cat.Attachments, Kind = kind, Title = source.Name, Detail = detail,
                 Tokens = TokenCounter.Count(caption), Time = at, NodeId = nodeId, Pos = position, Load = () => new(caption) };
-            Add(item);
+            Add(item, destination, replaces);
             return item;
         }
 
-        private void AddImage(ChatImageOccurrence occurrence, string key, PromptImage source, DateTimeOffset at, int position, int? outputOf)
+        private void AddImage(ChatImageOccurrence occurrence, string key, PromptImage source, DateTimeOffset at, int position, int? outputOf,
+            List<Draft>? destination = null)
         {
-            var caption = AddCaption(source, key + ".caption", occurrence.NodeId, at, position, false);
+            var caption = AddCaption(source, key + ".caption", occurrence.NodeId, at, position, false, destination);
             if (Format.AcceptsImages == false || source.Missing) return;
             var price = _prefix.EstimateImages ? ImageEstimate.Tokens(_prefix.Model, source.Preview?.Width, source.Preview?.Height) : null;
             var item = new Draft
@@ -641,7 +664,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 Tokens = price ?? 0, Measured = price.HasValue, OutputOf = outputOf, Time = at,
                 NodeId = occurrence.NodeId, Pos = position
             };
-            Add(item);
+            Add(item, destination);
             _imagesByPosition[occurrence] = new(source, item, caption);
             _images++;
         }
@@ -655,7 +678,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 CloseItem(items.Image);
                 if (items.Caption is { To: ContextItem.Open } caption) CloseItem(caption);
                 _offloadedImages++;
-                AddCaption(items.Source, items.Image.Key + ".omitted", occurrence.NodeId, node.CreatedAt, items.Image.Pos, true);
+                AddCaption(items.Source, items.Image.Key + ".omitted", occurrence.NodeId, node.CreatedAt, items.Image.Pos, true, replaces: items.Image);
             }
             Event(EventKind.Prune, node.CreatedAt, Tr.Of($"卸载 {offload.Images.Count} 张图像以适配请求", $"Offloaded {offload.Images.Count} images to fit the request"),
                 null, before != _cur.Total ? _cur.Total - before : null, node.Id);
@@ -822,6 +845,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 for (var i = 0; i < path.Count; i++) if (path[i].Id == compression.CoveredThroughNodeId) { anchor = i; break; }
                 if (anchor < 0 || anchor >= pos) return; // The host ignores a summary whose anchor is not on this branch.
             }
+            _hasSummary = true;
             var budget = contextLimit > 0 ? Math.Min(RetainedUserTokens, contextLimit / 10) : 0;
             var beforeTokens = _cur.Total;
             foreach (var draft in _drafts)
@@ -868,10 +892,9 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         private void ApplyRoundLimit(int rounds)
         {
-            if (rounds < 0) return;
-            while (_roundItems.TryPeek(out var draft) && draft.Turn < _turn - rounds)
+            if (rounds < 0 || !_roundItems.Remove(_turn - rounds - 1, out var expired)) return;
+            foreach (var draft in expired)
             {
-                _roundItems.Dequeue();
                 if (draft.To != ContextItem.Open) continue;
                 CloseItem(draft);
                 _isLimited = true;
@@ -880,9 +903,35 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         // ---- result ---------------------------------------------------------------------------------------
 
+        // A summary precedes its retained suffix, even if the checkpoint was written later.
+        // Replacement captions occupy the original pixel slot, not the end of a later turn.
+        private IEnumerable<Draft> PromptOrder()
+        {
+            if (!_hasSummary && _offloadedImages == 0) return _drafts;
+            return Ordered();
+
+            IEnumerable<Draft> Ordered()
+            {
+                if (_hasSummary)
+                {
+                    foreach (var d in _drafts)
+                        if (d.Pos < 0 && d.Kind != ItemKind.RuntimeReminder) yield return d;
+                    foreach (var d in _drafts)
+                        if (d.Kind is ItemKind.RetainedUser or ItemKind.Summary) yield return d;
+                }
+                foreach (var d in _drafts)
+                {
+                    if (d.IsReplacement || _hasSummary && (d.Pos < 0 && d.Kind != ItemKind.RuntimeReminder ||
+                        d.Kind is ItemKind.RetainedUser or ItemKind.Summary)) continue;
+                    yield return d;
+                    if (d.Replacement is not null) yield return d.Replacement;
+                }
+            }
+        }
+
         private SessionAnalysis Build(ChatData data, PrefixContent prefix, bool limited, long revision, int nodeCount)
         {
-            var items = _drafts.Select(d => new ContextItem(d.Key, d.Cat, d.Kind, d.Title, d.Detail, d.Tokens, d.Measured, d.From, d.To, d.OutputOf, d.Turn,
+            var items = PromptOrder().Select(d => new ContextItem(d.Key, d.Cat, d.Kind, d.Title, d.Detail, d.Tokens, d.Measured, d.From, d.To, d.OutputOf, d.Turn,
                 d.Time, d.NodeId, d.Ok, d.Load) { Tag = d.Tag, IsProtected = d.IsProtected }).ToImmutableArray();
             var inputs = items.Where(i => i.OutputOf is null && i.NodeId is not null).ToLookup(i => i.From);
             var flags = _events.ToLookup(e => e.Step, e => e.Kind);

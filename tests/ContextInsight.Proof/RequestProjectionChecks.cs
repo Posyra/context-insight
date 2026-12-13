@@ -26,7 +26,9 @@ internal static class RequestProjectionChecks
         var image = new FileAttachment(new DirectLocaleKey("test"), "preview & image.png", string.Empty, "image/png");
         var preview = new ViewImageItem.Success("original.png", image, 800, 480, 1600, 960);
         var view = new ToolResultRecord("view_image", "tools", "v1", new ViewImageFunctionResult([preview, preview]));
-        reply.AddSpan(Calls(view));
+        var parallel = Calls(view);
+        parallel.Add(Function(new ToolResultRecord("get_file_info", "tools", "info", "metadata")));
+        reply.AddSpan(parallel);
         using var document = JsonDocument.Parse("{\"v\":42}");
         var rich = new ToolContentResult
         {
@@ -64,7 +66,7 @@ internal static class RequestProjectionChecks
         check(offline.Coverage.AttachmentPlaceholders == (sendsPlaceholder ? 1 : 0) && (!sendsPlaceholder ||
             offline.Items.Single(i => i.Kind == ItemKind.AttachmentPlaceholder).Load?.Invoke()?.Text.Contains("Hello & world") == false),
             "text-only placeholders count exactly what the host exposes to the model");
-        check(offline.Items.Count(i => i.Kind == ItemKind.AttachmentFrame) == 1 && offline.Current[Cat.Media] == 0 && offline.Current[Cat.Attachments] > 0 &&
+        check(offline.Items.Count(i => i.Kind == ItemKind.AttachmentFrame) == 2 && offline.Current[Cat.Media] == 0 && offline.Current[Cat.Attachments] > 0 &&
             offline.Current[Cat.Reminders] == TokenCounter.Count(prefix.Reminders[0]) && offline.Current[Cat.AgentResults] == TokenCounter.Count("Child report") + 4,
             "one wrapper per tool span, text-only image references, reminders and subagent reports are separate");
         check(offline.SkillLoads == 1 && offline.Files.Any(f => f.Name == "SKILL.md"), "skill resource reads do not inflate skill loads and Windows paths work on Unix");
@@ -86,6 +88,20 @@ internal static class RequestProjectionChecks
                 i.Load?.Invoke()?.Text == "https://example.invalid/preview.png") && pruned.Current.Total == retained.Sum(i => (long)i.Tokens) &&
             pruned.Events.Single(e => e.Kind == EventKind.Prune).TokenDelta == pruned.Current.Total - withImages.Current.Total,
             "offload replaces only the selected pixels and captions with the right omission text or URL");
+        var cycle = retained.Where(i => i.NodeId == answer.Id && i.Key.StartsWith($"{answer.Id:N}.0.", StringComparison.Ordinal)).ToArray();
+        check(cycle.Select(i => i.Kind).SequenceEqual([ItemKind.ToolCall, ItemKind.ToolCall, ItemKind.ToolResult, ItemKind.ToolResult,
+            ItemKind.AttachmentFrame, ItemKind.ImageReference, ItemKind.ImageCaption, ItemKind.Image, ItemKind.AttachmentFrame]) &&
+            cycle[4].Load!()!.Text.StartsWith("<Extra", StringComparison.Ordinal) && cycle[^1].Load!()!.Text.StartsWith("</Extra", StringComparison.Ordinal),
+            "parallel calls precede all results and omission captions remain inside the host attachment envelope");
+        var checkpoint = new ContextCompressionChatMessage(user.Id, "test", ContextCompressionTrigger.Manual, 500, 1000);
+        checkpoint.Complete("summary", false, DateTimeOffset.UtcNow);
+        chat.Append(checkpoint);
+        var after = assembler.Analyze(chat, prefix with { Format = blockFormat, ContextLimit = 1000 });
+        var ordered = after.ItemsAt(after.Head).ToArray();
+        check(ordered[0].Kind == ItemKind.PromptSection && ordered[1].Kind == ItemKind.RetainedUser && ordered[2].Kind == ItemKind.Summary &&
+            ordered[3].Kind == ItemKind.ToolCall && ordered[^1].Kind == ItemKind.RuntimeReminder &&
+            ordered.Sum(i => (long)i.Tokens) == after.Current.Total,
+            "the summary follows retained instructions and precedes its live suffix, with reminders last");
         var unsigned = new AssistantChatMessageReasoningSpan("visible")
             { Metadata = MetadataDictionary.Empty.SetItem(ReasoningMetadata.DialectKey, "anthropic") };
         check(!ReasoningProjection.Read(unsigned, new("anthropic"), "claude-sonnet-4-5").IsReplayable &&
@@ -94,14 +110,16 @@ internal static class RequestProjectionChecks
             "every category has a localized label and color");
     }
 
-    private static AssistantChatMessageFunctionCallSpan Calls(ToolResultRecord result, string? path = null)
+    private static AssistantChatMessageFunctionCallSpan Calls(ToolResultRecord result, string? path = null) => new(Function(result, path));
+
+    private static FunctionCallChatMessage Function(ToolResultRecord result, string? path = null)
     {
         var call = new FunctionCallChatMessage(TablerIconKind.Tool, new DirectLocaleKey("tool"));
         call.AddCall(new ToolCallRecord(result.FunctionName!, result.PluginName!, result.CallId!,
             path is null ? new Dictionary<string, object?>() : new Dictionary<string, object?> { ["path"] = path }));
         call.AddResult(result);
         call.FinishedAt = DateTimeOffset.UtcNow;
-        return new AssistantChatMessageFunctionCallSpan(call);
+        return call;
     }
 
     private sealed class Renderer : IPromptRenderer
