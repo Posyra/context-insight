@@ -20,7 +20,7 @@ internal static class Brand
         if (!_tried)
         {
             _tried = true;
-            using var stream = typeof(Brand).Assembly.GetManifestResourceStream("Posyra.ContextInsight.Icon.svg");
+            using var stream = typeof(ContextInsightMod).Assembly.GetManifestResourceStream(typeof(ContextInsightMod), "Icon.svg");
             if (stream is not null)
             {
                 var source = SvgSource.LoadFromStream(stream);

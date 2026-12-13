@@ -2,14 +2,13 @@ using Everywhere.Modding.Abstractions;
 using Everywhere.Modding.DevHost;
 using Everywhere.ProcessIsolation.ModDevHost;
 using Everywhere.Views;
+using static Posyra.ContextInsight.Proof.PackageChecks;
 
 namespace Posyra.ContextInsight.Proof;
 
 /// <summary>Launches the installed platform executable with a disposable profile and no desktop side effects.</summary>
 internal static class BundleChecks
 {
-    private const string ModId = "posyra.context-insight";
-
     public static async Task RunAsync(string zip, Action<bool, string> check)
     {
         var folder = Path.GetDirectoryName(typeof(MainView).Assembly.Location)!;

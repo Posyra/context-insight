@@ -57,7 +57,7 @@ internal static class DashboardChecks
         var before = store.Stamp();
         visited.Update(ActivityIndex.Prepare(ActivityIndexChecks.Sample(selected.Id, DateTimeOffset.Now), false, scope));
         check(store.Stamp() != before, "observed activity invalidates the dashboard even without a database write");
-        await using var page = new DashboardPage(options, host.Services, CancellationToken.None, store);
+        await using var page = new DashboardPage(PackageChecks.ModId, options, host.Services, CancellationToken.None, store);
         var frame = new Border { Child = page }.Bind(Border.BackgroundProperty, "DialogBackgroundColor");
         var window = new Window { Content = frame, Width = 1240, Height = 964 };
         Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
@@ -296,7 +296,7 @@ internal static class DashboardChecks
     private static async Task CheckFirstUseAsync(IModTestContext host, DashboardFixture fixture, Action<bool, string> check)
     {
         var settings = new InsightSettings { ShowSessions = false, DashboardRefreshSeconds = 1 };
-        await using var page = new DashboardPage(settings, host.Services, default, fixture.Store);
+        await using var page = new DashboardPage(PackageChecks.ModId, settings, host.Services, default, fixture.Store);
         var window = new Window { Content = page, Width = 352, Height = 860 };
         bool Visible(string name) => page.GetVisualDescendants().OfType<Control>().Any(c =>
             c.IsEffectivelyVisible && AutomationProperties.GetAutomationId(c) == "ContextInsight." + name);

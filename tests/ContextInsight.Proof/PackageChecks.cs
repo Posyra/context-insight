@@ -7,6 +7,8 @@ namespace Posyra.ContextInsight.Proof;
 
 internal static class PackageChecks
 {
+    public const string ModId = "posyra.context-insight";
+
     public static void Run(string path, string? version, Action<bool, string> check)
     {
         using var zip = ZipFile.OpenRead(path);
@@ -15,12 +17,20 @@ internal static class PackageChecks
         using var json = JsonDocument.Parse(source);
         var root = json.RootElement;
         var mod = root.GetProperty("entry");
-        check(root.GetProperty("id").GetString() == "posyra.context-insight" && root.GetProperty("version").GetString() == version &&
+        check(root.GetProperty("id").GetString() == ModId && root.GetProperty("version").GetString() == version &&
             mod.GetProperty("$type").GetString() == "universal" && mod.GetProperty("framework").GetString() == "net11.0" &&
             files.Contains(root.GetProperty("icon").GetString()!) && files.Contains(root.GetProperty("license").GetProperty("file").GetString()!),
             "package manifest declares a portable build and resolves its icon and license");
         const string author = "[Posyra](https://github.com/Posyra)";
-        check(root.GetProperty("author").GetString() == "Posyra", "manifest displays the public author name");
+        const string repository = "https://github.com/Posyra/context-insight";
+        check(root.GetProperty("author").GetString() == "Posyra" &&
+            root.GetProperty("repository").GetProperty("url").GetString() == repository &&
+            root.GetProperty("homepage").GetString() == repository + "#readme",
+            "the author, repository and homepage identify the Posyra project");
+        check(mod.GetProperty("type").GetString() == typeof(ContextInsightMod).FullName &&
+            mod.GetProperty("assembly").GetString() == typeof(ContextInsightMod).Assembly.GetName().Name + ".dll" &&
+            typeof(ContextInsightMod).Namespace == "Posyra.ContextInsight",
+            "the package entry resolves to the declared Posyra namespace and assembly");
         var readme = root.GetProperty("readme");
         foreach (var (language, heading) in new[] { ("en", "# Context Insight"), ("zh-hans", "# 上下文洞察") })
         {

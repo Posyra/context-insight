@@ -48,14 +48,14 @@ internal static class ShowcaseChecks
         // Match App.InitializeMarkdown for packaged SVG icons in the isolated application.
         AsyncImageLoader.DefaultDecoders = [SvgImageDecoder.Shared, DefaultBitmapDecoder.Shared];
         host.Services.GetRequiredService<PersistentState>().HasShownModdingIntroduction = true;
-        main.NavigateTo(MainViewNavigateMessage.ToMod("posyra.context-insight"));
+        main.NavigateTo(MainViewNavigateMessage.ToMod(PackageChecks.ModId));
         await WaitAsync(Ready);
         await drain(8);
         Save("mod-showcase");
         var content = Find<StackPanel>("");
         var detail = parent.GetVisualDescendants().OfType<ModDetailPage>().FirstOrDefault();
         var markdown = detail?.GetVisualDescendants().OfType<ModReadmeMarkdownRenderer>().FirstOrDefault();
-        check(Ready() && content?.IsEffectivelyVisible == true && detail?.Mod.Id == "posyra.context-insight" && markdown is { IsVisible: true },
+        check(Ready() && content?.IsEffectivelyVisible == true && detail?.Mod.Id == PackageChecks.ModId && markdown is { IsVisible: true },
             "the mod overview displays one local hero and four thumbnails alongside the original Markdown");
         if (!Ready() || content is null || detail is null || markdown is null)
         {
@@ -134,19 +134,19 @@ internal static class ShowcaseChecks
         check(Find<StackPanel>("") is null && images.Length == 5 && images.All(i => i.Source is null),
             "leaving mod details drops gallery bitmaps and restores Home");
 
-        main.NavigateTo(MainViewNavigateMessage.ToMod("posyra.context-insight"));
+        main.NavigateTo(MainViewNavigateMessage.ToMod(PackageChecks.ModId));
         await WaitAsync(Ready);
         Tap(".Open.3");
         await WaitAsync(() => Find<Image>(".Image")?.Source is Bitmap);
         check(Find<Border>(".Viewer")?.IsEffectivelyVisible == true, "the dark tools example is open before a hot disable");
-        var disabled = await host.ModManager.SetEnabledAsync("posyra.context-insight", false);
+        var disabled = await host.ModManager.SetEnabledAsync(PackageChecks.ModId, false);
         await drain(8);
         check(!host.ModManager.IsRestartRequired && disabled.Diagnostics.Count == 0 && Find<Border>(".Viewer") is null && Find<StackPanel>("") is null &&
             parent.GetVisualDescendants().OfType<ModReadmeMarkdownRenderer>().Any(c => c.Text?.Length > 100),
             $"disabling with a preview open restores the plain guide and retires the mod ({disabled.Status})");
-        var enabled = await host.ModManager.SetEnabledAsync("posyra.context-insight", true);
+        var enabled = await host.ModManager.SetEnabledAsync(PackageChecks.ModId, true);
         await WaitAsync(Ready);
-        check(Ready() && host.Mods.IsAvailable("posyra.context-insight"), $"enabling from the already open details page mounts fresh examples ({enabled.Status})");
+        check(Ready() && host.Mods.IsAvailable(PackageChecks.ModId), $"enabling from the already open details page mounts fresh examples ({enabled.Status})");
         main.NavigateTo(MountChecks.Home(host));
         await drain(15);
     }

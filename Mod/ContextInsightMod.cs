@@ -41,10 +41,11 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     public async ValueTask InitializeAsync(IModContext context, CancellationToken cancellationToken)
     {
         _context = context;
-        _logger = context.Services.GetRequiredService<ILoggerFactory>().CreateLogger("posyra.context-insight");
+        _logger = context.Services.GetRequiredService<ILoggerFactory>().CreateLogger(context.ModId);
         context.Register(LocaleManager.RegisterProvider(typeof(ContextInsightMod).Assembly,
-            static () => new ResourceManagerLocaleResourceProvider("Posyra.ContextInsight.I18N.Strings", typeof(ContextInsightMod).Assembly)));
-        _dashboard = new DashboardMount(context.Services, context.Stopping, _logger, _activity);
+            static () => new ResourceManagerLocaleResourceProvider(
+                $"{typeof(ContextInsightMod).Namespace}.I18N.Strings", typeof(ContextInsightMod).Assembly)));
+        _dashboard = new DashboardMount(context, _logger, _activity);
         _preferences = await SettingsRegistration.OpenAsync(context, cancellationToken).ConfigureAwait(false);
         _prefix = new PrefixProvider(context.DataDirectory, context.Services, context.Stopping);
         var settings = _preferences.Settings;

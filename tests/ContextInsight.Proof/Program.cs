@@ -270,7 +270,7 @@ try
                 Tr.Chinese = false;
                 var englishFixture = new DashboardFixture(Path.Combine(profile, "english"));
                 await Task.Run(() => englishFixture.Create());
-                await using var englishPage = new DashboardPage(new() { DashboardRefreshSeconds = 0 }, host.Services, default, englishFixture.Store);
+                await using var englishPage = new DashboardPage(PackageChecks.ModId, new() { DashboardRefreshSeconds = 0 }, host.Services, default, englishFixture.Store);
                 englishPage.Width = 1240;
                 englishPage.Height = 887;
                 await Shot(host, englishPage, Path.Combine(output, "dashboard-en.png"), extraMs: 320, inspect: () =>
@@ -335,7 +335,7 @@ try
 
         var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
         var zip = Path.GetFullPath(Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_PROOF_PACKAGE") ??
-            $"bin/Release/net11.0/posyra.context-insight-{version}.zip");
+            $"bin/Release/net11.0/{PackageChecks.ModId}-{version}.zip");
         if (args.Contains("--bundle") || args.Contains("--integration")) PackageChecks.Run(zip, version, Check);
         if (args.Contains("--bundle")) await BundleChecks.RunAsync(zip, Check);
         if (args.Contains("--integration"))
@@ -361,13 +361,13 @@ try
             }
             // A retired option may still be owned by an older build on rollback. Preserve it
             // alongside valid preferences and clamp out-of-range values through normal setters.
-            var settingsFile = Path.Combine(host.GetModDataDirectory("posyra.context-insight"), "settings.json");
+            var settingsFile = Path.Combine(host.GetModDataDirectory(PackageChecks.ModId), "settings.json");
             await File.WriteAllTextAsync(settingsFile, """
                 {"Version":"1.0.0","ShowSidebar":true,"FileSort":2,"RefreshSeconds":9999,
                  "ShowCharts":false,"TimelineCurveMetric":1,"UseAccessiblePalette":false}
                 """);
             var imported = await ((Everywhere.Modding.IModManager)host.ModManager).ImportZipAsync(zip);
-            Check(host.Mods.IsAvailable("posyra.context-insight"), $"packaged mod activates in the test host ({imported})");
+            Check(host.Mods.IsAvailable(PackageChecks.ModId), $"packaged mod activates in the test host ({imported})");
             await MountChecks.RunAsync(host, originalHome, Check);
             var chat = (Everywhere.Views.ChatWindow)host.Services.GetService(typeof(Everywhere.Views.ChatWindow))!;
             chat.Width = 1220; chat.Height = 860;
@@ -410,7 +410,7 @@ try
                 Console.WriteLine($"SHOT  chat-window.png {size.Width}x{size.Height}");
             }
             await NavigationChecks.RunAsync(host, chat, output, Check);
-            var unloaded = await host.ModManager.SetEnabledAsync("posyra.context-insight", isEnabled: false);
+            var unloaded = await host.ModManager.SetEnabledAsync(PackageChecks.ModId, isEnabled: false);
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
             Check(ReferenceEquals(input.TrailingContent, trailing) && trailing.Children[0] == neighbor && nativeRing?.Content is ShadUI.ProgressRing &&
                 (speechButton is null || trailing.Children.Contains(speechButton)), "unloading restores the host ring and preserves sibling controls");
@@ -421,12 +421,12 @@ try
             Check(unloaded.Status.ToString() == "Applied", $"unload status {unloaded.Status}; restart required: {host.ModManager.IsRestartRequired}");
             Check(!unloaded.Diagnostics.Any(d => d.Code == "CollectionUnconfirmed") && !host.ModManager.IsRestartRequired,
                 "host confirms retired mod collection without a restart");
-            var enabled = await host.ModManager.SetEnabledAsync("posyra.context-insight", true);
+            var enabled = await host.ModManager.SetEnabledAsync(PackageChecks.ModId, true);
             for (var i = 0; i < 6; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
-            Check(host.Mods.IsAvailable("posyra.context-insight") && MountChecks.Home(host).Content is Control { Name: "ContextInsightDashboard" },
+            Check(host.Mods.IsAvailable(PackageChecks.ModId) && MountChecks.Home(host).Content is Control { Name: "ContextInsightDashboard" },
                 $"packaged mod re-enables cleanly in the same process ({enabled.Status})");
-            if (host.Mods.IsAvailable("posyra.context-insight")) await DrawerChecks.HoverBeforeUnloadAsync(host, chat, Check);
-            var secondStop = await host.ModManager.SetEnabledAsync("posyra.context-insight", false);
+            if (host.Mods.IsAvailable(PackageChecks.ModId)) await DrawerChecks.HoverBeforeUnloadAsync(host, chat, Check);
+            var secondStop = await host.ModManager.SetEnabledAsync(PackageChecks.ModId, false);
             Check(!host.ModManager.IsRestartRequired && secondStop.Diagnostics.Count == 0 && ReferenceEquals(MountChecks.Home(host).Content, originalHome),
                 $"a second disable cycle restores Home and frees the plugin ({secondStop.Status})");
             using var saved = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(settingsFile));

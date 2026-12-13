@@ -1,20 +1,23 @@
 <Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.3">
 
   <PropertyGroup>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <!-- Chat attachments check the host template anchors at runtime. -->
     <EverywhereHostVersion>[1.0.0-canary.20261211.38,1.0.0]</EverywhereHostVersion>
+    <RootNamespace>Posyra.ContextInsight</RootNamespace>
     <EverywhereModId>posyra.context-insight</EverywhereModId>
     <EverywhereModCategory>productivity</EverywhereModCategory>
-    <EverywhereModEntryType>Posyra.ContextInsight.ContextInsightMod</EverywhereModEntryType>
+    <EverywhereModEntryType>$(RootNamespace).ContextInsightMod</EverywhereModEntryType>
     <Authors>Posyra</Authors>
     <EverywhereModAuthor>$(Authors)</EverywhereModAuthor>
+    <RepositoryUrl>https://github.com/Posyra/context-insight</RepositoryUrl>
+    <EverywhereModRepository>$(RepositoryUrl)</EverywhereModRepository>
+    <EverywhereModHomepage>$(RepositoryUrl)#readme</EverywhereModHomepage>
     <EverywhereModLicense>Apache-2.0</EverywhereModLicense>
     <EverywhereModLicenseFile>LICENSE</EverywhereModLicenseFile>
     <EverywhereModIcon>Assets/Icon.svg</EverywhereModIcon>
     <EverywhereEnableI18N>true</EverywhereEnableI18N>
-    <RootNamespace>Posyra.ContextInsight</RootNamespace>
-    <EverywhereI18NNamespace>Posyra.ContextInsight.I18N</EverywhereI18NNamespace>
+    <EverywhereI18NNamespace>$(RootNamespace).I18N</EverywhereI18NNamespace>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
@@ -39,7 +42,7 @@
   <ItemGroup>
     <!-- Keep the neutral resource name stable across source roots and symlinked build folders. -->
     <EmbeddedResource Update="I18N/Strings.resx" LogicalName="$(EverywhereI18NNamespace).Strings.resources" />
-    <EmbeddedResource Include="Assets/Icon.svg" LogicalName="Posyra.ContextInsight.Icon.svg" />
+    <EmbeddedResource Include="Assets/Icon.svg" LogicalName="$(RootNamespace).Icon.svg" />
     <Content Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <!-- The native gallery reads only these files from InstallationDirectory. The Markdown stays local-link free. -->
     <Content Include="docs/images/intro.png;docs/images/intro-dark.png;docs/images/home*.png;docs/images/chat*.png;docs/images/requests*.png;docs/images/activity*.png"

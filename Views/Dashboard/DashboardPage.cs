@@ -27,7 +27,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     public int Index => 45;
     public TablerIconKind Icon => TablerIconKind.ChartDonut;
     public IDynamicLocaleKey TitleKey { get; } = new DirectLocaleKey(Tr.Of("上下文洞察", "Context Insight"));
-    public string RouteKey => "posyra.context-insight";
+    public string RouteKey { get; }
 
     private readonly InsightSettings _settings;
     private readonly ChatNavigator _navigator;
@@ -59,12 +59,14 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private bool _isAttached, _isDisposed, _isPending, _forceRead, _hasResult, _settingsQueued;
     private int _request;
 
-    public DashboardPage(InsightSettings settings, IServiceProvider services, CancellationToken stop, GlobalStatisticsStore? store = null, ActivityIndex? activity = null)
+    public DashboardPage(string modId, InsightSettings settings, IServiceProvider services, CancellationToken stop,
+        GlobalStatisticsStore? store = null, ActivityIndex? activity = null)
     {
+        RouteKey = modId;
         _settings = settings;
         _stop = stop;
         _navigator = new ChatNavigator(services, stop);
-        _logger = services.GetService<ILoggerFactory>()?.CreateLogger("posyra.context-insight");
+        _logger = services.GetService<ILoggerFactory>()?.CreateLogger(RouteKey);
         _store = store ?? new GlobalStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db"), RuntimeConstants.CacheFolderPath, activity);
         _range = new Segmented([Tr.Of("今天", "Today"), Tr.Of("7 天", "7 days"), Tr.Of("30 天", "30 days"), Tr.Of("全部", "All")],
             (int)settings.DashboardDefaultRange, stretch: true, fontSize: 12) { MinHeight = 32, MaxWidth = 316 };
@@ -115,7 +117,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         start.CornerRadius = new CornerRadius(11);
         start.Padding = new Thickness(13, 7);
         var preferences = IconButton(TablerIconKind.Adjustments, Tr.Of("自定义洞察", "Customize insights"), 17).Named("Preferences");
-        preferences.Click += (_, _) => main?.NavigateTo(MainViewNavigateMessage.ToMod("posyra.context-insight"));
+        preferences.Click += (_, _) => main?.NavigateTo(MainViewNavigateMessage.ToMod(RouteKey));
         var actions = Wrap(6, preferences, _refresh, start);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         actions.VerticalAlignment = VerticalAlignment.Center;

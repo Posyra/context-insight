@@ -24,7 +24,7 @@ internal static class MountChecks
     public static async Task RunAsync(IModTestContext host, object? original, Action<bool, string> check)
     {
         var registry = host.Services.GetRequiredService<IModSettingsRegistry>();
-        var view = registry.CreateView("posyra.context-insight") as SettingsItemsControl;
+        var view = registry.CreateView(PackageChecks.ModId) as SettingsItemsControl;
         var groups = view?.ItemsSource?.OfType<SettingsGroupItem>().ToArray() ?? [];
         var items = groups.SelectMany(g => g.Children ?? []).ToArray();
         check(groups.Length == 6 && items.Length >= 50, $"native settings surface exposes {items.Length} preferences in {groups.Length} groups");
@@ -34,7 +34,7 @@ internal static class MountChecks
         var main = host.Services.GetRequiredService<MainViewModel>();
         var home = Home(host);
         bool Replaced() => home.Content is Control { Name: "ContextInsightDashboard" };
-        int Separate() => main.Items.Count(i => i.Tag as string == "posyra.context-insight");
+        int Separate() => main.Items.Count(i => i.Tag as string == PackageChecks.ModId);
         check(Replaced() && Separate() == 0 && main.Items.Any(i => ReferenceEquals(i.Route, home)), "default dashboard preserves the original Home navigation item");
         async Task SetAsync(string name, bool value)
         {
@@ -54,7 +54,7 @@ internal static class MountChecks
     public static async Task CheckChatSettingsAsync(IModTestContext host, ChatWindow chat, Action<bool, string> check)
     {
         var registry = host.Services.GetRequiredService<IModSettingsRegistry>();
-        var items = ((SettingsItemsControl)registry.CreateView("posyra.context-insight")!).ItemsSource!.OfType<SettingsGroupItem>()
+        var items = ((SettingsItemsControl)registry.CreateView(PackageChecks.ModId)!).ItemsSource!.OfType<SettingsGroupItem>()
             .SelectMany(g => g.Children ?? []).ToArray();
         async Task SetAsync(string name, bool value)
         {

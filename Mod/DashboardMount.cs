@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Threading;
+using Everywhere.Modding.Abstractions;
 using Everywhere.ViewModels;
 using Everywhere.Views;
 using Everywhere.Views.Pages;
@@ -12,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Posyra.ContextInsight;
 
 /// <summary>Owns exactly one dashboard root. The built-in Home route, history, icon and title remain host-owned.</summary>
-internal sealed class DashboardMount(IServiceProvider services, CancellationToken stop, ILogger logger, ActivityIndex? activity = null) : IAsyncDisposable
+internal sealed class DashboardMount(IModContext context, ILogger logger, ActivityIndex activity) : IAsyncDisposable
 {
     private IDisposable? _homeContent;
     private IAsyncDisposable? _navigation;
@@ -25,10 +26,14 @@ internal sealed class DashboardMount(IServiceProvider services, CancellationToke
         var requested = (settings.ShowDashboard, settings.ReplaceHome, Core.Tr.Chinese);
         if (_applied == requested) return;
         await ClearAsync();
-        if (stop.IsCancellationRequested || !settings.ShowDashboard) return;
+        if (context.Stopping.IsCancellationRequested || !settings.ShowDashboard) return;
+        var services = context.Services;
         var main = services.GetService<MainViewModel>();
         if (main is null) return;
-        var page = new DashboardPage(settings, services, stop, activity: activity) { Name = "ContextInsightDashboard" };
+        var page = new DashboardPage(context.ModId, settings, services, context.Stopping, activity: activity)
+        {
+            Name = "ContextInsightDashboard"
+        };
         try
         {
             // A styled-property lease restores the exact original object and binding on disposal.
