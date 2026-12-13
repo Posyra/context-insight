@@ -33,6 +33,12 @@ Open a screenshot to follow a usage spike back to its source. After enabling the
 
 If another mod has replaced the original Home view or the host layout is unfamiliar, Context Insight tries to register a separate tab. Disabling the mod restores the original controls.
 
+### Moving from an installation with a different mod ID
+
+Check the ID on the mod details page. If it is `posyra.context-insight`, import the new ZIP directly. EveryWhere treats different IDs as separate mods. If an earlier copy of Context Insight has another ID, uninstall that copy first, keep its data and restart if prompted.
+
+To keep your preferences and token counts, rename the previous folder under `mods-data` in the EveryWhere user directory to `posyra.context-insight` before importing the ZIP. The default user directory is `.everywhere` in your home folder. If the destination exists, compare the contents before moving any files to avoid overwriting data.
+
 ## Follow a spike back to its source
 
 - **Choose a date.** Compare tokens, requests and estimated cost over today, 7 days, 30 days or all time. The activity calendar has its own week range. Select a day to narrow the results. Dates and active hours use local time.

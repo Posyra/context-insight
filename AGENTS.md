@@ -34,6 +34,7 @@ emoji type(模块): 具体变更内容
 
 ## 工程边界
 
+- 模组 ID 固定为 `posyra.context-insight`，作者为 [Posyra](https://github.com/Posyra)，根命名空间为 `Posyra.ContextInsight`。在 `ContextInsight.csproj` 中声明标识，运行时读取 `IModContext.ModId` 和 `DataDirectory`。勿用本机用户名拼接标识或数据路径。
 - `Core` 负责分词、分支重放与归因。`Services` 负责只读数据、缓存、测量和设置。`Mod` 负责注册、挂载及逆向清理。`Ui` 放公共控件，`Views` 组合界面，`Tools` 定义助手能读取的报告。
 - 使用 .NET 11、Everywhere Modding SDK 与宿主提供的依赖。机器路径写入被忽略的 `Everywhere.local.props` 或通过 MSBuild 属性传入。新增依赖先说明用途并和用户确认。
 - 对照实际宿主版本核查接口。UI 改动在 Avalonia 线程完成，优先使用公开注册点和可释放的属性覆盖。保留宿主与其他模组的控件、绑定、顺序和快捷键。模板变化时只停用受影响的增强。卸载应解除订阅、停止计时器、取消并等待异步任务、恢复原界面。
