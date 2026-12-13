@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -18,7 +19,6 @@ using Posyra.ContextInsight.Views;
 // Runs logic checks against a synthetic conversation, then renders every surface to PNG in both themes.
 var output = Path.GetFullPath(args.Length > 0 ? args[0] : "proof-out");
 Directory.CreateDirectory(output);
-var realData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library/Application Support/Everywhere");
 var profile = Directory.CreateTempSubdirectory("ci-proof-").FullName;
 Environment.SetEnvironmentVariable("EVERYWHERE_DATA_DIR", Path.Combine(profile, "data"));
 Environment.SetEnvironmentVariable("EVERYWHERE_USER_DIR", Path.Combine(profile, "user"));
@@ -110,8 +110,9 @@ try
             foreach (var item in keep) item.Dispose();
         }
 
-        if (args.Contains("--dashboard") && Directory.Exists(Path.Combine(realData, "db")))
+        if (args.Contains("--dashboard"))
         {
+            var realData = Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_PROOF_DATA") ?? host.DataDirectory;
             DashboardPage.DatabaseDirectoryOverride = Path.Combine(realData, "db");
             DashboardPage.CacheDirectoryOverride = Path.Combine(realData, "cache");
             Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
@@ -126,7 +127,8 @@ try
             Anim.Enabled = false;
             Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
             ChatThemes.Install(Application.Current!);
-            var zip = Path.GetFullPath("bin/Release/net11.0/posyra.context-insight-1.0.0.zip");
+            var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
+            var zip = Path.GetFullPath($"bin/Release/net11.0/posyra.context-insight-{version}.zip");
             var imported = await ((Everywhere.Modding.IModManager)host.ModManager).ImportZipAsync(zip);
             Check(host.Mods.IsAvailable("posyra.context-insight"), $"packaged mod activates in the test host ({imported})");
             var chat = (Everywhere.Views.ChatWindow)host.Services.GetService(typeof(Everywhere.Views.ChatWindow))!;
@@ -161,7 +163,7 @@ try
             Check(unloaded.Status.ToString() is "Applied" or "RestartRequired", $"unload status {unloaded.Status}; restart required: {host.ModManager.IsRestartRequired}");
             chat.Close();
         }
-    }, new ModTestHostOptions { HostDirectory = "/Applications/Everywhere.app", IsOnlyDevMods = true, ShouldAutoLoadStagedMods = false });
+    }, new ModTestHostOptions { IsOnlyDevMods = true, ShouldAutoLoadStagedMods = false });
 }
 catch (Exception error)
 {

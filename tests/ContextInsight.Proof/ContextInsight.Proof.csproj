@@ -1,8 +1,8 @@
 <Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.3">
+  <Import Project="../../Everywhere.local.props" Condition="'$(EverywhereHost)' == '' And Exists('../../Everywhere.local.props')" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <EverywhereModRole>Test</EverywhereModRole>
-    <EverywhereHost Condition="'$(EverywhereHost)' == ''">/Applications/Everywhere.app</EverywhereHost>
     <EverywhereHostVersion>[1.0.0-canary.20261211.38,1.0.0]</EverywhereHostVersion>
     <EverywhereEnableI18N>false</EverywhereEnableI18N>
     <Nullable>enable</Nullable>
@@ -10,7 +10,16 @@
     <RootNamespace>Posyra.ContextInsight.Proof</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Everywhere.Modding.Testing" Version="1.0.0-beta.3" />
+    <PackageReference Include="Everywhere.Modding.Testing" Version="1.0.0-beta.3" GeneratePathProperty="true" ExcludeAssets="compile;runtime" />
+    <Reference Include="$(PkgEverywhere_Modding_Testing)/lib/net11.0/Everywhere.Modding.Testing.dll" />
     <ProjectReference Include="../../ContextInsight.csproj" />
   </ItemGroup>
+  <!-- Use the host's Avalonia assemblies, falling back to the test SDK on older hosts. -->
+  <Target Name="ResolveHeadlessFallback" AfterTargets="EverywhereImportHost">
+    <ItemGroup>
+      <_TestFallback Include="$(PkgEverywhere_Modding_Testing)/lib/net11.0/Avalonia.*.dll" />
+      <_TestFallback Remove="@(Reference)" MatchOnMetadata="Filename" />
+      <Reference Include="@(_TestFallback)" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -157,7 +158,8 @@ internal sealed class OverviewPage : IPage
     private readonly Ui.Charts.SpanStrip _strip = new(7);
     private readonly Ui.Charts.TimelineChart _recent = new() { Compact = true, Height = 54 };
     private readonly Border _insightCard, _recentCard;
-    private object? _insightKey, _tileKey, _tokenKey, _timeKey, _recentKey;
+    private ImmutableArray<Insight> _insightKey;
+    private object? _tileKey, _tokenKey, _timeKey, _recentKey;
     public Control Root { get; }
 
     public OverviewPage(SessionEngine engine)
@@ -181,7 +183,7 @@ internal sealed class OverviewPage : IPage
         var a = s.Analysis; var settings = _engine.Settings;
         _context.Update(s, settings.WarningPercent);
 
-        if (!ReferenceEquals(_insightKey, (object)s.Insights) && !s.Insights.Equals(_insightKey))
+        if (!s.Insights.Equals(_insightKey))
         {
             _insightKey = s.Insights;
             _insightCard.IsVisible = s.Insights.Length > 0;
