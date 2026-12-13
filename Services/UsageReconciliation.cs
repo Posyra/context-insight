@@ -10,7 +10,7 @@ namespace Posyra.ContextInsight.Services;
 /// </summary>
 internal static class UsageReconciliation
 {
-    public static SessionAnalysis Match(SessionAnalysis analysis, SessionHistory? history, SessionPricing? rates, out CostSummary cost)
+    public static SessionAnalysis Match(SessionAnalysis analysis, SessionHistory? history, SessionPricing? rates, out CostSummary cost, CancellationToken token = default)
     {
         cost = CostSummary.None;
         if (history is null || history.ChatId != analysis.ChatId) return analysis;
@@ -19,6 +19,7 @@ internal static class UsageReconciliation
         var priced = 0;
         foreach (var request in history.Requests)
         {
+            token.ThrowIfCancellationRequested();
             if (rates?.Estimate(request) is not { } amount) continue;
             usd += amount;
             priced++;
@@ -32,6 +33,7 @@ internal static class UsageReconciliation
         string? lastModel = null;
         foreach (var group in analysis.Steps.GroupBy(s => s.NodeId))
         {
+            token.ThrowIfCancellationRequested();
             var calls = candidates[group.Key].ToArray();
             var cursor = 0;
             var retries = 0;
@@ -68,7 +70,7 @@ internal static class UsageReconciliation
             Steps = steps.ToImmutable(), Events = [.. events.OrderBy(e => e.Time)],
             Agents = MatchAgents(analysis.Agents, history.Requests, prices)
         };
-        return Reconcile(matched, history.Requests);
+        return Reconcile(matched, history.Requests, token);
     }
 
     private static ImmutableArray<AgentInfo> MatchAgents(ImmutableArray<AgentInfo> agents, IReadOnlyList<RequestInsight> requests,
@@ -107,7 +109,7 @@ internal static class UsageReconciliation
     private static bool IsConversation(TimelineEvent e) => e.Lane == TimelineLane.Model && e.NodeId.HasValue && e.RequestId.HasValue &&
         e.Purpose is null or StatisticsModelInvocationPurpose.ChatResponse or StatisticsModelInvocationPurpose.ContinueResponse;
 
-    public static SessionAnalysis Reconcile(SessionAnalysis analysis, IReadOnlyList<RequestInsight> requests)
+    public static SessionAnalysis Reconcile(SessionAnalysis analysis, IReadOnlyList<RequestInsight> requests, CancellationToken token = default)
     {
         // One range event per generating request, even for several protected blocks in the same response.
         var changes = new long[analysis.Head + 1];
@@ -130,6 +132,7 @@ internal static class UsageReconciliation
         var steps = analysis.Steps.ToBuilder();
         for (var i = 0; i < steps.Count; i++)
         {
+            token.ThrowIfCancellationRequested();
             potential += changes[i];
             var step = steps[i];
             var input = AlignInput(step.Context, step.Actual?.Input, potential);

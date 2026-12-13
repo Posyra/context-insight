@@ -19,21 +19,14 @@ internal sealed record CostSummary(double? Usd, int Priced, int Requests)
 
 /// <summary>Everything a view needs about the active conversation, frozen at one instant.</summary>
 internal sealed record SessionSnapshot(Guid? ChatId, string Title, WindowInsight Window, SessionAnalysis Analysis, SessionHistory? History,
-    ImmutableArray<Insight> Insights, CostSummary Cost, bool Loading, bool Busy, bool CanCompact, string? Notice, long Version, WindowReading Reading)
+    ImmutableArray<Insight> Insights, CostSummary Cost, bool Loading, bool Busy, bool CanCompact, string? Notice, long Version, WindowReading Reading,
+    IReadOnlyDictionary<Guid, ReplySummary> Replies)
 {
     public static readonly WindowInsight NoWindow = new(null, "Unavailable", null, null, null, null, null, null, null, false, null);
     public static readonly SessionSnapshot Empty = new(null, string.Empty, NoWindow, SessionAnalysis.Empty(Guid.Empty), null, [], CostSummary.None,
-        false, false, false, null, 0, WindowReading.Empty);
+        false, false, false, null, 0, WindowReading.Empty, ImmutableDictionary<Guid, ReplySummary>.Empty);
     public double? Occupied => Reading.Ratio;
 
-    /// <summary>The steps of the turn that owns an assistant node.</summary>
-    public (TurnInfo Turn, ImmutableArray<StepInfo> Steps)? TurnOf(Guid assistantNode)
-    {
-        var step = Analysis.Steps.LastOrDefault(s => s.NodeId == assistantNode);
-        if (step is null || step.Turn >= Analysis.Turns.Length) return null;
-        var turn = Analysis.Turns[step.Turn];
-        return (turn, Analysis.Steps.Slice(turn.FirstStep, turn.StepCount));
-    }
 }
 
 /// <summary>
@@ -57,8 +50,10 @@ internal sealed class SessionEngine
     private readonly ActivityIndex? _activity;
     private ImmutableArray<Guid> _childIds = [];
     private Task<AnalysisBatch>? _analysis;
-    private SessionAnalysis? _matched, _counts;
-    private CostSummary _cost = CostSummary.None;
+    private Task<SessionProjection>? _matching;
+    private SessionProjection _projection = SessionProjection.Empty(Guid.Empty);
+    private int _matchingGeneration;
+    private string? _matchNotice;
     private int _analysisGeneration;
     private string? _analysisNotice;
     private SessionAnalysis _latest = SessionAnalysis.Empty(Guid.Empty);
@@ -68,7 +63,7 @@ internal sealed class SessionEngine
     private int _generation, _dirty = 1;
     private long _version;
     private volatile bool _stopped;
-    private bool _forceRead, _couldCompact, _merged;
+    private bool _forceRead, _couldCompact, _needsMatch;
     private string? _notice;
 
     public SessionEngine(ChatWindow window, InsightSettings settings, IModContext context, TokenCounter counter, PrefixProvider prefix, ActivityIndex activity)
@@ -103,10 +98,6 @@ internal sealed class SessionEngine
     public event Action<int>? InspectStepRequested;
     public event Action<string>? NavigateRequested;
 
-    public void InspectNode(Guid assistantNode)
-    {
-        if (Snapshot.Analysis.Steps.LastOrDefault(s => s.NodeId == assistantNode) is { } step) InspectStepRequested?.Invoke(step.Index);
-    }
     public void InspectStep(int index)
     {
         if (Settings.ShowSidebar && Settings.ShowTimeline) InspectStepRequested?.Invoke(index);
@@ -156,6 +147,15 @@ internal sealed class SessionEngine
             or nameof(InsightSettings.ShowRankings) or nameof(InsightSettings.ShowDashboard))
             Interlocked.Exchange(ref _dirty, 1);
         if (e.PropertyName == nameof(InsightSettings.RefreshSeconds)) _nextRead = default;
+        if (e.PropertyName == nameof(InsightSettings.AllowContentPreview))
+        {
+            _needsMatch = true;
+            if (!Settings.AllowContentPreview && _projection.Preview)
+            {
+                var clean = _projection.Analysis.CountsOnly();
+                _projection = _projection with { Analysis = clean, Replies = ReplySummary.Index(clean), Preview = false };
+            }
+        }
         Publish();
     });
     private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -183,9 +183,10 @@ internal sealed class SessionEngine
         next.Data.DurableChanged += MarkDirty;
         _prefix.Observe(next);
         _generation++;
-        _history = null; _stamp = null; _notice = _analysisNotice = null; _merged = false; _matched = null;
-        _counts = null; _childIds = [];
-        _latest = SessionAnalysis.Empty(next.Data.Metadata.Id);
+        _history = null; _stamp = null; _notice = _analysisNotice = _matchNotice = null;
+        _needsMatch = false; _childIds = [];
+        _projection = SessionProjection.Empty(next.Data.Metadata.Id);
+        _latest = _projection.Analysis;
         _forceRead = true; _nextRead = default; _nextAnalysis = default;
         Interlocked.Exchange(ref _dirty, 1);
         Publish(); // clear the previous chat immediately
@@ -240,7 +241,10 @@ internal sealed class SessionEngine
                 if (batch.History is { } history && history.ChatId == id)
                 {
                     _stamp = history.Notice is null ? batch.Stamp : null;
-                    _history = history; _notice = LocalNotice(history.Notice); _merged = false; changed = true;
+                    _notice = LocalNotice(history.Notice);
+                    // A busy writer must not erase the last complete reading or its price estimates.
+                    if (history.Calls >= 0 || _history is null) { _history = history; _needsMatch = true; }
+                    changed = true;
                 }
             }
             else if (read.IsFaulted) { _ = read.Exception; _notice = Tr.Of("读取统计库失败，可点击刷新重试。", "Could not read the statistics database. Refresh to retry."); changed = true; }
@@ -260,7 +264,7 @@ internal sealed class SessionEngine
                         _forceRead = true;
                     }
                     if (!root.Data.Metadata.IsTemporary) _activity?.RememberChildren(id, children);
-                    _latest = analysis; _merged = false; _analysisNotice = null; changed = true;
+                    _latest = analysis; _needsMatch = true; _analysisNotice = null; changed = true;
                 }
                 else Interlocked.Exchange(ref _dirty, 1);
             }
@@ -310,29 +314,62 @@ internal sealed class SessionEngine
             }, token);
         }
 
+        changed |= ReconcilePending();
         var canCompact = CanCompact;
         var live = LiveWindow();
-        if (changed || !_merged || live != Snapshot.Window || canCompact != _couldCompact || root.IsBusy != Snapshot.Busy) { _couldCompact = canCompact; Publish(); }
+        if (changed || live != Snapshot.Window || canCompact != _couldCompact || root.IsBusy != Snapshot.Busy) { _couldCompact = canCompact; Publish(); }
+    }
+
+    private bool ReconcilePending()
+    {
+        var changed = false;
+        if (_matching is { IsCompleted: true } finished)
+        {
+            _matching = null;
+            if (finished.IsFaulted) _ = finished.Exception;
+            if (_matchingGeneration == _generation && !_needsMatch)
+            {
+                if (finished.IsCompletedSuccessfully && finished.Result.Preview == Settings.AllowContentPreview)
+                {
+                    _projection = finished.Result;
+                    _matchNotice = null;
+                    changed = true;
+                }
+                else if (finished.IsFaulted)
+                {
+                    _matchNotice = Tr.Of("暂时无法核对请求记录，请刷新重试。", "Could not reconcile requests. Refresh to retry.");
+                    changed = true;
+                }
+            }
+        }
+        // At most one worker. A burst of ledger and streaming updates collapses into the latest pair.
+        if (_needsMatch && _matching is null)
+        {
+            _needsMatch = false;
+            _matchingGeneration = _generation;
+            var analysis = _latest;
+            var history = _history;
+            var rates = _rates;
+            var preview = Settings.AllowContentPreview;
+            var token = _stop.Token;
+            _matching = Task.Run(() => SessionProjection.Build(analysis, history, rates, preview, token), token);
+        }
+        return changed;
     }
 
     private void Publish()
     {
         var root = _root;
         var window = root is null ? SessionSnapshot.NoWindow : LiveWindow();
-        var history = _history is { } h && h.ChatId == root?.Data.Metadata.Id ? h : null;
-        if (!_merged || _matched is null)
-        {
-            _counts = null;
-            _matched = UsageReconciliation.Match(_latest, history, _rates, out _cost);
-            _merged = true;
-        }
-        var analysis = Settings.AllowContentPreview ? _matched : _counts ??= _matched.CountsOnly();
+        var analysis = _projection.Analysis;
+        var history = _projection.History;
         var reading = WindowReading.Resolve(analysis, window, Settings.UseHistoryMeasurement);
         var insights = Settings.ShowHints && (analysis.Steps.Length > 0 || analysis.Current.Total > 0)
             ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent, reading) : [];
         var title = Settings.AllowContentPreview ? root?.Data.Metadata.ActualTopic ?? string.Empty : string.Empty;
-        Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, _cost,
-            _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _analysisNotice ?? _notice, ++_version, reading);
+        Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, _projection.Cost,
+            (_analysis is not null || _matching is not null) && analysis.Revision < 0 || _read is not null && history is null,
+            root?.IsBusy == true, CanCompact, _analysisNotice ?? _matchNotice ?? _notice, ++_version, reading, _projection.Replies);
         Changed?.Invoke();
     }
 
@@ -416,7 +453,8 @@ internal sealed class SessionEngine
     {
         _stopped = true;
         await _stop.CancelAsync().ConfigureAwait(false);
-        try { await Task.WhenAll(_read ?? Task.CompletedTask, _analysis ?? Task.CompletedTask, _export ?? Task.CompletedTask).ConfigureAwait(false); }
+        try { await Task.WhenAll(_read ?? Task.CompletedTask, _analysis ?? Task.CompletedTask,
+            _matching ?? Task.CompletedTask, _export ?? Task.CompletedTask).ConfigureAwait(false); }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { }
         finally { _stop.Dispose(); }

@@ -168,7 +168,7 @@ internal sealed class FooterView : LiveSurface
         Root.IsVisible = Engine.Settings.ShowFooters;
         if (!Root.IsVisible) return;
         var settings = Engine.Settings;
-        if (s.TurnOf(_node) is not var (_, steps) || steps.Length == 0)
+        if (!s.Replies.TryGetValue(_node, out var reply))
         {
             _summary.Items.Clear();
             _summary.Items.Add(Text(Tr.Of("本轮统计待记录", "Turn statistics pending"), 11.5, K.Muted));
@@ -184,7 +184,7 @@ internal sealed class FooterView : LiveSurface
             _detail.IsVisible = _open;
             if (_open) _chevron.RenderTransform = TransformOperations.Parse("rotate(180deg)");
         }
-        var metrics = TurnMetrics.From(steps);
+        var (steps, metrics) = reply;
         var key = (steps[^1], steps.Length, metrics, settings.ShowCache, settings.ShowCostEstimates, settings.ShowPerformance,
             settings.ShowTools, settings.ShowReasoning, settings.ShowSidebar, settings.ShowTimeline, settings.ShowBrowser,
             settings.ShowFooterChart, settings.AllowContentPreview, Fmt.Compact, Palette.Accessible);

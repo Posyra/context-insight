@@ -91,6 +91,7 @@ try
         await RequestProjectionChecks.RunAsync(counter, Check);
         UsageChecks.Run(raw, Check);
         ActivityIndexChecks.Run(raw, Check);
+        SessionProjectionChecks.Run(raw, Check);
         DashboardFixture.Check(profile, Check);
         var analysis = Scenario.WithActuals(raw);
         var privateAnalysis = analysis.CountsOnly();

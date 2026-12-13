@@ -160,6 +160,6 @@ internal static class Scenario
                 report.Input, report.Output, report.Reasoning, last.Finished, false, 80)
             : SessionSnapshot.NoWindow with { Model = Model, Capacity = 200_000, CompressionPercent = 80 };
         var cost = new CostSummary(analysis.Steps.Sum(s => s.UsdCost ?? 0) + 0.031, n + 6, n + 9);
-        return new(analysis.ChatId, analysis.Title, window, analysis, history, InsightRules.Evaluate(analysis, window, 70), cost, false, false, true, null, 1, WindowReading.Resolve(analysis, window));
+        return new(analysis.ChatId, analysis.Title, window, analysis, history, InsightRules.Evaluate(analysis, window, 70), cost, false, false, true, null, 1, WindowReading.Resolve(analysis, window), ReplySummary.Index(analysis));
     }
 }
