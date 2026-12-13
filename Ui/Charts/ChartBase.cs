@@ -64,6 +64,8 @@ internal abstract class ChartBase : Control
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        Tip(null);
+        _colors = null;
         base.OnDetachedFromVisualTree(e);
         ActualThemeVariantChanged -= ThemeChanged;
         _run?.Dispose(); _run = null; T = 1; _tip = null;
@@ -89,6 +91,7 @@ internal sealed class DonutChart : ChartBase
         var to = slices.Select(s => double.IsFinite(s.Value) ? Math.Max(0, s.Value) : 0).ToArray();
         var same = to.Length == _to.Length && to.AsSpan().SequenceEqual(_to) && slices.Select(s => s.Color).SequenceEqual(_slices.Select(s => s.Color));
         _center = center; _caption = caption;
+        if (_hover >= slices.Count) { _hover = -1; Tip(null); }
         if (same) { _slices = [.. slices]; InvalidateVisual(); return; }
         var shown = Shown();
         _from = [.. to.Select((_, i) => i < shown.Length && i < _slices.Length && _slices[i].Label == slices[i].Label ? shown[i] : 0)];
@@ -124,9 +127,10 @@ internal sealed class DonutChart : ChartBase
                 var angle = sweepAll * values[i] / total;
                 var pen = new Pen(Palette.Solid(_hover < 0 || _hover == i ? _slices[i].Color : Palette.Fade(_slices[i].Color, 0.45)), stroke + (_hover == i ? 2.5 : 0));
                 if (active == 1 && angle > Math.Tau - 0.001) context.DrawEllipse(null, pen, center, radius, radius);
-                else if (angle > gap * 1.2)
+                else if (angle > 0)
                 {
-                    var a0 = cursor + gap / 2; var a1 = cursor + angle - gap / 2;
+                    var margin = Math.Min(gap, angle * 0.2) / 2;
+                    var a0 = cursor + margin; var a1 = cursor + angle - margin;
                     var geometry = new StreamGeometry();
                     using (var g = geometry.Open())
                     {
@@ -194,6 +198,7 @@ internal sealed class StackBar : ChartBase
         var to = parts.Select(p => double.IsFinite(p.Value) ? Math.Max(0, p.Value) : 0).ToArray();
         var cap = capacity > 0 ? Math.Max(capacity, to.Sum()) : to.Sum();
         _reserve = reserveFrom; _marker = marker;
+        if (_hover >= parts.Count) { _hover = -1; Tip(null); }
         if (to.Length == _to.Length && to.AsSpan().SequenceEqual(_to) && Math.Abs(cap - _capacity) < 0.5) { _parts = [.. parts]; InvalidateVisual(); return; }
         var shown = Shown();
         var old = _parts;

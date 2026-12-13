@@ -106,6 +106,7 @@ try
         await ReportChecks.RunAsync(snapshot, profile, Check);
 
         // ---- rendering ----
+        ReadabilityChecks.Run(Check);
         var settings = new InsightSettings();
         var brand = Kit.Row(16, Brand.Mark(124), Brand.Mark(42), Brand.Mark(32), Brand.Mark(20), Brand.Mark(15));
         Check(brand.Children.All(c => c is Image { Source: not null }), "the packaged vector mark resolves at every UI size");
@@ -169,6 +170,23 @@ try
                 names.Contains("ContextInsight.RemovedItems"), "browser shows attribution and both sides of a compaction diff");
         });
         foreach (var browser in browsers) browser.Dispose();
+        Tr.Chinese = false;
+        var english = Scenario.Snapshot(Scenario.WithActuals(new ConversationAnalyzer(counter).Analyze(data, prefix)));
+        var compactEn = Kit.Row(13);
+        var previews = new List<SidebarView>();
+        foreach (var tab in new[] { SidebarTab.Overview, SidebarTab.Timeline, SidebarTab.Browser, SidebarTab.Diagnostics })
+        {
+            var sample = new SessionEngine(new InsightSettings { DefaultTab = tab }, output);
+            sample.Preview(english with { Window = english.Window with { Model = "long-context-model-name/with-extra-long-version-identifier-for-ui-checks" } });
+            var sidebar = new SidebarView(sample);
+            sidebar.Root.Width = 280;
+            sidebar.Root.Height = 895;
+            compactEn.Children.Add(Frame(sidebar.Root));
+            previews.Add(sidebar);
+        }
+        await Shot(host, compactEn, Path.Combine(output, "sidebar-en-narrow.png"));
+        foreach (var preview in previews) preview.Dispose();
+        Tr.Chinese = true;
         var edgeCases = Kit.Row(12);
         var turns = Kit.Row(12);
         var samples = new List<(RingView Ring, FooterView Footer, double Width)>();

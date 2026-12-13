@@ -58,7 +58,9 @@ internal sealed class SidebarView : IDisposable
 
         string[] labels = [Tr.Of("概览", "Overview"), Tr.Of("时间线", "Timeline"), Tr.Of("浏览", "Browse"),
             Tr.Of("活动", "Activity"), Tr.Of("编队", "Agents"), Tr.Of("诊断", "Health")];
-        _tabs = new Segmented([.. _visible.Select(i => labels[i])], Array.IndexOf(_visible, _tab), null, true, 11.5)
+        TablerIconKind[] icons = [TablerIconKind.ChartDonut, TablerIconKind.ChartBar, TablerIconKind.ListDetails,
+            TablerIconKind.Bolt, TablerIconKind.Robot, TablerIconKind.Ruler2];
+        _tabs = new Segmented([.. _visible.Select(i => labels[i])], Array.IndexOf(_visible, _tab), [.. _visible.Select(i => icons[i])], true, 11.5)
         {
             Margin = new Thickness(12, 0, 12, 8), IsVisible = _visible.Length > 1
         };

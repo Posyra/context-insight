@@ -181,7 +181,7 @@ internal sealed class BrowserPage : IPage
     private Disclosure Section(Cat cat, ContextItem[] items, Mix mix, int added, int removed, long delta)
     {
         var name = Text(Tr.Name(cat), 12.5, K.Ink, FontWeight.SemiBold);
-        var count = Text(Tr.Of($"{items.Length} 项", $"{items.Length} items"), 11, K.Muted);
+        var count = Text(Tr.Of($"{items.Length} 项", items.Length == 1 ? "1 item" : $"{items.Length} items"), 11, K.Muted);
         var left = Wrap(5, Dot(Palette.Of(cat), 9, 3), name, count);
         if (added > 0) left.Children.Add(Chip($"+{added}", Palette.Green));
         if (removed > 0) left.Children.Add(Chip($"−{removed}", Palette.Red));

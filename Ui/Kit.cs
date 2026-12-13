@@ -42,7 +42,8 @@ internal static class Kit
 
     public static TextBlock Colored(string? text, Color color, double size = 12, FontWeight weight = FontWeight.Medium)
     {
-        var block = new TextBlock { Text = text, FontSize = size, FontWeight = weight, Foreground = Palette.Solid(color), VerticalAlignment = VerticalAlignment.Center, FontFeatures = Tabular };
+        var block = new TextBlock { Text = text, FontSize = size, FontWeight = weight, VerticalAlignment = VerticalAlignment.Center, FontFeatures = Tabular }
+            .Tint(TextBlock.ForegroundProperty, color);
         block.Padding = new Thickness(0, 0, 2, 0);
         block.ClipToBounds = false;
         return block;
@@ -146,7 +147,8 @@ internal static class Kit
         Control content = label;
         if (icon is { } kind)
         {
-            var glyph = new TablerIcon { Kind = kind, Size = 11, Width = 11, Height = 11, Foreground = Palette.Solid(color), VerticalAlignment = VerticalAlignment.Center };
+            var glyph = new TablerIcon { Kind = kind, Size = 11, Width = 11, Height = 11, VerticalAlignment = VerticalAlignment.Center }
+                .Tint(TablerIconBase.ForegroundProperty, color);
             content = Row(3, glyph, label);
         }
         return new Border { Child = content, Padding = new Thickness(7, 2), CornerRadius = new CornerRadius(999), Background = Palette.Solid(Palette.Fade(color, 0.14)), VerticalAlignment = VerticalAlignment.Center };
@@ -188,7 +190,7 @@ internal static class Kit
         var tile = new Border
         {
             Width = 24, Height = 24, CornerRadius = new CornerRadius(7), Background = Palette.Solid(Palette.Fade(color, 0.14)),
-            Child = new TablerIcon { Kind = icon, Size = 14, Width = 14, Height = 14, Foreground = Palette.Solid(color) }
+            Child = new TablerIcon { Kind = icon, Size = 14, Width = 14, Height = 14 }.Tint(TablerIconBase.ForegroundProperty, color)
         };
         var heading = Text(title, 13, K.Ink, FontWeight.SemiBold);
         AutomationProperties.SetHeadingLevel(heading, 3);
@@ -201,7 +203,9 @@ internal static class Kit
     {
         var number = valueColor is { } c ? Colored(value, c, 12, FontWeight.SemiBold) : Num(value, 12, FontWeight.Medium);
         number.HorizontalAlignment = HorizontalAlignment.Right;
-        var grid = Cols("*,Auto", 6, Text(label, 12, K.Muted).Tip(label), number);
+        number.TextWrapping = TextWrapping.Wrap;
+        number.TextAlignment = TextAlignment.Right;
+        var grid = Cols("1.05*,*", 6, Text(label, 12, K.Muted, wrap: true), number);
         grid.MinHeight = 20;
         return grid.Tip(tip);
     }
@@ -254,7 +258,7 @@ internal static class Kit
     /// <summary>Makes a row respond to hover and click like a list item.</summary>
     public static Border Clickable(Control content, Action onClick, double padding = 6, string? tip = null)
     {
-        var row = new Border { Child = content, Padding = new Thickness(padding, padding - 1), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Focusable = true };
+        var row = new Border { Child = content, Padding = new Thickness(padding, Math.Max(0, padding - 1)), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Focusable = true };
         row.Smooth(Border.BackgroundProperty);
         row.PointerEntered += (_, _) => row.Bind(Border.BackgroundProperty, K.Hover);
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
@@ -276,25 +280,60 @@ internal sealed class Segmented : Border
 
     public Segmented(IReadOnlyList<string> labels, int selected = 0, IReadOnlyList<TablerIconKind>? icons = null, bool stretch = false, double fontSize = 11.5)
     {
-        Selected = selected;
+        ArgumentOutOfRangeException.ThrowIfZero(labels.Count);
+        Selected = Math.Clamp(selected, 0, labels.Count - 1);
+        ClipToBounds = true;
         Padding = new Thickness(3); CornerRadius = new CornerRadius(10);
         this.Bind(BackgroundProperty, K.Inset);
         _pill.Bind(BackgroundProperty, K.Popup);
         var layer = new Panel();
         layer.Children.Add(_pill); layer.Children.Add(_grid);
         Child = layer;
+        var minWidth = labels.Max(s => s.Sum(c => c < 128 ? 0.6 : 1d)) * fontSize + 7;
         for (var i = 0; i < labels.Count; i++)
         {
             var index = i;
             _grid.ColumnDefinitions.Add(new ColumnDefinition(stretch ? GridLength.Star : GridLength.Auto));
             var label = Kit.Text(labels[i], fontSize, K.Ink, FontWeight.Medium);
-            Control content = icons is not null && i < icons.Count ? Kit.Row(4, Kit.Icon(icons[i], 13, K.Ink), label) : label;
+            Control content = label;
+            if (icons is not null && i < icons.Count)
+            {
+                var glyph = Kit.Icon(icons[i], 15, K.Ink);
+                glyph.IsVisible = false;
+                content = new Panel { Children = { glyph, label }, MinHeight = 16 };
+                _grid.SizeChanged += (_, e) =>
+                {
+                    var compact = stretch && e.NewSize.Width < labels.Count * minWidth;
+                    glyph.IsVisible = compact;
+                    label.IsVisible = !compact;
+                    content.Tip(compact ? labels[index] : null);
+                };
+            }
+            else if (stretch) content = new Viewbox { Child = label, StretchDirection = StretchDirection.DownOnly, Stretch = Stretch.Uniform };
             content.HorizontalAlignment = HorizontalAlignment.Center;
             var item = new Border { Child = content, Padding = new Thickness(stretch ? 4 : 10, 4), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Focusable = true, CornerRadius = new CornerRadius(7) };
             item.Smooth(OpacityProperty);
             AutomationProperties.SetName(item, labels[i]);
-            item.PointerPressed += (_, e) => { Select(index); e.Handled = true; };
-            item.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { Select(index); e.Handled = true; } };
+            item.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(item).Properties.IsLeftButtonPressed) return;
+                Select(index);
+                e.Handled = true;
+            };
+            item.KeyDown += (_, e) =>
+            {
+                var next = e.Key switch
+                {
+                    Key.Enter or Key.Space => index,
+                    Key.Left or Key.Up => (index + _items.Count - 1) % _items.Count,
+                    Key.Right or Key.Down => (index + 1) % _items.Count,
+                    Key.Home => 0, Key.End => _items.Count - 1, _ => -1
+                };
+                if (next < 0 || e.KeyModifiers != KeyModifiers.None) return;
+                Select(next);
+                _items[next].Focus(NavigationMethod.Directional);
+                e.Handled = true;
+            };
             _items.Add(item);
             _grid.Children.Add(item.At(i));
         }
@@ -314,7 +353,12 @@ internal sealed class Segmented : Border
 
     private void Paint()
     {
-        for (var i = 0; i < _items.Count; i++) _items[i].Opacity = i == Selected ? 1 : 0.62;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            _items[i].Opacity = i == Selected ? 1 : 0.74;
+            _items[i].IsTabStop = i == Selected;
+            AutomationProperties.SetHelpText(_items[i], i == Selected ? Core.Tr.Of("已选中", "Selected") : string.Empty);
+        }
     }
 
     private void Place(bool animate)
@@ -323,7 +367,7 @@ internal sealed class Segmented : Border
         var bounds = _items[Selected].Bounds;
         if (bounds.Width <= 0) return;
         var transform = TransformOperations.Parse($"translateX({bounds.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}px)");
-        if (_placed && !animate && Math.Abs(_pill.Width - bounds.Width) < 0.5 && _pill.RenderTransform is TransformOperations current && current.Value == transform.Value) return;
+        if (_placed && !animate && Math.Abs(_pill.Width - bounds.Width) < 0.5 && Math.Abs(_pill.Height - bounds.Height) < 0.5 && _pill.RenderTransform is TransformOperations current && current.Value == transform.Value) return;
         if (!_placed || !Anim.Enabled) _pill.Transitions = null;
         else if (animate)
             _pill.Transitions =
