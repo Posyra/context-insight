@@ -302,10 +302,10 @@
     <value>仅在点击导出时写入 Markdown 和 CSV 文件。</value>
   </data>
   <data name="ContextInsight_AllowContentPreview" xml:space="preserve">
-    <value>允许展开与复制上下文原文</value>
+    <value>显示会话标题与内容预览</value>
   </data>
   <data name="ContextInsight_AllowContentPreview_Help" xml:space="preserve">
-    <value>关闭后，浏览器只显示类型和计数，隐藏消息、参数和结果原文。</value>
+    <value>关闭后隐藏标题、消息、路径、命令、网络目标和子代理回报，清除技能与程序排行。仍显示模型、工具名和统计值。</value>
   </data>
   <data name="ContextInsight_SavePrefixCounts" xml:space="preserve">
     <value>保存系统提示和工具的计数</value>

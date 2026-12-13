@@ -324,6 +324,7 @@ public sealed partial class InsightSettings : ObservableObject
 [JsonSerializable(typeof(CurveMetric))]
 [JsonSerializable(typeof(DashboardRange))]
 [JsonSerializable(typeof(SidebarTab))]
+[JsonSerializable(typeof(BrowserMode))]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(int))]
 public sealed partial class InsightSettingsJsonSerializerContext : JsonSerializerContext;

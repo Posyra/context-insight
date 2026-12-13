@@ -302,10 +302,10 @@
     <value>Write Markdown and CSV files only on explicit export.</value>
   </data>
   <data name="ContextInsight_AllowContentPreview" xml:space="preserve">
-    <value>Allow content previews and copying</value>
+    <value>Show chat titles and content previews</value>
   </data>
   <data name="ContextInsight_AllowContentPreview_Help" xml:space="preserve">
-    <value>When off, the browser hides message, argument and result text.</value>
+    <value>Turning this off hides titles, messages, paths, commands, web targets and agent reports, and clears skill and program rankings. Models, tool names and counts remain visible.</value>
   </data>
   <data name="ContextInsight_SavePrefixCounts" xml:space="preserve">
     <value>Remember prompt and tool counts</value>

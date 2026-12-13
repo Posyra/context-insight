@@ -55,7 +55,7 @@ internal sealed class SessionEngine
     private Task<StatsBatch>? _read;
     private readonly ActivityIndex? _activity;
     private Task<AnalysisBatch>? _analysis;
-    private SessionAnalysis? _matched;
+    private SessionAnalysis? _matched, _counts;
     private CostSummary _cost = CostSummary.None;
     private int _analysisGeneration;
     private string? _analysisNotice;
@@ -182,6 +182,7 @@ internal sealed class SessionEngine
         _prefix.Observe(next);
         _generation++;
         _history = null; _stamp = null; _notice = _analysisNotice = null; _merged = false; _matched = null;
+        _counts = null;
         _latest = SessionAnalysis.Empty(next.Data.Metadata.Id);
         _forceRead = true; _nextRead = default; _nextAnalysis = default;
         Interlocked.Exchange(ref _dirty, 1);
@@ -311,14 +312,15 @@ internal sealed class SessionEngine
         var history = _history is { } h && h.ChatId == root?.Data.Metadata.Id ? h : null;
         if (!_merged || _matched is null)
         {
+            _counts = null;
             _matched = UsageReconciliation.Match(_latest, history, _rates, out _cost);
             _merged = true;
         }
-        var analysis = _matched;
+        var analysis = Settings.AllowContentPreview ? _matched : _counts ??= _matched.CountsOnly();
         var reading = WindowReading.Resolve(analysis, window, Settings.UseHistoryMeasurement);
         var insights = Settings.ShowHints && (analysis.Steps.Length > 0 || analysis.Current.Total > 0)
             ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent, reading) : [];
-        var title = root?.Data.Metadata.ActualTopic ?? string.Empty;
+        var title = Settings.AllowContentPreview ? root?.Data.Metadata.ActualTopic ?? string.Empty : string.Empty;
         Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, _cost,
             _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _analysisNotice ?? _notice, ++_version, reading);
         Changed?.Invoke();

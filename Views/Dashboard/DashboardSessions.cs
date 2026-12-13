@@ -123,7 +123,7 @@ internal sealed partial class DashboardPage
         if (_search.Text?.Trim() is { Length: > 0 } q)
         {
             bool Matches(string text) => text.Contains(q, StringComparison.OrdinalIgnoreCase);
-            chats = chats.Where(c => Matches(c.Title) || c.Models.Any(Matches) || _settings.ShowTools && c.ToolNames.Any(Matches) ||
+            chats = chats.Where(c => _settings.AllowContentPreview && Matches(c.Title) || c.Models.Any(Matches) || _settings.ShowTools && c.ToolNames.Any(Matches) ||
                 _activityScope.Skills && c.Skills.Any(Matches) || _activityScope.Programs && c.Programs.Any(Matches));
         }
         chats = _sortIndex switch
@@ -160,7 +160,8 @@ internal sealed partial class DashboardPage
     {
         var ring = new DonutChart(72) { Thickness = 0.15, VerticalAlignment = VerticalAlignment.Center };
         ring.Set(Shared.TokenSlices(chat.Usage, _settings), Fmt.Tokens(chat.Tokens, true), Tr.Of("总用量", "tokens"));
-        var title = Text(chat.Title, 14, K.Ink, FontWeight.SemiBold);
+        var label = _settings.AllowContentPreview ? chat.Title : Tr.Of($"会话 {chat.Id.ToString("N")[..6]}", $"Chat {chat.Id.ToString("N")[..6]}");
+        var title = Text(label, 14, K.Ink, FontWeight.SemiBold);
         var when = chat.LastAt > 0 ? Fmt.Ago(new DateTimeOffset(chat.LastAt, TimeSpan.Zero)) : Fmt.None;
         var model = chat.Model ?? chat.Models.Order(StringComparer.Ordinal).FirstOrDefault();
         var metadata = Wrap(4, chat.Pinned ? Chip(Tr.Of("置顶", "Pinned"), Palette.Amber) : null,
@@ -190,9 +191,9 @@ internal sealed partial class DashboardPage
         card.Classes.Add("Ghost");
         card.Bind(Button.BackgroundProperty, K.Card).Bind(Button.BorderBrushProperty, K.Line60);
         card.Named($"Chat.{chat.Id:N}");
-        AutomationProperties.SetName(card, Tr.Of($"打开会话 {chat.Title}", $"Open chat {chat.Title}"));
+        AutomationProperties.SetName(card, Tr.Of($"打开会话 {label}", $"Open chat {label}"));
         card.Tag = (chat.Id, note);
-        return card.Tip(Tr.Of($"打开「{chat.Title}」", $"Open “{chat.Title}”"));
+        return card.Tip(Tr.Of($"打开「{label}」", $"Open “{label}”"));
     }
 
     private async void OpenSession(object? sender, RoutedEventArgs args)

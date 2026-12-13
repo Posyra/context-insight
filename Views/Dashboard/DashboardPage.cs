@@ -208,6 +208,8 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
                 _observed.Child = null;
                 if (_filter?.Group is Group.Skill or Group.Program) ResetFilter();
             }
+            // Conceal existing titles immediately, even if the database is temporarily unavailable.
+            if (!_settings.AllowContentPreview && _hasResult && _settings.ShowSessions) RenderSessions(false);
             if (previous != _activityScope || Query() != _requestedQuery) Reload();
             else if (_hasResult && _stats.Query == _requestedQuery) Render(false);
         });

@@ -93,6 +93,14 @@ try
         ActivityIndexChecks.Run(raw, Check);
         DashboardFixture.Check(profile, Check);
         var analysis = Scenario.WithActuals(raw);
+        var privateAnalysis = analysis.CountsOnly();
+        Check(privateAnalysis.Current == analysis.Current && privateAnalysis.Billed == analysis.Billed &&
+            privateAnalysis.Items.All(i => i.Load is null && i.Detail is null && i.Tag is null) &&
+            privateAnalysis.Files.All(f => f.Directory.Length == 0) && privateAnalysis.Commands.All(c => c.Description is null && c.Programs.IsEmpty) &&
+            privateAnalysis.Title.Length == 0 && privateAnalysis.Steps.All(s => s.InBrief.Length + s.ResponseBrief.Length == 0) &&
+            privateAnalysis.Turns.All(t => t.UserBrief.Length == 0) && privateAnalysis.Agents.All(a => a.Report.Length + a.Brief.Length == 0) &&
+            privateAnalysis.Events.All(e => e.Detail is null) && analysis.Items.Any(i => i.Load is not null),
+            "preview-free presentation removes all loaders, briefs, paths, program names and event details without altering counts");
         var snapshot = Scenario.Snapshot(analysis);
         Check(snapshot.Insights.Length > 0, $"insights produced ({snapshot.Insights.Length})");
         Check(SessionReport.Markdown(snapshot).Contains("## Current context") && SessionReport.Csv(analysis).Split('\n').Length == analysis.Steps.Length + 2, "report exports");

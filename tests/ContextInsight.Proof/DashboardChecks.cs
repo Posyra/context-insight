@@ -98,6 +98,13 @@ internal static class DashboardChecks
             options.AllowContentPreview = false;
             await UntilAsync(() => !observed.IsVisible && grid.Children.Count > 1);
             check(Find<Button>("ClearFilter")?.IsEffectivelyVisible is not true, "hiding content removes an active observed filter");
+            check(!grid.GetVisualDescendants().OfType<TextBlock>().Any(t => sample.Chats.Any(c => t.Text == c.Title)) &&
+                !grid.Children.Any(item => sample.Chats.Any(c => AutomationProperties.GetName(item)?.Contains(c.Title) == true)),
+                "turning off previews immediately conceals visible and accessible session titles");
+            search.Text = selected.Title;
+            await SettleAsync();
+            check(grid.Children.Count == 0, "search cannot reveal a hidden chat title");
+            search.Text = null;
             options.AllowContentPreview = true;
             await SettleAsync();
             scroll.Offset = default;
