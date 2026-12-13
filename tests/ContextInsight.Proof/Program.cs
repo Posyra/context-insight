@@ -366,6 +366,7 @@ try
             for (var i = 0; i < 6; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
             Check(host.Mods.IsAvailable("posyra.context-insight") && MountChecks.Home(host).Content is Control { Name: "ContextInsightDashboard" },
                 $"packaged mod re-enables cleanly in the same process ({enabled.Status})");
+            if (host.Mods.IsAvailable("posyra.context-insight")) await DrawerChecks.HoverBeforeUnloadAsync(host, chat, Check);
             var secondStop = await host.ModManager.SetEnabledAsync("posyra.context-insight", false);
             Check(!host.ModManager.IsRestartRequired && secondStop.Diagnostics.Count == 0 && ReferenceEquals(MountChecks.Home(host).Content, originalHome),
                 $"a second disable cycle restores Home and frees the plugin ({secondStop.Status})");

@@ -18,6 +18,29 @@ internal static class DrawerChecks
 {
     private enum Pane { Closed, Insights, History }
 
+    public static async Task HoverBeforeUnloadAsync(IModTestContext host, ChatWindow chat, Action<bool, string> check)
+    {
+        // The headless host has no desktop lifetime enumerating already open windows.
+        // Exercise reopening the existing chat after the packaged mod was re-enabled.
+        chat.Hide();
+        chat.Show();
+        await host.DrainUIAsync();
+        chat.UpdateLayout();
+        var logo = chat.GetVisualDescendants().OfType<ToggleButton>().Single(c => c.Name == "ContextInsightOpen");
+        if (logo.IsChecked != true)
+        {
+            var point = logo.TranslatePoint(new Rect(logo.Bounds.Size).Center, chat)!.Value;
+            chat.MouseMove(point); chat.MouseDown(point, MouseButton.Left); chat.MouseUp(point, MouseButton.Left);
+        }
+        for (var i = 0; i < 12; i++) { await host.DrainUIAsync(); await Task.Delay(40); }
+        var sidebar = chat.GetVisualDescendants().OfType<Border>().Single(x => AutomationProperties.GetAutomationId(x) == "ContextInsight.Sidebar");
+        var refresh = sidebar.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetName(b) is "刷新统计" or "Refresh");
+        var position = refresh.TranslatePoint(new Rect(refresh.Bounds.Size).Center, chat)!.Value;
+        chat.MouseMove(position);
+        for (var i = 0; i < 13; i++) { await host.DrainUIAsync(); await Task.Delay(45); }
+        check(refresh.IsPointerOver, $"pointer rests on the sidebar refresh button at unload (tooltip open: {ToolTip.GetIsOpen(refresh)})");
+    }
+
     public static async Task RunAsync(IModTestContext host, ChatWindow chat, string output, Action<bool, string> check)
     {
         var drawer = ((Panel)chat.Content!).Children.OfType<ResponsiveDrawer>().Single();
