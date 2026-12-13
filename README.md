@@ -5,7 +5,7 @@
 
 # Context Insight
 
-English　/　[简体中文](README.zh-Hans.md)
+By [Posyra](https://github.com/Posyra)　｜　English　/　[简体中文](README.zh-Hans.md)
 
 **A context inspector for EveryWhere.** Find a day when usage jumped, open the chat responsible, then follow a single request back to the messages, tool results and attachments that filled its window.
 

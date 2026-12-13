@@ -19,15 +19,18 @@ internal static class PackageChecks
             mod.GetProperty("$type").GetString() == "universal" && mod.GetProperty("framework").GetString() == "net11.0" &&
             files.Contains(root.GetProperty("icon").GetString()!) && files.Contains(root.GetProperty("license").GetProperty("file").GetString()!),
             "package manifest declares a portable build and resolves its icon and license");
+        const string author = "[Posyra](https://github.com/Posyra)";
+        check(root.GetProperty("author").GetString() == "Posyra", "manifest displays the public author name");
         var readme = root.GetProperty("readme");
         foreach (var (language, heading) in new[] { ("en", "# Context Insight"), ("zh-hans", "# 上下文洞察") })
         {
             var entry = zip.GetEntry(readme.GetProperty(language).GetString()!);
             using var reader = entry is null ? null : new StreamReader(entry.Open());
             var guide = reader?.ReadToEnd();
-            check(guide?.StartsWith(heading, StringComparison.Ordinal) == true && !guide.Contains("](") &&
+            check(guide?.StartsWith(heading, StringComparison.Ordinal) == true && guide.Contains(author, StringComparison.Ordinal) &&
+                !guide.Replace(author, string.Empty, StringComparison.Ordinal).Contains("](") &&
                 !guide.Contains("<img", StringComparison.OrdinalIgnoreCase) && guide.Contains("describe_context"),
-                $"{language} package guide resolves offline without local links or HTML");
+                $"{language} package guide credits Posyra and has no local links or HTML");
         }
         check(files.Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).ToHashSet().SetEquals(
             ["ContextInsight.dll", "zh-Hans/ContextInsight.resources.dll"]), "package includes no host, platform or third-party DLLs");

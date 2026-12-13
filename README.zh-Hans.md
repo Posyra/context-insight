@@ -5,7 +5,7 @@
 
 # 上下文洞察
 
-[English](README.md)　/　简体中文
+作者 [Posyra](https://github.com/Posyra)　｜　[English](README.md)　/　简体中文
 
 **EveryWhere 的上下文洞察插件**。从主页找到用量增长的那一天，打开会话，沿着时间线找到具体请求，再看是哪些消息、工具结果或附件占用了窗口。
 

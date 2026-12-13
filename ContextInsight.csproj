@@ -7,7 +7,8 @@
     <EverywhereModId>posyra.context-insight</EverywhereModId>
     <EverywhereModCategory>productivity</EverywhereModCategory>
     <EverywhereModEntryType>Posyra.ContextInsight.ContextInsightMod</EverywhereModEntryType>
-    <EverywhereModAuthor>Posyra</EverywhereModAuthor>
+    <Authors>Posyra</Authors>
+    <EverywhereModAuthor>$(Authors)</EverywhereModAuthor>
     <EverywhereModLicense>Apache-2.0</EverywhereModLicense>
     <EverywhereModLicenseFile>LICENSE</EverywhereModLicenseFile>
     <EverywhereModIcon>Assets/Icon.svg</EverywhereModIcon>
