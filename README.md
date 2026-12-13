@@ -1,32 +1,68 @@
+<img src="Assets/Icon.svg" width="72" height="72" alt="Context Insight logo">
+
 # Context Insight
 
-See what your agent is carrying, where it came from and what it cost. Version `1.0.0` targets Everywhere `1.0.0-canary.20261211.38`. It follows and extends [dsh-context](https://github.com/bowenliang123/dsh-context).
+English　/　[简体中文](README.zh-Hans.md)
 
-## Five entry points
+**A context inspector for EveryWhere.** Find a day when usage jumped, open the chat responsible, then follow a single request back to the messages, tool results and attachments that filled its window.
 
-- **Chat drawer** (the ring icon in the title bar). Six tabs: Overview, Timeline, Browse, Activity, Fleet and Health.
-- **Composer ring.** The outer track is window occupancy, the inner ring is the composition. Its flyout shows the current context, the last 20 steps and activity counts.
-- **Under each reply.** A one-line summary of the turn that expands into per-step growth and usage.
-- **Main window → Context Insight.** Totals across conversations: KPIs, seven-day usage, an activity heatmap, token and timing rings, rankings by purpose, model and tool, and searchable session cards that open the chat.
-- **`describe_context` tool.** The assistant can read its own context report.
+![Home with usage trends, an activity calendar, cache reuse, timing and request health](docs/images/home.png)
 
-## Drawer tabs
+## Install and choose a home page
 
-- **Overview.** The current context drawn against the whole model window, insights worth acting on, session counters, token stats and timing stats.
-- **Timeline.** One stacked bar per model request. Step or turn, total or delta, with a curve for duration, throughput or cache hit rate, event flags and a turn ruler. Pin a bar to read actual usage, time to first token and cost.
-- **Browse.** Open the current prompt or any earlier request and expand each category down to the text of an item: prompt sections, tool schemas with their source, messages, reasoning, tool arguments and results. Badges show the difference from the previous step or turn. DNA mode lists everything in prompt order.
-- **Activity.** Context events, file activity with line counts, command executions, tools ranked by calls or by context cost, and web access.
-- **Fleet.** The main agent and every subagent with context size, composition, usage and final report.
-- **Health.** Measurement source, estimate coverage, the session ledger and the assistant's context policy.
+1. Open **Mods → … → Import package (.zip)** in EveryWhere. Select `posyra.context-insight-*.zip` without unpacking it.
+2. Enable **Context Insight**. The dashboard opens under the existing **Home** name and icon.
+3. Use the settings button at the top of the dashboard or **Mods → Context Insight → Settings**. The chat controls work independently of the dashboard.
 
-## How numbers are produced
+| Preferred layout | Enable the dashboard | Use Context Insight as Home |
+| --- | --- | --- |
+| Statistics on Home (default) | On | On |
+| Original Home and a separate Context Insight tab | On | Off |
+| Chat controls only | Off | Either |
 
-Window occupancy is the provider-reported value of the latest request. The category split is a local estimate: the mod replays the branch the way the host assembles a request and counts tokens with the host tokenizer (o200k_base). Image pixels and request framing are excluded. Estimates carry a ≈ sign and are shown next to actual values. Costs are estimated per request from the local models.dev catalog; your provider's bill is authoritative.
+If another mod has replaced the original Home view or the host layout is unfamiliar, Context Insight tries to register a separate tab. Disabling the mod restores the original controls.
 
-## Data and privacy
+## Follow a spike back to its source
 
-Everything is computed locally and nothing is sent anywhere. The mod reads `db/statistics.db` (counts), the titles and flags in `db/chat-v2.db` (never message payloads) and `models-dev.json` from the cache directory, all read-only. It writes only to its own data directory: `settings.json`, `prefix-counts.db` (token counts of the prompt and tool definitions) and the reports you export. Prompts, messages and tool output are shown from memory and never stored.
+- **Choose a date.** Compare tokens, requests and estimated cost over today, 7 days, 30 days or all time. The activity calendar has its own week range. Select a day to narrow the results. Dates and active hours use local time.
+- **Open a chat.** Filter by purpose, model or tool. Search titles or models, include archived chats and sort the results. Select a card to open that conversation without changing its archive status.
+- **Inspect a turn.** Expand the row below a reply and select a growth bar. Use the arrow keys on the timeline to move between requests and `⌘` or `Ctrl` plus the scroll wheel to zoom. Switch to turns to see the effect of compaction.
+- **Compare prompts.** In the browser, group items by category, follow their send order or sort by size. Use **Diff** to compare the previous step or turn. Check file, command and tool activity, then inspect individual subagents and their reports.
 
-## Build
+The ring-shaped face at the top left of the chat opens the inspector. Select History to switch panes, or press the active button again to close the drawer. The composer ring opens a quick view of occupancy, the compaction threshold and recent growth. Voice input and the original send controls stay in place.
 
-With the .NET 11 SDK: `./build.sh Release -t:EverywherePack` creates the package and `./proof.sh [--dashboard] [--integration]` runs the logic checks and renders every surface to PNG. Apache-2.0.
+[See an expanded reply and the inspector together (Chinese UI)](docs/images/chat.zh-Hans.png). All screenshots use synthetic conversations.
+
+## Reading the numbers
+
+| Metric | What it measures |
+| --- | --- |
+| Latest window | Provider usage when available. A matching successful record can restore a historical measurement. Compaction and pruning invalidate stale readings. |
+| Next input | A reconstruction of the current branch, system instructions, tools, skills, summaries, messages and attachments. `≈` marks estimates. `—` means a reliable value is unavailable. |
+| Cumulative usage | The sum of requests in scope. History can travel with many requests, so this number can exceed the window limit. Cache reads are part of input. Reasoning is part of output. |
+| Active time and cumulative time | Active time merges overlapping intervals. Cumulative time includes the duration of each parallel request and tool run. |
+| Estimated cost | USD estimates from the local price catalog, with coverage for priced requests. Missing prices stay unknown. Check your provider's invoice for actual charges. |
+
+Composition uses visible content and the host tokenizer. Supported image estimates use the model and known preview dimensions. **Encrypted reasoning is never decrypted or counted by ciphertext length.** Reported reasoning usage takes precedence for generated output. Visible summaries are counted as text. Unassigned differences stay separate. Diagnostics show measurement sources, unloaded content and coverage.
+
+Home totals use the host's statistics. Cross-chat composition and skill and program rankings cover the requests analyzed and matched during the current run. Their coverage can change after restarting or selecting another date range.
+
+## Controls and privacy
+
+Configure individual cards, chat surfaces, timeline defaults, warning thresholds, refresh intervals, colors and motion. Before screen sharing, turn off **Show chat titles and content previews**. The inspector retains model names, tool names and counts. The host's own chat messages remain visible.
+
+- **Local analysis.** The mod reads host statistics, chat metadata and cached prices. It analyzes the loaded conversation in memory without archiving prompts, tool arguments, messages or ciphertext. The optional `prefix-counts.db` stores chat and model IDs plus prompt, skill and tool counts. Temporary chats are excluded.
+- **Manual export.** The drawer writes `report.md` and `steps.csv` under `exports/` in the mod data directory. Chat and event labels are off by default. Check the statistics and tool names before sharing.
+- **Assistant access.** The optional `describe_context` tool is enabled by default and follows host permissions. Its results enter the calling conversation and may be sent to the model. Sharing repeated file names requires a separate opt-in.
+
+## Build from source
+
+Use .NET 11 SDK and a compatible EveryWhere desktop build. The manifest targets `1.0.0-canary.20261211.38` through `1.0.0`. Copy `Everywhere.local.props.example` to `Everywhere.local.props` and point `EverywhereHost` at the macOS application bundle or the directory containing `mod-host.json` on Windows or Linux. You can also pass the path directly.
+
+```sh
+dotnet build ContextInsight.csproj -c Release -t:EverywherePack -warnaserror -p:EverywhereHost="/path/to/Everywhere"
+```
+
+With a local path configured, `./build.sh Release -t:EverywherePack -warnaserror` also works on macOS and Linux. The ZIP is written to `bin/Release/net11.0/`. Run `./proof.sh --dashboard --integration --bundle` to exercise synthetic conversations, rendering, mounting, unloading and the native app in an isolated profile. Screenshots go to `proof-out/`. Add `PROOF_ANIM=1` to exercise motion.
+
+[Contributing](AGENTS.md)　/　[Apache-2.0 license](LICENSE)

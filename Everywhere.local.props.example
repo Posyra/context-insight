@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- Copy this file to Everywhere.local.props. Use the .app bundle on macOS or the
+         directory containing mod-host.json on Windows and Linux. -->
     <EverywhereHost>/Applications/Everywhere.app</EverywhereHost>
   </PropertyGroup>
 </Project>

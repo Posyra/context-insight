@@ -25,12 +25,13 @@
   <ItemGroup>
     <EverywhereModLocalization Include="en">
       <Name>Context Insight</Name>
-      <Description>See what your agent carries: context composition, a per-request timeline, a context browser, events, files, commands, subagents and a cross-session dashboard.</Description>
+      <Description>Track usage across EveryWhere chats. Open a request to see which messages, tools and attachments filled the context window.</Description>
       <Readme>README.md</Readme>
     </EverywhereModLocalization>
     <EverywhereModLocalization Include="zh-hans">
       <Name>上下文洞察</Name>
-      <Description>看清智能体携带了什么：九类上下文构成、逐请求时间线、上下文浏览器、事件、文件、命令、子代理，以及跨会话洞察页。</Description>
+      <Description>在 EveryWhere 主页追踪会话用量，沿时间线查看每次请求中消息、工具和附件占用了多少上下文。</Description>
+      <Readme>README.zh-Hans.md</Readme>
     </EverywhereModLocalization>
   </ItemGroup>
 
@@ -39,7 +40,8 @@
     <EmbeddedResource Update="I18N/Strings.resx" LogicalName="$(EverywhereI18NNamespace).Strings.resources" />
     <EmbeddedResource Include="Assets/Icon.svg" LogicalName="Posyra.ContextInsight.Icon.svg" />
     <Content Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="README.md" />
+    <!-- The host's mod details renderer blocks local images. Ship self-contained, offline guides. -->
+    <Content Include="docs/mod/README*.md" TargetPath="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <Import Project="build/PortableHost.targets" />

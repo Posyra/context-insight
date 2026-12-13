@@ -1,0 +1,21 @@
+# Context Insight
+
+A context inspector for EveryWhere. Find a busy day, open a conversation and trace a large turn back to individual requests, tool results and attachments.
+
+## Get started
+
+1. **Home** shows usage trends, an activity calendar, models and tools. Pick a date, search for a chat and select its card to open it.
+2. **In chat**, select the ring-shaped face at the top left to open the inspector. Switch directly to History or press the active button to close the drawer. The composer ring shows occupancy and recent growth.
+3. **Below a reply**, expand the summary and select a bar to locate a request. Compare the previous step or turn in the browser. Inspect file operations, commands and individual subagents.
+
+## Customize the layout
+
+Turn off **Use Context Insight as Home** to keep the original Home and use a separate tab. Turn off **Enable the dashboard** to keep just the chat surfaces. The drawer, composer ring, reply summaries, charts and animations have independent settings.
+
+## Read the numbers
+
+The latest window, projected next input and cumulative usage have different scopes. Input includes cached tokens and output includes reasoning. The inspector estimates composition from visible content, never from the length of encrypted reasoning. Unassigned differences stay separate. `≈` marks estimates and `—` indicates missing data. Only requests with a local price contribute to estimated cost. Cross-chat composition, skills and programs cover records analyzed during this run.
+
+## Privacy and export
+
+The mod reads local statistics and chat metadata. You can disable count caching and content previews. Use the drawer to export Markdown and CSV. Chat and event labels are off by default. The optional `describe_context` tool follows host permissions and puts its report in the calling conversation. File name sharing is off by default.
