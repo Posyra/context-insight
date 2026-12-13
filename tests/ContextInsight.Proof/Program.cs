@@ -175,6 +175,17 @@ try
                 var sample = await Task.Run(() => store.Read(new(DashboardRange.All, null, dashboardFixture.Today, 18), CancellationToken.None));
                 Check(sample.Notice is null && sample.Models.Sum(b => b.Tokens) == sample.Tokens && sample.Purposes.Sum(b => b.Calls) == sample.Calls,
                     $"read-only local cross-check: {sample.Calls} requests, {sample.Tokens} tokens, {sample.ToolCalls} tools, {sample.Chats.Length} retained chats");
+                var consistentOwners = await Task.Run(() =>
+                {
+                    var sessionStore = new SessionStatisticsStore(Path.Combine(local, "db"));
+                    return sample.Chats.Count(c =>
+                    {
+                        var session = sessionStore.Read(c.Id, CancellationToken.None);
+                        return session.Notice is null && c.Calls == session.Calls && c.Tools == session.Tools.Sum(t => t.Calls) &&
+                            session.Requests.Sum(r => r.Tokens.Total ?? 0) == c.Tokens;
+                    });
+                });
+                Check(consistentOwners == sample.Chats.Length, $"read-only local session ownership and token totals agree for {consistentOwners}/{sample.Chats.Length} chats");
             }
             await DashboardChecks.RunAsync(host, dashboardFixture, output, Check);
         }

@@ -44,7 +44,7 @@ internal sealed class InspectContextPlugin : ModChatPlugin
             var prefix = await _prefix.ResolveAsync(chatContext, start, _settings.SavePrefixCounts, cancellationToken).ConfigureAwait(false);
             prefix = prefix with { EstimateImages = _settings.EstimateImages };
             var a = new ConversationAnalyzer(_counter).Analyze(chatContext.Data, prefix, cancellationToken);
-            var h = new SessionStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db")).Read(id, cancellationToken);
+            var h = new SessionStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db")).Read(id, cancellationToken, includeNested: chatContext is RootChatContext);
             return (UsageReconciliation.Match(a, h, null, out _), h);
         }, cancellationToken).ConfigureAwait(false);
         return Describe(analysis, history, window, Math.Clamp(lookback, 1, 40), chatContext.Data.Metadata.ActualTopic);

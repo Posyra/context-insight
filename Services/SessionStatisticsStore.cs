@@ -14,7 +14,7 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
     private const int UnknownCount = -1;
     private readonly string _databasePath = Path.Combine(databaseDirectory, "statistics.db");
 
-    public SessionHistory Read(Guid chatId, CancellationToken token)
+    public SessionHistory Read(Guid chatId, CancellationToken token, bool includeNested = true)
     {
         token.ThrowIfCancellationRequested();
         if (!File.Exists(_databasePath)) return Unavailable(chatId, "Statistics database is unavailable.");
@@ -47,14 +47,22 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
                 return names;
             }
 
-            List<T> ReadRows<T>(string select, Func<SqliteDataReader, T> project, out bool available)
+            var turnColumns = ColumnNames("TurnEvents");
+            var matchOwners = includeNested && turnColumns.Contains("Id") && turnColumns.Contains("ChatContextId");
+            List<T> ReadRows<T>(string select, Func<SqliteDataReader, T> project, out bool available, bool hasTurn = false)
             {
                 token.ThrowIfCancellationRequested();
                 available = true;
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
-                // Both canonical text representations use the host's binary ChatContextId index.
-                command.CommandText = select + " WHERE ChatContextId IN ($upper, $lower)";
+                // A nested request carries its own chat ID but belongs to the parent's execution.
+                // Match the dashboard's COALESCE(turn.ChatContextId, event.ChatContextId) using
+                // both the host's TurnEventId and ChatContextId indexes instead of scanning events.
+                command.CommandText = select + (matchOwners && hasTurn ? """
+                     AS ev WHERE ev.TurnEventId IN (SELECT Id FROM TurnEvents WHERE ChatContextId IN ($upper, $lower))
+                       OR (ev.ChatContextId IN ($upper, $lower) AND NOT EXISTS (
+                           SELECT 1 FROM TurnEvents AS t WHERE t.Id = ev.TurnEventId AND t.ChatContextId IS NOT NULL))
+                    """ : " WHERE ChatContextId IN ($upper, $lower)");
                 command.Parameters.AddWithValue("$upper", upperId);
                 command.Parameters.AddWithValue("$lower", lowerId);
                 var rows = new List<T>();
@@ -79,7 +87,7 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
                 return rows;
             }
 
-            var turns = ReadRows("SELECT Id, AssistantChatNodeId, CreatedAt FROM TurnEvents",
+            var turns = ReadRows($"SELECT Id, {(turnColumns.Contains("AssistantChatNodeId") ? "AssistantChatNodeId" : "NULL")}, CreatedAt FROM TurnEvents",
                 r => new TurnRow(r.GetGuid(0), OptionalGuid(r, 1), Timestamp(r, 2)), out _);
             var purposeColumn = ColumnNames("ModelInvocationEvents").Contains("Purpose") ? "Purpose" : "NULL";
             var models = ReadRows($"""
@@ -87,13 +95,13 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
                        InputTokenCount, CachedInputTokenCount, OutputTokenCount, ReasoningTokenCount,
                        TotalTokenCount, GenerationSeconds, {purposeColumn}
                 FROM ModelInvocationEvents
-                """, ReadModel, out var modelsAvailable);
+                """, ReadModel, out var modelsAvailable, hasTurn: true);
             var toolGuid = ColumnNames("ToolInvocationEvents").Contains("Id");
             var tools = ReadRows($"""
                 SELECT TurnEventId, ModelInvocationEventId, PluginKey, FunctionName, Status, StartedAt, FinishedAt, {(toolGuid ? "Id" : "rowid")}
                 FROM ToolInvocationEvents
                 """, r => new ToolCall(EventKey("tool", r, 7, toolGuid), OptionalGuid(r, 0), OptionalGuid(r, 1), OptionalText(r, 2), OptionalText(r, 3),
-                    (StatisticsToolInvocationStatus)r.GetInt32(4), ReadInterval(r, 5)), out var toolsAvailable);
+                    (StatisticsToolInvocationStatus)r.GetInt32(4), ReadInterval(r, 5)), out var toolsAvailable, hasTurn: true);
             var visualColumns = ColumnNames("VisualContextEvents");
             string VisualColumn(string name) => visualColumns.Contains(name) ? name : "NULL";
             var visualGuid = visualColumns.Contains("Id");
@@ -102,7 +110,7 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
                        ElementCount, ScreenshotCount, ImageCount
                 FROM VisualContextEvents
                 """, r => new VisualRow(EventKey("visual", r, 0, visualGuid), OptionalGuid(r, 1), r.IsDBNull(2) ? null : r.GetInt32(2),
-                    r.IsDBNull(3) ? null : Timestamp(r, 3), r.GetInt64(4), r.GetInt64(5), r.GetInt64(6)), out var visualAvailable);
+                    r.IsDBNull(3) ? null : Timestamp(r, 3), r.GetInt64(4), r.GetInt64(5), r.GetInt64(6)), out var visualAvailable, hasTurn: visualColumns.Contains("TurnEventId"));
             if (visualAvailable && (!visualColumns.Contains("Source") || !visualColumns.Contains("CreatedAt"))) incompleteSchema = true;
             transaction.Commit();
             token.ThrowIfCancellationRequested();
@@ -199,7 +207,7 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
         // Retain each request's model and independent usage report for pricing mixed-model turns
         // and auxiliary calls without an assistant node. There is no per-tool billing record.
         var requestInsights = models.OrderBy(m => m.Time.Start).ThenBy(m => m.Id)
-            .Select(m => new RequestInsight(nodeByModel[m.Id], m.Model ?? string.Empty, m.Time.Start, m.Usage) { InvocationId = m.Id }).ToArray();
+            .Select(m => new RequestInsight(nodeByModel[m.Id], m.Model ?? string.Empty, m.Time.Start, m.Usage) { InvocationId = m.Id, Purpose = m.Purpose }).ToArray();
         var events = new List<TimelineEvent>(models.Count + tools.Count + visual.Count);
         foreach (var model in models)
         {

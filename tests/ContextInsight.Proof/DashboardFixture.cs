@@ -60,6 +60,7 @@ internal sealed class DashboardFixture(string directory)
             Request(ids[3], null, "unpriced", 0, at, 0, 20, 0, 50, 0);
             Request(Guid.NewGuid(), null, "unpriced", 0, at, 3, 100, 0, 50, 0);
             Tool(Guid.NewGuid(), first, "read_file", 0, at, 3);
+            Execute(data, "INSERT INTO VisualContextEvents VALUES ($p0,$p1,$p2,2,$p3,8,1,2)", Guid.NewGuid(), Guid.NewGuid(), first, at);
             Tool(ids[0], first, "search_files", 5, at, 1);
             Tool(ids[0], first, "run_subagent", 4, at, 0);
             return;
@@ -134,6 +135,26 @@ internal sealed class DashboardFixture(string directory)
         var all = store.Read(query with { Range = DashboardRange.All }, CancellationToken.None);
         check(all.Tokens == day.Tokens + yesterday.Tokens && all.Models.Sum(m => m.Tokens) == all.Tokens && all.Purposes.Sum(m => m.Tokens) == all.Tokens,
             "all-time model and purpose rankings add up to the ledger");
+        var perSession = new SessionStatisticsStore(fixture.DatabaseDirectory);
+        var chat = perSession.Read(parent.Id, CancellationToken.None);
+        var card = all.Chats.Single(c => c.Id == parent.Id);
+        check(chat.Notice is null && chat.Calls == card.Calls && chat.Tools.Sum(t => t.Calls) == card.Tools &&
+            chat.Tokens.Total == card.Tokens && chat.Requests.Select(r => r.InvocationId).Distinct().Count() == card.Calls &&
+            chat.VisualEvents == 1 && chat.Requests.Count(r => r.Purpose is Everywhere.Statistics.StatisticsModelInvocationPurpose.SubagentResponse) == 1,
+            "session and dashboard count each nested model, tool, approval and capture once");
+        check(perSession.Read(parent.Id, CancellationToken.None, includeNested: false).Calls == 2,
+            "a direct nested report can be scoped to only the calling chat");
+        using (var scoped = fixture.Open("statistics.db"))
+        {
+            var nestedId = Guid.NewGuid();
+            Execute(scoped, "UPDATE ModelInvocationEvents SET ChatContextId=$p0 WHERE Purpose=3", nestedId);
+            Execute(scoped, "UPDATE ToolInvocationEvents SET ChatContextId=$p0 WHERE FunctionName='read_file'", nestedId);
+            Execute(scoped, "UPDATE ModelInvocationEvents SET TurnEventId=$p0 WHERE ModelId='unpriced'", Guid.NewGuid());
+            check(perSession.Read(nestedId, CancellationToken.None) is { Calls: 0, Tools.Count: 0 } &&
+                perSession.Read(nestedId, CancellationToken.None, includeNested: false) is { Calls: 1, Tools.Count: 1 } &&
+                perSession.Read(day.Chats.Single(c => c.Archived).Id, CancellationToken.None).Calls == 1,
+                "an explicit owner takes precedence, with direct chat fallback for orphaned turn IDs");
+        }
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
         try { store.Read(query, canceled.Token); check(false, "pre-canceled query"); }

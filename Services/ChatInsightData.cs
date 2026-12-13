@@ -1,3 +1,5 @@
+using Everywhere.Statistics;
+
 namespace Posyra.ContextInsight.Services;
 
 internal sealed record UsageTotals(long? Input, long? Cached, long? Output, long? Reasoning, long? Total, double? GenerationSeconds);
@@ -13,6 +15,7 @@ internal sealed record TurnInsight(Guid NodeId, DateTimeOffset Started, string M
 internal sealed record RequestInsight(Guid? NodeId, string Model, DateTimeOffset Started, UsageTotals Tokens)
 {
     public Guid? InvocationId { get; init; }
+    public StatisticsModelInvocationPurpose? Purpose { get; init; }
 }
 
 internal sealed record SessionTool(string Name, int Calls, double? Seconds, int Failures);
