@@ -35,9 +35,9 @@ internal static class ShowcaseChecks
             bitmap.Render(parent);
             bitmap.Save(Path.Combine(output, name + ".png"), PngBitmapEncoderOptions.Default);
         }
-        void Tap(string suffix)
+        void Tap(string suffix) => Click(Find<Button>(suffix)!);
+        void Click(Button target)
         {
-            var target = Find<Button>(suffix)!;
             var point = target.TranslatePoint(new Rect(target.Bounds.Size).Center, parent)!.Value;
             parent.MouseMove(point);
             parent.MouseDown(point, MouseButton.Left);
@@ -48,8 +48,20 @@ internal static class ShowcaseChecks
         // Match App.InitializeMarkdown for packaged SVG icons in the isolated application.
         AsyncImageLoader.DefaultDecoders = [SvgImageDecoder.Shared, DefaultBitmapDecoder.Shared];
         host.Services.GetRequiredService<PersistentState>().HasShownModdingIntroduction = true;
-        main.NavigateTo(MainViewNavigateMessage.ToMod(PackageChecks.ModId));
+        // The card test leaves Home at the bottom. Exercise the dashboard's own route back to the mod.
+        async Task OpenFromHomeAsync()
+        {
+            var scroll = parent.GetVisualDescendants().OfType<ScrollViewer>().Single(c =>
+                AutomationProperties.GetAutomationId(c) == "ContextInsight.DashboardScroll");
+            scroll.Offset = default;
+            await drain(8);
+            Click(scroll.GetVisualDescendants().OfType<Button>().Single(c =>
+                AutomationProperties.GetAutomationId(c) == "ContextInsight.Preferences"));
+        }
+        await OpenFromHomeAsync();
         await WaitAsync(Ready);
+        check(parent.GetVisualDescendants().OfType<ModDetailPage>().Any(c => c.Mod.Id == PackageChecks.ModId),
+            "the Home preferences button opens the installed Context Insight package by its manifest ID");
         await drain(8);
         Save("mod-showcase");
         var content = Find<StackPanel>("");
