@@ -14,7 +14,7 @@ namespace Posyra.ContextInsight.Views;
 
 internal sealed partial class DashboardPage
 {
-    private enum Group { Model, Purpose, Tool, Skill, Program }
+    private enum Group { Model, Purpose, Tool, Skill, Program, Category, Hour }
     private sealed record BucketFilter(Group Group, string Key, string Label);
 
     private void RenderMetrics()

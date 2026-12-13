@@ -144,7 +144,7 @@ internal sealed class SessionEngine
     {
         if (e.PropertyName is nameof(InsightSettings.SavePrefixCounts) or nameof(InsightSettings.EstimateImages)
             or nameof(InsightSettings.ShowSkillRanking) or nameof(InsightSettings.ShowProgramRanking) or nameof(InsightSettings.AllowContentPreview)
-            or nameof(InsightSettings.ShowRankings) or nameof(InsightSettings.ShowDashboard))
+            or nameof(InsightSettings.ShowRankings) or nameof(InsightSettings.ShowDashboard) or nameof(InsightSettings.ShowContextComposition))
             Interlocked.Exchange(ref _dirty, 1);
         if (e.PropertyName == nameof(InsightSettings.RefreshSeconds)) _nextRead = default;
         if (e.PropertyName == nameof(InsightSettings.AllowContentPreview))
@@ -225,7 +225,7 @@ internal sealed class SessionEngine
 
     private void Tick(object? sender, EventArgs e)
     {
-        if (_stopped || _stop.IsCancellationRequested || (!Settings.ShowSidebar && !Settings.EnhanceRing && !Settings.ShowFooters && ActivityIndex.Scope.From(Settings) == default)) return;
+        if (_stopped || _stop.IsCancellationRequested || (!Settings.ShowSidebar && !Settings.EnhanceRing && !Settings.ShowFooters && ActivityIndex.Scope.From(Settings) == default && !(Settings.ShowDashboard && Settings.ShowContextComposition))) return;
         SelectCurrent();
         if (_root is not { } root) return;
         var now = DateTimeOffset.UtcNow;
@@ -320,6 +320,8 @@ internal sealed class SessionEngine
         if (changed || live != Snapshot.Window || canCompact != _couldCompact || root.IsBusy != Snapshot.Busy) { _couldCompact = canCompact; Publish(); }
     }
 
+    private bool CollectAttribution => Settings.ShowDashboard && Settings.ShowContextComposition && _root?.Data.Metadata.IsTemporary == false;
+
     private bool ReconcilePending()
     {
         var changed = false;
@@ -332,6 +334,7 @@ internal sealed class SessionEngine
                 if (finished.IsCompletedSuccessfully && finished.Result.Preview == Settings.AllowContentPreview)
                 {
                     _projection = finished.Result;
+                    if (CollectAttribution && _projection.Attribution is { } batch) _activity?.Requests.Remember(batch);
                     _matchNotice = null;
                     changed = true;
                 }
@@ -352,7 +355,8 @@ internal sealed class SessionEngine
             var rates = _rates;
             var preview = Settings.AllowContentPreview;
             var token = _stop.Token;
-            _matching = Task.Run(() => SessionProjection.Build(analysis, history, rates, preview, token), token);
+            var collect = CollectAttribution;
+            _matching = Task.Run(() => SessionProjection.Build(analysis, history, rates, preview, token, collect), token);
         }
         return changed;
     }

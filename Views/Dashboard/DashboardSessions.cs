@@ -117,6 +117,8 @@ internal sealed partial class DashboardPage
             chats = chats.Where(c => rule.Group switch
             {
                 Group.Model => c.Models.Contains(rule.Key), Group.Purpose => c.Purposes.Contains(rule.Key),
+                Group.Hour => int.TryParse(rule.Key, out var hour) && c.ActiveHours.Contains(hour),
+                Group.Category => Enum.TryParse<Cat>(rule.Key, out var cat) && c.Attributed[cat] > 0,
                 Group.Skill => _activityScope.Skills && c.Skills.Contains(rule.Key),
                 Group.Program => _activityScope.Programs && c.Programs.Contains(rule.Key), _ => c.ToolNames.Contains(rule.Key)
             });

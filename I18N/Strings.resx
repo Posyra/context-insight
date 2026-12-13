@@ -103,6 +103,15 @@
   <data name="ContextInsight_ShowBreakdowns" xml:space="preserve">
     <value>Usage and timing breakdowns</value>
   </data>
+  <data name="ContextInsight_ShowActiveHours" xml:space="preserve">
+    <value>Activity by weekday and hour</value>
+  </data>
+  <data name="ContextInsight_ShowContextComposition" xml:space="preserve">
+    <value>Context composition across chats</value>
+  </data>
+  <data name="ContextInsight_ShowContextComposition_Help" xml:space="preserve">
+    <value>Only includes viewed requests with matching input and output. Category counts stay in memory and are cleared when disabled.</value>
+  </data>
   <data name="ContextInsight_ShowRankings" xml:space="preserve">
     <value>Model, purpose and tool rankings</value>
   </data>

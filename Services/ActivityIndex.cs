@@ -25,7 +25,8 @@ internal sealed class ActivityIndex
 
     internal readonly record struct Entry(bool IsSkill, string Name, DateOnly Day, int Count, long LastAt);
     internal sealed record Sample(Guid ChatId, DateTimeOffset At, Scope Scope, ImmutableArray<Entry> Entries, bool Partial);
-    public long Version => Interlocked.Read(ref _version);
+    public RequestIndex Requests { get; } = new();
+    public long Version => Interlocked.Read(ref _version) + Requests.Version;
 
     // Older host builds left some nested executions without TurnEventId. Use only explicit child
     // identities from loaded display blocks. This part is numeric and independent of name previews.
@@ -59,6 +60,7 @@ internal sealed class ActivityIndex
 
     public void Clear()
     {
+        Requests.Clear();
         lock (_gate)
         {
             _samples.Clear();

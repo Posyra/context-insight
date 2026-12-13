@@ -29,6 +29,8 @@ internal sealed record GlobalChat(Guid Id, string Title, DateTimeOffset Updated,
     public HashSet<string> ToolNames { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Skills { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Programs { get; } = new(StringComparer.Ordinal);
+    public HashSet<int> ActiveHours { get; } = [];
+    public Mix Attributed { get; set; }
     public HashSet<DateOnly> Days { get; } = [];
 }
 
@@ -54,6 +56,9 @@ internal sealed record GlobalStats
     public ImmutableArray<GlobalBucket> Tools { get; init; } = [];
     public IReadOnlyDictionary<DateOnly, DayTotals> Calendar { get; init; } = new Dictionary<DateOnly, DayTotals>();
     public ImmutableArray<DayTotals> Hours { get; init; } = [];
+    public ImmutableArray<HourUsage> WeekdayHours { get; init; } = [];
+    public Mix Attributed { get; init; }
+    public int MatchedCalls { get; init; }
     public ActivityRanks Observed { get; init; } = ActivityRanks.Empty;
     public DashboardQuality Quality { get; init; } = DashboardQuality.Empty;
     public DashboardComparison? Previous { get; init; }
@@ -129,7 +134,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
             }
             using var db = Open(path);
             using var tx = db.BeginTransaction(deferred: true);
-            var result = Aggregate(db, tx, query, chats, _prices, activity?.ParentMap(), token);
+            var result = Aggregate(db, tx, query, chats, _prices, activity?.ParentMap(), activity?.Requests.Snapshot(), token);
             tx.Commit();
             if (activity is not null && hasMetadata) result = result with { Observed = activity.Rank(result, token) };
             return hasMetadata ? result : result with { Notice = Tr.Of("会话目录不可用，仍可查看汇总数据。", "Chat list unavailable. Totals are still available.") };
@@ -146,7 +151,8 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
     }
 
     private static GlobalStats Aggregate(SqliteConnection db, SqliteTransaction tx, DashboardQuery query,
-        Dictionary<Guid, GlobalChat> chats, SessionPricing rates, Dictionary<Guid, Guid>? parents, CancellationToken token)
+        Dictionary<Guid, GlobalChat> chats, SessionPricing rates, Dictionary<Guid, Guid>? parents,
+        IReadOnlyDictionary<Guid, RequestIndex.Batch>? assignments, CancellationToken token)
     {
         var zone = TimeZoneInfo.Local;
         var start = DashboardQuery.Midnight(query.Start, zone);
@@ -157,6 +163,9 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         var calendar = new Dictionary<DateOnly, DayTotals>();
         var hours = Enumerable.Range(0, 24).Select(_ => new DayTotals()).ToArray();
         var baseline = new DayTotals();
+        var weekdayHours = new HourUsage[7 * 24];
+        var attributed = Mix.Zero;
+        var matchedCalls = 0;
         var models = new Dictionary<string, GlobalBucket>(StringComparer.OrdinalIgnoreCase);
         var purposes = new Dictionary<string, GlobalBucket>();
         var tools = new Dictionary<string, GlobalBucket>();
@@ -221,7 +230,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         using (var command = Query("""
             SELECT coalesce(t.ChatContextId, m.ChatContextId), m.Purpose, m.ModelId, m.StartedAt, m.FinishedAt,
                    m.IsSuccess, m.IsCanceled, m.InputTokenCount, m.CachedInputTokenCount, m.OutputTokenCount,
-                   m.ReasoningTokenCount, m.TotalTokenCount, m.GenerationSeconds, m.DeviceId, t.ChatContextId
+                   m.ReasoningTokenCount, m.TotalTokenCount, m.GenerationSeconds, m.DeviceId, t.ChatContextId, m.Id
             FROM ModelInvocationEvents AS m LEFT JOIN TurnEvents AS t ON t.Id = m.TurnEventId
             WHERE m.StartedAt >= $from AND m.StartedAt < $to
             """, first, stop))
@@ -280,6 +289,8 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                 calls++;
                 usage = usage.Add(report);
                 if (amount.HasValue) { usd += amount.Value; priced++; }
+                var slot = HourUsage.Index(local);
+                weekdayHours[slot] = weekdayHours[slot].Add(tokens);
                 var hour = hours[local.Hour];
                 hour.Tokens += tokens;
                 hour.Calls++;
@@ -290,6 +301,14 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                 Add(purposes, key, tokens, seconds, hasFailed, amount, at);
                 if (chat is null) { unlinked++; continue; }
                 hour.Visit(id);
+                chat.ActiveHours.Add(slot);
+                if (assignments is not null && assignments.TryGetValue(id, out var batch) &&
+                    batch.Requests.TryGetValue(Id(r, 15), out var classified) && classified.Total == tokens && tokens > 0)
+                {
+                    attributed = attributed.Plus(classified);
+                    chat.Attributed = chat.Attributed.Plus(classified);
+                    matchedCalls++;
+                }
                 chat.Calls++;
                 chat.Usage = chat.Usage.Add(report);
                 chat.Seconds += seconds;
@@ -365,6 +384,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         return new GlobalStats
         {
             Query = query, Calendar = calendar, Hours = [.. hours], Quality = quality,
+            WeekdayHours = [.. weekdayHours], Attributed = attributed, MatchedCalls = matchedCalls,
             Previous = query.Length.HasValue ? new(baseline.Tokens, baseline.Calls, baseline.Sessions, baseline.Usd, baseline.Priced) : null,
             Days = [.. calendar.Where(p => query.Contains(p.Key)).OrderBy(p => p.Key)
                 .Select(p => new GlobalDay(p.Key, p.Value.Tokens, p.Value.Calls, p.Value.Sessions, p.Value.Usd))],

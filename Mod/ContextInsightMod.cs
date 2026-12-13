@@ -71,6 +71,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     private void ApplySettings(InsightSettings settings)
     {
         _activity.Configure(ActivityIndex.Scope.From(settings));
+        if (!settings.ShowDashboard || !settings.ShowContextComposition) _activity.Requests.Clear();
         Anim.Enabled = settings.EnableAnimations;
         Palette.Accessible = settings.UseAccessiblePalette;
         Fmt.Compact = settings.CompactNumbers;

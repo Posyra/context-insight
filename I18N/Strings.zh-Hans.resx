@@ -103,6 +103,15 @@
   <data name="ContextInsight_ShowBreakdowns" xml:space="preserve">
     <value>用量与耗时构成</value>
   </data>
+  <data name="ContextInsight_ShowActiveHours" xml:space="preserve">
+    <value>按星期和小时展示活跃时段</value>
+  </data>
+  <data name="ContextInsight_ShowContextComposition" xml:space="preserve">
+    <value>跨会话上下文组成</value>
+  </data>
+  <data name="ContextInsight_ShowContextComposition_Help" xml:space="preserve">
+    <value>汇总本次启用后已查看、能逐次匹配输入和输出的请求。仅保留内存中的分类计数，关闭后清空。</value>
+  </data>
   <data name="ContextInsight_ShowRankings" xml:space="preserve">
     <value>模型、用途与工具排行</value>
   </data>

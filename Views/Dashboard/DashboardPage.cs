@@ -90,7 +90,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         var header = HeaderRow(services);
         var footer = new AdaptivePair(_updated, _shortcuts, 530, 0.54, 6);
         _body.Children.AddRange([header, _notice, _status, _hero.Enter(), _kpis.Enter(1), _breakdowns.Enter(2),
-            _rankings.Enter(3), _observed.Named("Observed").Enter(4), SessionSection(), footer]);
+            _profiles.Named("UsageProfiles").Enter(3), _rankings.Enter(3), _observed.Named("Observed").Enter(4), SessionSection(), footer]);
         _body.HorizontalAlignment = HorizontalAlignment.Stretch;
         _body.Named("DashboardBody");
         _scroll = Scroll(_body).Named("DashboardScroll");
@@ -193,6 +193,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
             or nameof(InsightSettings.RankingLimit) or nameof(InsightSettings.ShowReliability) or nameof(InsightSettings.ShowSessions)
             or nameof(InsightSettings.ShowCostEstimates) or nameof(InsightSettings.ShowCache) or nameof(InsightSettings.ShowReasoning)
             or nameof(InsightSettings.ShowPerformance) or nameof(InsightSettings.ShowTools) or nameof(InsightSettings.CompactNumbers)
+            or nameof(InsightSettings.ShowActiveHours) or nameof(InsightSettings.ShowContextComposition)
             or nameof(InsightSettings.ShowSkillRanking) or nameof(InsightSettings.ShowProgramRanking) or nameof(InsightSettings.AllowContentPreview)
             or nameof(InsightSettings.UseAccessiblePalette))) return;
         _settingsQueued = true;
@@ -208,6 +209,8 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
                 _observed.Child = null;
                 if (_filter?.Group is Group.Skill or Group.Program) ResetFilter();
             }
+            if ((!_settings.ShowContextComposition && _filter?.Group == Group.Category) ||
+                (!_settings.ShowActiveHours && _filter?.Group == Group.Hour)) ResetFilter();
             // Conceal existing titles immediately, even if the database is temporarily unavailable.
             if (!_settings.AllowContentPreview && _hasResult && _settings.ShowSessions) RenderSessions(false);
             if (AllHidden || !_hasResult || previous != _activityScope || Query() != _requestedQuery || _stats.Query != Query()) Reload();
@@ -215,7 +218,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         });
     }
 
-    private bool AllHidden => !_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible && !_sessionSection.IsVisible;
+    private bool AllHidden => !_settings.ShowActiveHours && !_settings.ShowContextComposition && !_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible && !_sessionSection.IsVisible;
 
     private void ApplyOptions()
     {
@@ -230,7 +233,9 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         _breakdowns.IsVisible = _settings.ShowBreakdowns || _settings.ShowReliability;
         _rankings.IsVisible = _settings.ShowRankings;
         _activityScope = ActivityIndex.Scope.From(_settings);
-        if (_filter is { Group: Group.Tool } && !_settings.ShowTools || !_settings.ShowRankings) ResetFilter();
+        if (_filter is { Group: Group.Tool } && !_settings.ShowTools ||
+            _filter?.Group is Group.Model or Group.Purpose or Group.Tool or Group.Skill or Group.Program && !_settings.ShowRankings) ResetFilter();
+        if (!_settings.ShowContextComposition && !_settings.ShowActiveHours) { _profiles.IsVisible = false; _profiles.Child = null; }
         _sessionSection.IsVisible = _settings.ShowSessions;
         UpdateMetricOptions();
         UpdateSessionOptions();
@@ -338,6 +343,11 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         if (_settings.ShowHeatmap) RenderCalendar();
         if (_settings.ShowDashboardKpis) RenderMetrics();
         if (_breakdowns.IsVisible) RenderBreakdowns();
+        RenderProfiles();
+        if (!_profiles.IsVisible && !_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible &&
+            !_sessionSection.IsVisible && _stats.Notice is null)
+            SetStatus(Tr.Of("此范围暂时没有可显示的时段或组成。可切换到多日范围，或打开有用量记录的会话。",
+                "No hourly profile or matched composition is available here. Try a longer range or open a chat with reported usage."));
         if (_settings.ShowRankings) RenderRanks();
         RenderObserved();
         if (_settings.ShowSessions) RenderSessions(initial);

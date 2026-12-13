@@ -190,6 +190,11 @@ internal sealed class DashboardFixture(string directory)
                 RecordedTokens: 300, UsdCost: > 0, Requests: 1, Priced: 1, ReportTokens: 12, Model: "lumen-2" } &&
                 resolved.Billed.Total == restored.Tokens.Total,
                 "an agent's own usage, price and returned report remain separate without billing it twice");
+            var oldRequest = restored.Requests.First(r => r.InvocationId.HasValue);
+            roots.Requests.Remember(new(parent.Id, DateTimeOffset.UtcNow,
+                new Dictionary<Guid, Core.Mix> { [oldRequest.InvocationId!.Value] = Core.Mix.Zero.Add(Core.Cat.User, 42) }));
+            check(observedStore.Read(allTime, default).MatchedCalls == 0,
+                "a stale numerical breakdown cannot be applied to a request with a different recorded total");
             roots.RememberChildren(Guid.NewGuid(), [nestedId]);
             check(observedStore.Read(allTime, default).Quality.UnlinkedRequests == withoutLink.Quality.UnlinkedRequests,
                 "ambiguous child identity never guesses a parent");

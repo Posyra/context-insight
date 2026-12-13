@@ -92,6 +92,14 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
     public bool ShowBreakdowns { get; set => SetProperty(ref field, value); } = true;
 
+    [DynamicLocaleKey(LocaleKey.ContextInsight_ShowActiveHours)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
+    public bool ShowActiveHours { get; set => SetProperty(ref field, value); } = true;
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_ShowContextComposition, LocaleKey.ContextInsight_ShowContextComposition_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
+    public bool ShowContextComposition { get; set => SetProperty(ref field, value); } = true;
+
     [DynamicLocaleKey(LocaleKey.ContextInsight_ShowRankings)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Home)]
     public bool ShowRankings { get; set => SetProperty(ref field, value); } = true;

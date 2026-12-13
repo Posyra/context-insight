@@ -38,12 +38,20 @@ internal static class SessionProjectionChecks
         var analysis = SessionAnalysis.Empty(raw.ChatId) with { Steps = steps.MoveToImmutable(), Turns = turns.MoveToImmutable(), Revision = 1 };
         ledger = ledger with { Requests = requests, Timeline = new(events) };
         var clock = Stopwatch.StartNew();
-        var matched = SessionProjection.Build(analysis, ledger, null, false, default);
+        var matched = SessionProjection.Build(analysis, ledger, null, false, default, collectAttribution: true);
         var elapsed = clock.Elapsed.TotalMilliseconds;
         check(matched.Analysis.Billed.Total == total && matched.Analysis.Steps.All(s => s.Actual?.Input == s.InputMix.Total) &&
             matched.Replies.Count == count / (group / 2) && matched.Replies.Values.All(r => !r.Metrics.EstimatedInput && r.Steps.Length == group) &&
             ReferenceEquals(matched.Replies[analysis.Steps[0].NodeId], matched.Replies[analysis.Steps[5].NodeId]),
             "2,500 requests reconcile exactly and multiple assistant nodes share a single turn summary");
+        var index = new RequestIndex();
+        index.Remember(matched.Attribution!);
+        var version = index.Version;
+        index.Remember(RequestIndex.Prepare(matched.Analysis, default));
+        check(version == index.Version && index.Snapshot()[analysis.ChatId].Requests.Values.Sum(m => m.Total) == total,
+            "replayed numeric request attribution is idempotent across identical refreshes");
+        index.Clear();
+        check(index.Snapshot().IsEmpty, "disabling cross-session composition clears every numeric assignment");
         var nodes = matched.Replies.Keys.ToArray();
         var allocated = GC.GetAllocatedBytesForCurrentThread();
         long read = 0;

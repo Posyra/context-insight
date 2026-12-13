@@ -23,6 +23,12 @@ internal readonly record struct DashboardQuery(DashboardRange Range, DateOnly? D
     }
 }
 
+internal readonly record struct HourUsage(long Tokens, int Calls)
+{
+    public static int Index(DateTime local) => ((int)local.DayOfWeek + 6) % 7 * 24 + local.Hour;
+    public HourUsage Add(long tokens) => new(checked(Tokens + tokens), Calls + 1);
+}
+
 internal sealed class DayTotals
 {
     public long Tokens { get; set; }

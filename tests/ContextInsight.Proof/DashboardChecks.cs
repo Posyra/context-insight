@@ -28,6 +28,8 @@ internal static class DashboardChecks
             var tokens = DashboardPage.TrendSamples(stats, 0);
             var calls = DashboardPage.TrendSamples(stats, 1);
             var cost = DashboardPage.TrendSamples(stats, 2);
+            check(stats.WeekdayHours.Sum(cell => cell.Calls) == stats.Calls && stats.WeekdayHours.Sum(cell => cell.Tokens) == stats.Tokens,
+                $"{range} weekday-hour matrix matches the selected range");
             check(tokens.Length is > 0 and <= 62 && tokens.Length == calls.Length && tokens.Sum(s => s.Value ?? 0) == stats.Tokens &&
                 calls.Sum(s => s.Value ?? 0) == stats.Calls && Math.Abs(cost.Sum(s => s.Value ?? 0) - stats.Usd) < 0.00001,
                 $"{range} trend conserves input, output, requests and priced costs across {tokens.Length} intervals");
@@ -35,6 +37,20 @@ internal static class DashboardChecks
         var options = new InsightSettings { DashboardRefreshSeconds = 0, DashboardPageSize = 12 };
         var sample = await Task.Run(() => store.Read(new(DashboardRange.Month, null, today, 18), CancellationToken.None));
         var selected = sample.Chats.First(c => !c.Archived);
+        var measured = await Task.Run(() => new SessionStatisticsStore(fixture.DatabaseDirectory).Read(selected.Id, default));
+        var parts = new Dictionary<Guid, Mix>();
+        foreach (var r in measured.Requests.Where(r => r.Succeeded && r.InvocationId.HasValue && r.Tokens.Total > 0))
+        {
+            var input = r.Tokens.Input!.Value;
+            var prefix = input / 5;
+            parts[r.InvocationId!.Value] = Mix.Zero.Add(Cat.System, prefix).Add(Cat.User, prefix / 3)
+                .Add(Cat.Tools, prefix / 2).Add(Cat.Answer, r.Tokens.Output!.Value).Add(Cat.ToolResults, input - prefix - prefix / 3 - prefix / 2);
+        }
+        visited.Requests.Remember(new(selected.Id, DateTimeOffset.Now, parts));
+        var classified = await Task.Run(() => store.Read(sample.Query, default));
+        check(classified.Tokens == sample.Tokens && classified.MatchedCalls > 0 && classified.Attributed.Total ==
+            measured.Requests.Where(r => sample.Query.Contains(DateOnly.FromDateTime(r.Started.LocalDateTime)) && r.Succeeded).Sum(r => r.Tokens.Total ?? 0),
+            "cross-session attribution counts only matching request IDs and totals in the selected local date range");
         var scope = ActivityIndex.Scope.From(options);
         visited.Configure(scope);
         var before = store.Stamp();
@@ -82,6 +98,23 @@ internal static class DashboardChecks
             scroll.Offset = new Vector(0, sessions.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
             await SettleAsync(Anim.Enabled ? 1000 : 80);
             Save("dashboard-sessions");
+            var profiles = Find<Border>("UsageProfiles")!;
+            scroll.Offset = new Vector(0, profiles.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
+            await SettleAsync(Anim.Enabled ? 1100 : 80);
+            Save("dashboard-profiles");
+            var hours = Find<WeekProfile>("WeekProfile")!;
+            KeyPress(hours, Key.Enter);
+            await SettleAsync();
+            var peak = Array.IndexOf(sample.WeekdayHours.ToArray(), sample.WeekdayHours.MaxBy(cell => cell.Tokens));
+            var matching = sample.Chats.Count(c => c.ActiveHours.Contains(peak));
+            check(grid.Children.Count == Math.Min(options.DashboardPageSize, matching) && matching > 0 && scroll.Offset.Y > 0,
+                "weekday-hour keyboard selection drills into chats at the busiest local hour");
+            Click(Find<Button>("ClearFilter")!);
+            KeyPress(Find<Border>("Category.ToolResults")!, Key.Enter);
+            await SettleAsync();
+            check(grid.Children.Count == 1 && AutomationProperties.GetAutomationId(grid.Children[0]) == $"ContextInsight.Chat.{selected.Id:N}",
+                "category filters select only measured chats containing the requested category");
+            Click(Find<Button>("ClearFilter")!);
             var observed = Find<Border>("Observed")!;
             scroll.Offset = new Vector(0, observed.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
             await SettleAsync();
@@ -146,7 +179,7 @@ internal static class DashboardChecks
             await SettleAsync(Anim.Enabled ? 1400 : 230);
             Save("dashboard-dark");
             options.ShowSessions = options.ShowHomeActions = options.ShowUsageTrend = options.ShowHeatmap = options.ShowDashboardKpis =
-                options.ShowReliability = options.ShowBreakdowns = options.ShowRankings = false;
+                options.ShowReliability = options.ShowBreakdowns = options.ShowActiveHours = options.ShowContextComposition = options.ShowRankings = false;
             await SettleAsync();
             check(!sessions.IsEffectivelyVisible && !Find<Control>("Overview")!.IsEffectivelyVisible &&
                 !Find<Button>("StartChat")!.IsEffectivelyVisible && Find<Button>("Reload")!.IsEffectivelyVisible &&

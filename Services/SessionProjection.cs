@@ -25,15 +25,18 @@ internal sealed record ReplySummary(ImmutableArray<StepInfo> Steps, TurnMetrics 
 internal sealed record SessionProjection(SessionAnalysis Analysis, SessionHistory? History, CostSummary Cost,
     IReadOnlyDictionary<Guid, ReplySummary> Replies, bool Preview)
 {
+    public RequestIndex.Batch? Attribution { get; init; }
+
     public static SessionProjection Empty(Guid id) => new(SessionAnalysis.Empty(id), null, CostSummary.None,
         ImmutableDictionary<Guid, ReplySummary>.Empty, false);
 
-    public static SessionProjection Build(SessionAnalysis source, SessionHistory? history, SessionPricing? rates, bool preview, CancellationToken token)
+    public static SessionProjection Build(SessionAnalysis source, SessionHistory? history, SessionPricing? rates, bool preview, CancellationToken token, bool collectAttribution = false)
     {
         token.ThrowIfCancellationRequested();
         if (history?.ChatId != source.ChatId) history = null;
         var analysis = UsageReconciliation.Match(source, history, rates, out var cost, token);
         if (!preview) analysis = analysis.CountsOnly();
-        return new(analysis, history, cost, ReplySummary.Index(analysis, token), preview);
+        return new(analysis, history, cost, ReplySummary.Index(analysis, token), preview)
+        { Attribution = collectAttribution ? RequestIndex.Prepare(analysis, token) : null };
     }
 }
