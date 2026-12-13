@@ -19,6 +19,41 @@ internal interface IPage
 
 internal static class Shared
 {
+    public static string CacheCoverage(UsageSummary usage) => Tr.Of(
+        $"{usage.CacheReports:N0} / {usage.Calls:N0} 次请求有可核对的缓存量。只用这些请求的输入计算命中率，历史记录中的零值可能表示未上报。",
+        $"Cache counts available for {usage.CacheReports:N0} of {usage.Calls:N0} calls. Only paired inputs are used. Stored zeros may mean missing data.");
+
+    public static string UsageCoverage(UsageSummary usage)
+    {
+        if (usage.Reports == 0) return Tr.Of("尚无可用的用量上报。", "No usage reports yet.");
+        var mean = Fmt.Tokens(usage.Total / usage.Reports);
+        return Tr.Of($"{usage.Reports:N0} / {usage.Calls:N0} 次请求有上报，平均 {mean} 词元",
+            $"{usage.Reports:N0} of {usage.Calls:N0} calls reported usage, {mean} tokens on average");
+    }
+
+    public static DonutChart.Slice[] TokenSlices(UsageSummary usage, InsightSettings settings)
+    {
+        var slices = new List<DonutChart.Slice>(5);
+        void Add(string name, long tokens, Color color)
+        {
+            if (tokens > 0) slices.Add(new(name, tokens, color, $"{name}\n{Fmt.Exact(tokens)}   {Fmt.Percent((double)tokens / usage.Total)}"));
+        }
+        if (settings.ShowCache && usage.Cached > 0)
+        {
+            Add(Tr.Of("缓存输入", "Cached"), usage.Cached, Palette.Of(Cat.ToolResults));
+            Add(Tr.Of("其他输入", "Other input"), usage.Input - usage.Cached, Palette.Of(Cat.Answer));
+        }
+        else Add(Tr.Of("输入", "Input"), usage.Input, Palette.Of(Cat.Answer));
+        if (settings.ShowReasoning && usage.Reasoning > 0)
+        {
+            Add(Tr.Of("推理输出", "Reasoning"), usage.Reasoning, Palette.Of(Cat.Reasoning));
+            Add(Tr.Of("其他输出", "Other output"), usage.Output - usage.Reasoning, Palette.Of(Cat.ToolCalls));
+        }
+        else Add(Tr.Of("输出", "Output"), usage.Output, Palette.Of(Cat.ToolCalls));
+        Add(Tr.Of("未拆分用量", "Unsplit"), usage.Unsplit, Palette.Of(Cat.Residual));
+        return [.. slices];
+    }
+
     public static StackBar.Part[] Parts(Mix mix, double scale = 1) =>
         [.. Cats.All.Where(c => mix[c] > 0).Select(c => new StackBar.Part(Tr.Name(c), mix[c] * scale, Palette.Of(c),
             $"{Tr.Name(c)}\n≈{Fmt.Exact(mix[c])}  ({Fmt.Percent(mix.Share(c))})"))];

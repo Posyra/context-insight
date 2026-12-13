@@ -67,6 +67,7 @@ internal sealed record StepActual(Guid InvocationId, string Model, long? Input, 
 {
     public DateTimeOffset? Finished { get; init; }
     public bool IsSuccess { get; init; } = true;
+    public long? ReportedTotal { get; init; }
     public double? TimeToFirstToken => Seconds is { } s && GenerationSeconds is { } g && s >= g ? s - g : null;
     public double? Throughput => Output is > 0 && GenerationSeconds is > 0.05 ? Output.Value / GenerationSeconds.Value : null;
     public double? CacheRatio => Input is > 0 && Cached is >= 0 && Cached <= Input ? (double)Cached.Value / Input.Value : null;

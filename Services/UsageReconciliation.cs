@@ -25,7 +25,6 @@ internal static class UsageReconciliation
             if (request.InvocationId is { } id) prices[id] = amount;
         }
         cost = new(priced > 0 ? usd : null, priced, history.Requests.Count);
-        if (analysis.Steps.IsEmpty) return analysis;
 
         var events = analysis.Events.ToBuilder();
         var steps = analysis.Steps.ToBuilder();
@@ -52,7 +51,7 @@ internal static class UsageReconciliation
                 var u = call.Tokens;
                 if (call.RequestId is not { } id) continue;
                 var actual = new StepActual(id, call.Name ?? string.Empty, u?.Input, u?.Cached, u?.Output, u?.Reasoning,
-                    call.DurationSeconds, u?.GenerationSeconds, retries) { Finished = call.Finished, IsSuccess = call.Outcome == TimelineOutcome.Succeeded };
+                    call.DurationSeconds, u?.GenerationSeconds, retries) { Finished = call.Finished, ReportedTotal = u?.Total, IsSuccess = call.Outcome == TimelineOutcome.Succeeded };
                 retries = 0;
                 steps[step.Index] = step with { Actual = actual, UsdCost = prices.TryGetValue(id, out var amount) ? amount : null };
                 if (lastModel is not null && actual.Model.Length > 0 && actual.Model != lastModel)
@@ -103,13 +102,15 @@ internal static class UsageReconciliation
             if (step.Actual is not { } reported || !actuals.Add(reported.InvocationId)) continue;
             if (reported.Input is > 0) billed = billed.Plus(input);
             if (reported.Output is > 0) billed = billed.Plus(output);
+            var unsplit = reported.ReportedTotal.GetValueOrDefault() - reported.Input.GetValueOrDefault() - reported.Output.GetValueOrDefault();
+            if (unsplit > 0) billed = billed.Add(Cat.Residual, unsplit);
         }
         foreach (var request in requests)
         {
             if (request.InvocationId is { } id && !actuals.Add(id)) continue;
             // Assistant nodes may be shared with an approval or a compression. Keep those requests
             // separate from the branch's conversational steps, even when the model IDs agree.
-            var tokens = (request.Tokens.Input ?? 0) + (request.Tokens.Output ?? 0);
+            var tokens = request.Tokens.Total ?? (request.Tokens.Input ?? 0) + (request.Tokens.Output ?? 0);
             if (tokens > 0) billed = billed.Add(Cat.Auxiliary, tokens);
         }
         return analysis with { Steps = steps.ToImmutable(), Billed = billed };

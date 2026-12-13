@@ -156,7 +156,7 @@ internal sealed partial class DashboardPage
     private Button SessionCard(GlobalChat chat)
     {
         var ring = new DonutChart(72) { Thickness = 0.15, VerticalAlignment = VerticalAlignment.Center };
-        ring.Set(TokenSlices(chat.Input, chat.Cached, chat.Output, chat.Reasoning), Fmt.Tokens(chat.Tokens, true), Tr.Of("总用量", "tokens"));
+        ring.Set(Shared.TokenSlices(chat.Usage, _settings), Fmt.Tokens(chat.Tokens, true), Tr.Of("总用量", "tokens"));
         var title = Text(chat.Title, 14, K.Ink, FontWeight.SemiBold);
         var when = chat.LastAt > 0 ? Fmt.Ago(new DateTimeOffset(chat.LastAt, TimeSpan.Zero)) : Fmt.None;
         var model = chat.Model ?? chat.Models.Order(StringComparer.Ordinal).FirstOrDefault();
@@ -170,7 +170,7 @@ internal sealed partial class DashboardPage
         var facts = Col(0, Pair(Tr.Of("最近窗口", "Last window"), Fmt.Tokens(chat.LastWindow > 0 ? chat.LastWindow : null),
             Tr.Of("此时段内最后一次成功的对话请求，上报的输入加输出。", "Reported input plus output of the last successful chat request in this period.")),
             Pair(Tr.Of("轮次 / 请求", "Turns / calls"), $"{Fmt.Tokens(chat.Turns)} / {Fmt.Tokens(chat.Calls)}"));
-        if (_settings.ShowCache) facts.Children.Add(Pair(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Input > 0 && chat.Cached > 0 ? (double)chat.Cached / chat.Input : null)));
+        if (_settings.ShowCache) facts.Children.Add(Pair(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Usage.CacheHit), Shared.CacheCoverage(chat.Usage)));
         if (_settings.ShowCostEstimates) facts.Children.Add(Pair(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(chat.Priced > 0 ? chat.Usd : null), PriceCoverage(chat.Priced, chat.Calls)));
         var body = Col(8, Cols("*,Auto", 8, title, Text(when, 11, K.Muted)), Cols("*,Auto", 6, models, metadata),
             Cols("Auto,*", 14, ring, facts));

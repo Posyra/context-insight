@@ -127,10 +127,10 @@ internal sealed class DashboardFixture(string directory)
             parent.Models.Count == 3 && parent.ToolNames.Contains("read_file"), "explicit owners include nested tools and approvals without replacing the conversational model");
         check(day.Quality is { Canceled: 1, Unfinished: 1, Succeeded: 4 } && day.Failures == 1 && day.ToolFailures == 0 &&
             day.Quality.ActiveSeconds == 10, "unfinished and canceled requests are distinct and concurrent activity is counted once");
-        check(day.Reasoning <= day.Output && day.Cached <= day.Input && day.Priced == 3 && parent.Priced == 3 && day.Usd > 0,
+        check(day.Reasoning <= day.Output && day.Cached <= day.Input && day.Priced == 1 && parent.Priced == 1 && day.Usd == 0,
             $"unpriced and zero-price requests are distinct ({day.Priced} priced)");
         var yesterday = store.Read(query with { Day = fixture.Today.AddDays(-1) }, CancellationToken.None);
-        check(yesterday.Chats.Single().Id == parent.Id && yesterday.Calls == 1 && day.Previous?.Tokens == yesterday.Tokens && yesterday.Tokens == 1100,
+        check(yesterday.Chats.Single().Id == parent.Id && yesterday.Calls == 1 && day.Previous?.Tokens == yesterday.Tokens && yesterday.Tokens == 1100 && yesterday.Usd > 0,
             "calendar selection includes conversations active that day even after later requests");
         var all = store.Read(query with { Range = DashboardRange.All }, CancellationToken.None);
         check(all.Tokens == day.Tokens + yesterday.Tokens && all.Models.Sum(m => m.Tokens) == all.Tokens && all.Purposes.Sum(m => m.Tokens) == all.Tokens,
@@ -154,6 +154,18 @@ internal sealed class DashboardFixture(string directory)
                 perSession.Read(nestedId, CancellationToken.None, includeNested: false) is { Calls: 1, Tools.Count: 1 } &&
                 perSession.Read(day.Chats.Single(c => c.Archived).Id, CancellationToken.None).Calls == 1,
                 "an explicit owner takes precedence, with direct chat fallback for orphaned turn IDs");
+            Execute(scoped, "UPDATE ModelInvocationEvents SET InputTokenCount=0, OutputTokenCount=0 WHERE Purpose=6");
+            Execute(scoped, "UPDATE ModelInvocationEvents SET TotalTokenCount=0 WHERE ModelId='local'");
+            var partial = store.Read(query, CancellationToken.None);
+            var details = perSession.Read(parent.Id, CancellationToken.None);
+            check(partial.Tokens == day.Tokens && partial.Usage is { Unsplit: 120, CacheReports: 1, CacheInput: 1500, Reports: 6 } &&
+                partial.CacheHit is { } share && Math.Abs(share - 1d / 3) < 1e-6 &&
+                details.UsageCoverage == store.Read(query with { Range = DashboardRange.All }, CancellationToken.None).Chats.Single(c => c.Id == parent.Id).Usage,
+                "partial reports use only paired cache values, retain total-only usage and reconstruct missing totals");
+            var ledger = UsageReconciliation.Match(Core.SessionAnalysis.Empty(parent.Id), details,
+                SessionPricing.Read(fixture.CacheDirectory), out var pricing);
+            check(ledger.Billed.Total == details.UsageCoverage!.Value.Total && pricing.Priced == 2 && pricing.Usd == yesterday.Usd,
+                "even with no loaded branch, all known tokens and only unambiguous prices reach the session ledger");
         }
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();

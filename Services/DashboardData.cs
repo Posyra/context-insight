@@ -38,9 +38,9 @@ internal sealed class DayTotals
 internal sealed record DashboardComparison(long Tokens, int Calls, int Sessions, double Usd, int Priced);
 internal sealed record DashboardQuality(int Succeeded, int Canceled, int Unfinished, int WaitSamples, double? WaitMedian,
     double? WaitP95, double? Throughput, double ActiveSeconds, int VisualCaptures, long Elements, long Screenshots, long Images,
-    int Devices, int CacheReports, int ReasoningReports, int UnlinkedRequests)
+    int Devices, int UnlinkedRequests)
 {
-    public static readonly DashboardQuality Empty = new(0, 0, 0, 0, null, null, null, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    public static readonly DashboardQuality Empty = new(0, 0, 0, 0, null, null, null, 0, 0, 0, 0, 0, 0, 0);
     public double? SuccessRate(int failures) => Succeeded + failures > 0 ? (double)Succeeded / (Succeeded + failures) : null;
 }
 

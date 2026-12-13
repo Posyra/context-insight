@@ -182,7 +182,7 @@ try
                     {
                         var session = sessionStore.Read(c.Id, CancellationToken.None);
                         return session.Notice is null && c.Calls == session.Calls && c.Tools == session.Tools.Sum(t => t.Calls) &&
-                            session.Requests.Sum(r => r.Tokens.Total ?? 0) == c.Tokens;
+                            session.UsageCoverage == c.Usage;
                     });
                 });
                 Check(consistentOwners == sample.Chats.Length, $"read-only local session ownership and token totals agree for {consistentOwners}/{sample.Chats.Length} chats");

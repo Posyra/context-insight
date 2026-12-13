@@ -14,10 +14,7 @@ internal sealed record GlobalChat(Guid Id, string Title, DateTimeOffset Updated,
     public int Tools { get; set; }
     public int Failures { get; set; }
     public int SubagentCalls { get; set; }
-    public long Input { get; set; }
-    public long Cached { get; set; }
-    public long Output { get; set; }
-    public long Reasoning { get; set; }
+    public UsageSummary Usage { get; set; }
     public long LastInput { get; set; }
     public long LastWindow { get; set; }
     public long LastAt { get; set; }
@@ -26,7 +23,7 @@ internal sealed record GlobalChat(Guid Id, string Title, DateTimeOffset Updated,
     public double Usd { get; set; }
     public int Priced { get; set; }
     public string? Model { get; set; }
-    public long Tokens => Input + Output;
+    public long Tokens => Usage.Total;
     public HashSet<string> Models { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Purposes { get; } = new(StringComparer.Ordinal);
     public HashSet<string> ToolNames { get; } = new(StringComparer.Ordinal);
@@ -57,10 +54,11 @@ internal sealed record GlobalStats
     public ImmutableArray<DayTotals> Hours { get; init; } = [];
     public DashboardQuality Quality { get; init; } = DashboardQuality.Empty;
     public DashboardComparison? Previous { get; init; }
-    public long Input { get; init; }
-    public long Cached { get; init; }
-    public long Output { get; init; }
-    public long Reasoning { get; init; }
+    public UsageSummary Usage { get; init; }
+    public long Input => Usage.Input;
+    public long Cached => Usage.Cached;
+    public long Output => Usage.Output;
+    public long Reasoning => Usage.Reasoning;
     public int Calls { get; init; }
     public int Failures { get; init; }
     public int Turns { get; init; }
@@ -72,8 +70,8 @@ internal sealed record GlobalStats
     public double Usd { get; init; }
     public int Priced { get; init; }
     public string? Notice { get; init; }
-    public long Tokens => Input + Output;
-    public double? CacheHit => Input > 0 && Quality.CacheReports > 0 ? (double)Cached / Input : null;
+    public long Tokens => Usage.Total;
+    public double? CacheHit => Usage.CacheHit;
     public double? Throughput => Quality.Throughput;
 }
 
@@ -169,12 +167,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         var unfinished = 0;
         var unlinked = 0;
         var priced = 0;
-        var cacheReports = 0;
-        var reasoningReports = 0;
-        var input = 0L;
-        var cached = 0L;
-        var output = 0L;
-        var reasoning = 0L;
+        UsageSummary usage = default;
         var usd = 0d;
         var wait = 0d;
         var generation = 0d;
@@ -217,7 +210,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         using (var command = Query("""
             SELECT coalesce(t.ChatContextId, m.ChatContextId), m.Purpose, m.ModelId, m.StartedAt, m.FinishedAt,
                    m.IsSuccess, m.IsCanceled, m.InputTokenCount, m.CachedInputTokenCount, m.OutputTokenCount,
-                   m.ReasoningTokenCount, m.GenerationSeconds, m.DeviceId
+                   m.ReasoningTokenCount, m.TotalTokenCount, m.GenerationSeconds, m.DeviceId
             FROM ModelInvocationEvents AS m LEFT JOIN TurnEvents AS t ON t.Id = m.TurnEventId
             WHERE m.StartedAt >= $from AND m.StartedAt < $to
             """, first, stop))
@@ -233,16 +226,15 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                 var local = Local(at);
                 var date = DateOnly.FromDateTime(local);
                 var chat = Visit(id, date, at);
-                var i = Count(r, 7);
-                var ch = Math.Min(Count(r, 8), i);
-                var o = Count(r, 9);
-                var re = Math.Min(Count(r, 10), o);
-                var tokens = i + o;
+                var report = LedgerUsage.Read(r, 7);
+                var i = report.Input.GetValueOrDefault();
+                var o = report.Output.GetValueOrDefault();
+                var tokens = report.Total.GetValueOrDefault();
                 var day = Day(date);
                 day.Tokens += tokens;
                 day.Calls++;
                 if (at < previous || at >= end) continue;
-                var amount = tokens > 0 ? rates.Estimate(new RequestInsight(null, model, default, new(i, ch, o, re, tokens, null))) : null;
+                var amount = tokens > 0 ? rates.Estimate(new RequestInsight(null, model, default, report)) : null;
                 day.Usd += amount ?? 0;
                 if (amount.HasValue) day.Priced++;
                 if (at < start)
@@ -253,7 +245,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                     if (amount.HasValue) baseline.Priced++;
                     continue;
                 }
-                deviceIds.Add(r.GetInt64(12));
+                deviceIds.Add(r.GetInt64(13));
                 var seconds = Seconds(r, 4, at);
                 var isCanceled = !r.IsDBNull(4) && r.GetBoolean(6);
                 var hasFailed = !r.IsDBNull(4) && !r.GetBoolean(5) && !isCanceled;
@@ -264,8 +256,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                 if (seconds > 0)
                 {
                     spans.Add(new(new(at, TimeSpan.Zero), new(r.GetInt64(4), TimeSpan.Zero), false));
-                    var gen = r.IsDBNull(11) ? 0 : r.GetDouble(11);
-                    gen = double.IsFinite(gen) ? Math.Clamp(gen, 0, seconds) : 0;
+                    var gen = Math.Min(report.GenerationSeconds.GetValueOrDefault(), seconds);
                     generation += gen;
                     wait += seconds - gen;
                     if (gen > 0 && !hasFailed && !isCanceled) waits.Add(seconds - gen);
@@ -276,12 +267,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                     }
                 }
                 calls++;
-                input += i;
-                cached += ch;
-                output += o;
-                reasoning += re;
-                if (ch > 0) cacheReports++;
-                if (re > 0) reasoningReports++;
+                usage = usage.Add(report);
                 if (amount.HasValue) { usd += amount.Value; priced++; }
                 var hour = hours[local.Hour];
                 hour.Tokens += tokens;
@@ -294,10 +280,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                 if (chat is null) { unlinked++; continue; }
                 hour.Visit(id);
                 chat.Calls++;
-                chat.Input += i;
-                chat.Cached += ch;
-                chat.Output += o;
-                chat.Reasoning += re;
+                chat.Usage = chat.Usage.Add(report);
                 chat.Seconds += seconds;
                 chat.Usd += amount ?? 0;
                 if (hasFailed) chat.Failures++;
@@ -306,7 +289,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
                 chat.Models.Add(model);
                 chat.Purposes.Add(key);
                 if (purpose is StatisticsModelInvocationPurpose.ChatResponse or StatisticsModelInvocationPurpose.ContinueResponse &&
-                    at >= chat.WindowAt && i > 0 && !hasFailed && !isCanceled && !r.IsDBNull(4))
+                    at >= chat.WindowAt && i > 0 && o > 0 && !hasFailed && !isCanceled && !r.IsDBNull(4))
                 {
                     chat.WindowAt = at;
                     chat.LastInput = i;
@@ -367,7 +350,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         var timing = SessionTiming.Measure(spans, token);
         var quality = new DashboardQuality(succeeded, canceled, unfinished, waits.Count, DashboardMetrics.Percentile(waits, 0.5),
             DashboardMetrics.Percentile(waits, 0.95), sampledSeconds > 0 ? sampledOutput / sampledSeconds : null,
-            timing.Active, captures, elements, screenshots, images, deviceIds.Count, cacheReports, reasoningReports, unlinked);
+            timing.Active, captures, elements, screenshots, images, deviceIds.Count, unlinked);
         return new GlobalStats
         {
             Query = query, Calendar = calendar, Hours = [.. hours], Quality = quality,
@@ -377,7 +360,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
             Chats = [.. chats.Values.Where(c => c.LastAt > 0).OrderByDescending(c => c.LastAt)],
             Models = [.. models.Values.OrderByDescending(b => b.Tokens).ThenBy(b => b.Name, StringComparer.Ordinal)],
             Purposes = [.. purposes.Values.OrderByDescending(b => b.Tokens)], Tools = [.. tools.Values.OrderByDescending(b => b.Calls)],
-            Input = input, Cached = cached, Output = output, Reasoning = reasoning, Calls = calls, Turns = turns, Failures = failures,
+            Usage = usage, Calls = calls, Turns = turns, Failures = failures,
             ToolCalls = toolCalls, ToolFailures = toolFailures, WaitSeconds = wait, GenerationSeconds = generation, ToolSeconds = toolSeconds,
             Usd = usd, Priced = priced
         };

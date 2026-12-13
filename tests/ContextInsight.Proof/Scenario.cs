@@ -151,7 +151,7 @@ internal static class Scenario
         long input = analysis.Steps.Sum(s => s.Actual?.Input ?? 0), cached = analysis.Steps.Sum(s => s.Actual?.Cached ?? 0), output = analysis.Steps.Sum(s => s.Actual?.Output ?? 0),
             reasoning = analysis.Steps.Sum(s => s.Actual?.Reasoning ?? 0);
         var n = analysis.Steps.Length;
-        var coverage = new SessionUsageCoverage(n, new ReportedPair(input, output, n), new ReportedPair(cached, input - cached, n), new ReportedPair(reasoning, output - reasoning, n), input + output, n);
+        var coverage = new UsageSummary(n, n, input, cached, output, reasoning, 0, n, input, n, output);
         var history = new SessionHistory(analysis.ChatId, new Dictionary<Guid, TurnInsight>(), new UsageTotals(input, cached, output, reasoning, input + output, 320), n + 9, 1, 0, [], [], 3, 240, 2, 2, null)
         { UsageCoverage = coverage };
         var last = analysis.Steps.LastOrDefault();

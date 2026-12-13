@@ -45,7 +45,8 @@ internal sealed class SessionPricing
     public double? Estimate(RequestInsight request)
     {
         if (!_prices.TryGetValue(request.Model, out var candidates) || request.Tokens.Input is not { } input ||
-            request.Tokens.Output is not { } output || input < 0 || output < 0) return null;
+            request.Tokens.Output is not { } output || input < 0 || output < 0 ||
+            request.Tokens.Total > (decimal)input + output) return null;
         var cached = request.Tokens.Cached;
         if (cached < 0 || cached > input) return null;
         double? result = null;

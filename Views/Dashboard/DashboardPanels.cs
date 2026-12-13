@@ -35,7 +35,7 @@ internal sealed partial class DashboardPage
         if (_settings.ShowCache)
             Add(TablerIconKind.Database, Tr.Of("缓存命中", "Cache hit"), Palette.Teal, Fmt.Percent(s.CacheHit),
                 s.CacheHit.HasValue ? Tr.Of($"复用 {Fmt.Tokens(s.Cached)} 词元", $"{Fmt.Tokens(s.Cached)} reused") : Tr.Of("未记录缓存量", "No cache counts"),
-                Tr.Of($"{s.Quality.CacheReports} 次请求报告了正缓存量。比率按全部输入加权。", $"{s.Quality.CacheReports} requests with positive cache counts. Share of all input tokens."));
+                Shared.CacheCoverage(s.Usage));
         if (_settings.ShowTools)
             Add(TablerIconKind.Tool, Tr.Of("工具调用", "Tool calls"), Palette.Amber, Fmt.Exact(s.ToolCalls),
                 Tr.Of($"{s.Tools.Length} 种工具，{s.ToolFailures} 次失败", $"{s.Tools.Length} tools, {s.ToolFailures} failed"));
@@ -49,25 +49,6 @@ internal sealed partial class DashboardPage
         _kpis.Child = list;
     }
 
-    private DonutChart.Slice[] TokenSlices(long input, long cached, long output, long reasoning)
-    {
-        var slices = new List<DonutChart.Slice>();
-        void Add(string name, long tokens, Color color) => slices.Add(new(name, tokens, color, $"{name}\n{Fmt.Exact(tokens)}"));
-        if (_settings.ShowCache && cached > 0)
-        {
-            Add(Tr.Of("缓存输入", "Cached"), cached, Palette.Of(Cat.ToolResults));
-            Add(Tr.Of("其他输入", "Other input"), input - cached, Palette.Of(Cat.Answer));
-        }
-        else Add(Tr.Of("输入", "Input"), input, Palette.Of(Cat.Answer));
-        if (_settings.ShowReasoning && reasoning > 0)
-        {
-            Add(Tr.Of("推理输出", "Reasoning"), reasoning, Palette.Of(Cat.Reasoning));
-            Add(Tr.Of("其他输出", "Other output"), output - reasoning, Palette.Of(Cat.ToolCalls));
-        }
-        else Add(Tr.Of("输出", "Output"), output, Palette.Of(Cat.ToolCalls));
-        return [.. slices];
-    }
-
     private void RenderBreakdowns()
     {
         var s = _stats;
@@ -75,9 +56,8 @@ internal sealed partial class DashboardPage
         var list = new FlowGrid { MinColumnWidth = 347, MaxColumns = 3, BalanceRows = true, Gap = 13 };
         if (_settings.ShowBreakdowns)
         {
-            var tokens = TokenSlices(s.Input, s.Cached, s.Output, s.Reasoning);
-            var tail = Text(Tr.Of($"平均每次请求 {Fmt.Tokens(s.Calls > 0 ? s.Tokens / s.Calls : null)} 词元",
-                $"{Fmt.Tokens(s.Calls > 0 ? s.Tokens / s.Calls : null)} tokens per request"), 11, K.Muted, wrap: true);
+            var tokens = Shared.TokenSlices(s.Usage, _settings);
+            var tail = Text(Shared.UsageCoverage(s.Usage), 11, K.Muted, wrap: true);
             list.Children.Add(RingCard(TablerIconKind.ChartDonut, Tr.Of("词元构成", "Token mix"), Palette.Blue, tokens,
                 Fmt.Tokens(s.Tokens, true), Tr.Of("总用量", "tokens"), value => Fmt.Tokens((long)value), tail));
             if (_settings.ShowPerformance)

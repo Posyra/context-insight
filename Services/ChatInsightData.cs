@@ -29,7 +29,7 @@ internal sealed record SessionHistory(Guid ChatId, IReadOnlyDictionary<Guid, Tur
     public IReadOnlyList<RequestInsight> Requests { get; init; } = [];
     public SessionTimeline Timeline { get; init; } = SessionTimeline.Empty;
     public IReadOnlyList<VisualSource> VisualSources { get; init; } = [];
-    public SessionUsageCoverage? UsageCoverage { get; init; }
+    public UsageSummary? UsageCoverage { get; init; }
     public SessionTiming? Timing { get; init; }
 }
 

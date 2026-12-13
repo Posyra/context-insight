@@ -114,6 +114,22 @@ internal static class UsageChecks
         check(!WindowReading.Resolve(sample, window with { Model = "other" }).IsAnchored &&
             !WindowReading.Resolve(sample, live with { AwaitingMeasurement = true }).IsAnchored &&
             !WindowReading.Resolve(sample, window, false).IsAnchored, "measurement resets, model changes and disabled history reject stale anchors");
+        var totalOnlyHistory = history with
+        {
+            Timeline = new([Record(invocation, 0, firstUsage with { Input = null, Output = null, Cached = null, Reasoning = null })]),
+            Requests = [history.Requests[0]]
+        };
+        var opaque = UsageReconciliation.Match(raw with { Steps = [first], Events = [], Items = [] }, totalOnlyHistory, null, out _);
+        var opaqueReading = WindowReading.Resolve(opaque, window);
+        check(opaque.Billed[Cat.Residual] == firstUsage.Total && opaqueReading.Parts[Cat.Residual] == firstUsage.Total &&
+            opaqueReading.Source == "Ledger" && !opaqueReading.IsAnchored,
+            "a matched total-only record is preserved in both the window and cumulative usage");
+        var split = new UsageSummary().Add(firstUsage).Add(secondUsage).Add(new(50, null, null, null, 200, null));
+        check(split.Total == firstUsage.Total + secondUsage.Total + 200 && split.Unsplit == 150 && split.CacheReports == 2 &&
+            split.CacheInput == firstUsage.Input + secondUsage.Input && split.ReasoningShare is > 0 &&
+            new[] { true, false }.All(cache => new[] { true, false }.All(thinking =>
+                Views.Shared.TokenSlices(split, new() { ShowReasoning = thinking, ShowCache = cache }).Sum(s => s.Value) == split.Total)),
+            "hiding any cache or reasoning component never changes the chart total");
         var full = Scenario.WithActuals(raw);
         check(full.Steps.All(step => step.InputMix.Total == step.Actual!.Input && step.Generated?.Total == step.Actual.Output) &&
             full.Steps.Sum(step => step.InputDelta.Total) == full.Steps[^1].InputMix.Total,

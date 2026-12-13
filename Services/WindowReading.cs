@@ -23,9 +23,10 @@ internal sealed record WindowReading(Mix Parts, long Used, string Source, long? 
 
         // A policy can drop earlier rounds even when a large new message hides the decrease in total.
         var droppedHistory = analysis.Coverage.RoundLimited && analysis.Items.Any(i => i.From < analysis.Head && i.To == analysis.Head);
-        var ledger = useHistory && last?.Actual is { Input: > 0, Output: >= 0, IsSuccess: true } actual && SameModel(actual, live)
+        var ledger = useHistory && last?.Actual is { IsSuccess: true } actual && SameModel(actual, live) &&
+            (actual.ReportedTotal > 0 || actual is { Input: > 0, Output: >= 0 })
             ? actual : null;
-        var used = live.Used is > 0 ? live.Used.Value : Sum(live.Input, live.Output);
+        var used = Math.Max(live.Used.GetValueOrDefault(), Sum(live.Input, live.Output));
         var newerLedger = ledger?.Finished is { } finished && live.MeasuredAt is { } measured && (finished - measured).TotalSeconds > 1;
         if (live.Source == "ProviderReported" && used > 0 && !newerLedger)
         {
@@ -33,16 +34,18 @@ internal sealed record WindowReading(Mix Parts, long Used, string Source, long? 
             // assigned to a particular role, even if the previous request has a complete split.
             var input = PositiveWithin(live.Input, used);
             var output = PositiveWithin(live.Output, used);
-            if (output is { } o && input is null) input = used - o;
-            if (input is { } i) output = Math.Min(output ?? used - i, used - i);
+            if (input is { } i && output is { } o && o > used - i) output = used - i;
             var step = FindStep(analysis, live, input, output);
             var sameReport = step?.Actual is { IsSuccess: true } match && match.Input == input && match.Output == output;
             var reasoning = PositiveWithin(live.Reasoning, output) ?? (sameReport ? step!.Actual!.Reasoning : null);
             var cached = PositiveWithin(live.Cached, input) ?? (sameReport ? step!.Actual!.Cached : null);
             return Report(step, input, output, used, cached, reasoning, live.MeasuredAt, live.Source);
         }
-        if (ledger is { Input: { } ledgerInput, Output: { } ledgerOutput } && Sum(ledgerInput, ledgerOutput) is > 0 and var total)
-            return Report(last, ledgerInput, ledgerOutput, total, ledger.Cached, ledger.Reasoning, ledger.Finished, "Ledger");
+        if (ledger is not null)
+        {
+            var total = Math.Max(ledger.ReportedTotal.GetValueOrDefault(), Sum(ledger.Input, ledger.Output));
+            if (total > 0) return Report(last, ledger.Input, ledger.Output, total, ledger.Cached, ledger.Reasoning, ledger.Finished, "Ledger");
+        }
         if (live.Source == "Estimated" && used > 0)
             return new(UsageReconciliation.AlignInput(current, used, 0), used, "Estimated", null, null, live.Capacity, local, false);
         return new(current, local, "Local", null, null, live.Capacity, local, false);

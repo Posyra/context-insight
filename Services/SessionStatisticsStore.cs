@@ -136,7 +136,7 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
                 VisualSources = visual.Where(v => v.Source.HasValue && v.Created.HasValue).GroupBy(v => v.Source!.Value)
                     .Select(g => new VisualSource(g.Key, g.Count(), g.Sum(v => v.Elements), g.Sum(v => v.Screenshots), g.Sum(v => v.Images),
                         g.Max(v => v.Created!.Value))).OrderByDescending(v => v.Latest).ThenBy(v => v.Source).ToArray(),
-                UsageCoverage = modelsAvailable ? SessionUsageCoverage.Measure(requestInsights, token) : null,
+                UsageCoverage = modelsAvailable ? UsageSummary.Measure(requestInsights, token) : null,
                 Timing = modelsAvailable && toolsAvailable ? SessionTiming.Measure(models.Select(m => new ActivitySpan(m.Time.Start, m.Time.End, false))
                     .Concat(tools.Select(t => new ActivitySpan(t.Time.Start, t.Time.End, true))), token) : null
             };
@@ -240,11 +240,7 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
         var time = ReadInterval(r, 4);
         var canceled = time.End.HasValue && r.GetBoolean(7);
         var failed = time.End.HasValue && !canceled && !r.GetBoolean(6);
-        // StatisticsRecorder persists zero for absent provider fields and omits ChatUsageDetails'
-        // presence flags. Even a completed call with a known total can lack individual buckets.
-        var generation = r.IsDBNull(13) ? 0 : r.GetDouble(13);
-        var usage = new UsageTotals(ReportedTokens(r, 8), ReportedTokens(r, 9), ReportedTokens(r, 10),
-            ReportedTokens(r, 11), ReportedTokens(r, 12), generation > 0 && double.IsFinite(generation) ? generation : null);
+        var usage = LedgerUsage.Read(r, 8);
         return new ModelCall(r.GetGuid(0), OptionalGuid(r, 1), OptionalGuid(r, 2), OptionalText(r, 3), time, failed, canceled, usage,
             r.IsDBNull(14) ? null : (StatisticsModelInvocationPurpose)r.GetInt32(14));
     }
@@ -259,10 +255,11 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
         long sum = 0;
         foreach (var value in values)
         {
-            if (value is not { } count || count > long.MaxValue - sum) return null;
+            if (value is not { } count) continue;
+            if (count > long.MaxValue - sum) return null;
             sum += count;
         }
-        return sum;
+        return sum > 0 ? sum : null;
     }
 
     private static double? SumSeconds(IEnumerable<double?> values)
@@ -293,13 +290,6 @@ internal sealed class SessionStatisticsStore(string databaseDirectory)
             coveredThrough = end;
         }
         return TimeSpan.FromTicks(coveredTicks).TotalSeconds;
-    }
-
-    private static long? ReportedTokens(SqliteDataReader r, int ordinal)
-    {
-        if (r.IsDBNull(ordinal)) return null;
-        var count = r.GetInt64(ordinal);
-        return count > 0 ? count : null;
     }
 
     // StatisticsDbContext.DateTimeOffsetToTicksConverter stores DateTimeOffset.UtcTicks (year 0001 epoch).

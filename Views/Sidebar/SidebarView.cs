@@ -168,6 +168,7 @@ internal sealed class OverviewPage : IPage
     private readonly SessionEngine _engine;
     private readonly ContextCard _context = new();
     private readonly Border _insights = new(), _tiles = new(), _tokenLegend = new(), _timeLegend = new(), _tokenNote = new(), _timeNote = new();
+    private readonly TextBlock _usageCoverage = Text(null, 11, K.Muted, wrap: true);
     private readonly Ui.Charts.DonutChart _tokens = new(92), _time = new(92);
     private readonly Ui.Charts.SpanStrip _strip = new(7);
     private readonly Ui.Charts.TimelineChart _recent = new() { Compact = true, Height = 54 };
@@ -182,10 +183,10 @@ internal sealed class OverviewPage : IPage
         _engine = engine;
         _insightCard = Card(Col(8, Header(TablerIconKind.Bulb, Tr.Of("值得关注", "Worth a look"), null, Palette.Amber), _insights));
         _tokenCard = Card(Col(10, Header(TablerIconKind.Coins, Tr.Of("Token 统计", "Token stats"), _tokenNote, Palette.Blue),
-            Cols("Auto,*", 12, _tokens, _tokenLegend)));
+            new AdaptivePair(_tokens, _tokenLegend, 259, 0.36, 10), _usageCoverage));
         _tokenLegend.VerticalAlignment = _timeLegend.VerticalAlignment = VerticalAlignment.Center;
         _timeCard = Card(Col(10, Header(TablerIconKind.Clock, Tr.Of("耗时统计", "Timing stats"), _timeNote, Palette.Violet),
-            Cols("Auto,*", 12, _time, _timeLegend), _strip));
+            new AdaptivePair(_time, _timeLegend, 259, 0.36, 10), _strip));
         var open = Action(Tr.Of("时间线", "Timeline"), "Ghost", TablerIconKind.ArrowRight);
         open.Click += (_, _) => _engine.Navigate("timeline");
         var n = engine.Settings.RecentSteps;
@@ -254,22 +255,18 @@ internal sealed class OverviewPage : IPage
             _tiles.Child = grid;
         }
 
-        var coverage = s.History?.UsageCoverage;
-        if (!Equals(coverage, _tokenKey))
+        var usage = s.History?.UsageCoverage ?? default;
+        var tokenKey = (usage, settings.ShowCache, settings.ShowReasoning, Palette.Accessible);
+        if (!tokenKey.Equals(_tokenKey))
         {
-            _tokenKey = coverage;
-            var cached = settings.ShowCache ? (double)(coverage?.Cache.First ?? 0) : 0;
-            var fresh = Math.Max(0, (double)(coverage?.Flow.First ?? 0) - cached);
-            var thinking = settings.ShowReasoning ? (double)(coverage?.Reasoning.First ?? 0) : 0;
-            var answer = Math.Max(0, (double)(coverage?.Flow.Second ?? 0) - thinking);
-            var total = cached + fresh + thinking + answer;
-            (string, double, Color)[] rows = [(Tr.Of("缓存输入", "Cached input"), cached, Palette.Teal), (settings.ShowCache ? Tr.Of("其余输入", "Other input") : Tr.Of("输入", "Input"), fresh, Palette.Blue),
-                (Tr.Of("模型思考", "Reasoning"), thinking, Palette.Violet), (settings.ShowReasoning ? Tr.Of("其余输出", "Other output") : Tr.Of("输出", "Output"), answer, Palette.Pink)];
-            rows = [.. rows.Where(r => r.Item2 > 0)];
-            _tokens.Set([.. rows.Select(r => new Ui.Charts.DonutChart.Slice(r.Item1, r.Item2, r.Item3, $"{r.Item1}\n{Fmt.Exact((long)r.Item2)}   {Fmt.Percent(total > 0 ? r.Item2 / total : null)}"))],
-                total > 0 ? Fmt.Tokens((long)total) : Fmt.None, Tr.Of("累计用量", "billed"));
-            _tokenLegend.Child = Col(0, [.. rows.Select(r => (Control)Kit.Legend(r.Item3, r.Item1, Fmt.Tokens((long)r.Item2), Fmt.Percent(total > 0 ? r.Item2 / total : null, 0)))]);
-            _tokenNote.Child = coverage?.Cache.FirstShare is { } hit && settings.ShowCache ? Chip(Tr.Of($"缓存命中 {Fmt.Percent(hit)}", $"Cache hit {Fmt.Percent(hit)}"), Palette.Teal) : null;
+            _tokenKey = tokenKey;
+            var rows = Shared.TokenSlices(usage, settings);
+            _tokens.Set(rows, usage.Total > 0 ? Fmt.Tokens(usage.Total) : Fmt.None, Tr.Of("累计用量", "tokens"));
+            _tokenLegend.Child = Col(0, [.. rows.Select(row => (Control)Kit.Legend(row.Color, row.Label, Fmt.Tokens((long)row.Value),
+                Fmt.Percent(row.Value / usage.Total, 0)).Tip(row.Tip))]);
+            _usageCoverage.Text = Shared.UsageCoverage(usage);
+            _tokenNote.Child = usage.CacheHit is { } hit && settings.ShowCache
+                ? Chip(Tr.Of($"缓存命中 {Fmt.Percent(hit)}", $"Cache hit {Fmt.Percent(hit)}"), Palette.Teal).Tip(Shared.CacheCoverage(usage)) : null;
         }
 
         var timing = a.Timing;
