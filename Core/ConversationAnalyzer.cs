@@ -484,12 +484,19 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     }
                 }
             }
+            // Stopping a response belongs to its last open span, never to the next turn. An
+            // interruption after a completed tool batch may have no generated span at all.
+            var interruptedStep = _open?.Index;
             var completed = !message.IsBusy && message.FinishedAt > message.CreatedAt;
             CloseStep(completed ? message.FinishedAt : null);
             if (completed) _other += Math.Max(0, (message.FinishedAt - message.CreatedAt).TotalSeconds - accounted);
-            if (message.IsCanceled) Event(EventKind.Canceled, message.FinishedAt, Tr.Of("回复已停止", "Reply stopped"), null, null, node.Id);
-            else if (message.ErrorMessageKey is not null || message.Error is not null)
-                Event(EventKind.Error, completed ? message.FinishedAt : node.CreatedAt, Tr.Of("回复出错", "Reply failed"), message.Error?.GetType().Name, null, node.Id);
+            if (message.IsCanceled || message.ErrorMessageKey is not null || message.Error is not null)
+            {
+                var kind = message.IsCanceled ? EventKind.Canceled : EventKind.Error;
+                var title = message.IsCanceled ? Tr.Of("回复已停止", "Reply stopped") : Tr.Of("回复出错", "Reply failed");
+                _events.Add(new(kind, completed ? message.FinishedAt : node.CreatedAt, interruptedStep ?? _request, Math.Max(0, _turn),
+                    title, message.Error?.GetType().Name, null, node.Id));
+            }
 
             OpenStep Begin(DateTimeOffset at)
             {
@@ -940,7 +947,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             var items = PromptOrder().Select(d => new ContextItem(d.Key, d.Cat, d.Kind, d.Title, d.Detail, d.Tokens, d.Measured, d.From, d.To, d.OutputOf, d.Turn,
                 d.Time, d.NodeId, d.Ok, d.Load) { Tag = d.Tag, IsProtected = d.IsProtected }).ToImmutableArray();
             var inputs = items.Where(i => i.OutputOf is null && i.NodeId is not null).ToLookup(i => i.From);
-            var flags = _events.ToLookup(e => e.Step, e => e.Kind);
+            var flags = _events.Where(e => e.Kind is not (EventKind.Canceled or EventKind.Error) ||
+                e.Step < _steps.Count && _steps[e.Step].NodeId == e.NodeId).ToLookup(e => e.Step, e => e.Kind);
             var steps = ImmutableArray.CreateBuilder<StepInfo>(_steps.Count);
             var previous = Mix.Zero;
             for (var i = 0; i < _steps.Count; i++)

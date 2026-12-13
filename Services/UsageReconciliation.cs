@@ -29,27 +29,42 @@ internal static class UsageReconciliation
 
         var events = analysis.Events.ToBuilder();
         var steps = analysis.Steps.ToBuilder();
-        var candidates = history.Timeline.Events.Where(IsConversation).ToLookup(e => e.NodeId);
         string? lastModel = null;
         foreach (var group in analysis.Steps.GroupBy(s => s.NodeId))
         {
             token.ThrowIfCancellationRequested();
-            var calls = candidates[group.Key].ToArray();
+            var calls = history.Timeline.ForTurn(group.Key).Where(IsConversation).ToArray();
             var cursor = 0;
             var retries = 0;
+            var lastIndex = group.Last().Index;
             foreach (var step in group)
             {
-                while (cursor < calls.Length && calls[cursor].Outcome is TimelineOutcome.Failed or TimelineOutcome.Canceled &&
-                       (cursor + 1 < calls.Length || calls[cursor].Tokens?.Output is null))
+                token.ThrowIfCancellationRequested();
+                TimelineEvent? call = null;
+                while (cursor < calls.Length)
                 {
+                    var candidate = calls[cursor];
+                    // A missing row or a missing span must not shift every subsequent reading.
+                    if (step.Finished is { } end && (candidate.Started - end).TotalSeconds > 1) break;
                     cursor++;
-                    retries++;
+                    if (candidate.Outcome is TimelineOutcome.Failed or TimelineOutcome.Canceled)
+                    {
+                        var terminal = candidate.Outcome == TimelineOutcome.Canceled ? EventKind.Canceled : EventKind.Error;
+                        if (step.Index != lastIndex || cursor != calls.Length || !step.Flags.Contains(terminal))
+                        {
+                            retries++;
+                            continue;
+                        }
+                    }
+                    if (candidate.Finished is { } finished && (step.Started - finished).TotalSeconds > 1)
+                    {
+                        retries = 0;
+                        continue;
+                    }
+                    call = candidate;
+                    break;
                 }
-                if (cursor >= calls.Length) break;
-                var call = calls[cursor];
-                // Never shift every subsequent reading backwards when a span predates a missing ledger row.
-                if (step.Finished is { } end && (call.Started - end).TotalSeconds > 1) continue;
-                cursor++;
+                if (call is null) continue;
                 var u = call.Tokens;
                 if (call.RequestId is not { } id) continue;
                 var actual = new StepActual(id, call.Name ?? string.Empty, u?.Input, u?.Cached, u?.Output, u?.Reasoning,
@@ -107,6 +122,7 @@ internal static class UsageReconciliation
     }
 
     private static bool IsConversation(TimelineEvent e) => e.Lane == TimelineLane.Model && e.NodeId.HasValue && e.RequestId.HasValue &&
+        e.Outcome is TimelineOutcome.Succeeded or TimelineOutcome.Canceled or TimelineOutcome.Failed &&
         e.Purpose is null or StatisticsModelInvocationPurpose.ChatResponse or StatisticsModelInvocationPurpose.ContinueResponse;
 
     public static SessionAnalysis Reconcile(SessionAnalysis analysis, IReadOnlyList<RequestInsight> requests, CancellationToken token = default)
@@ -116,7 +132,7 @@ internal static class UsageReconciliation
         foreach (var group in analysis.Items.Where(i => i.IsProtected && i.OutputOf.HasValue).GroupBy(i => i.OutputOf!.Value))
         {
             var generated = analysis.Steps[group.Key];
-            if (generated.Actual is not { Reasoning: > 0 } report) continue;
+            if (generated.Actual is not { IsSuccess: true, Reasoning: > 0 } report) continue;
             var possible = Math.Max(0, Math.Min(report.Reasoning.Value, report.Output ?? long.MaxValue) - generated.OutReasoning);
             var start = group.Min(i => i.From);
             var end = group.Max(i => i.To);

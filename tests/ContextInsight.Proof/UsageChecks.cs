@@ -47,13 +47,34 @@ internal static class UsageChecks
                 new(first.NodeId, Scenario.Model, start, approvalUsage) { InvocationId = approval },
                 new(first.NodeId, Scenario.Model, start, secondUsage) { InvocationId = next }],
             Timeline = new([Record(Guid.NewGuid(), -1.5, null, TimelineOutcome.Failed), Record(invocation, 0, firstUsage),
-                Record(approval, 0.8, approvalUsage, purpose: (StatisticsModelInvocationPurpose)6), Record(next, 1.6, secondUsage)])
+                Record(approval, 0.8, approvalUsage, purpose: StatisticsModelInvocationPurpose.ToolApproval),
+                Record(next, Math.Max(1.6, (second.Started - start).TotalSeconds), secondUsage)])
         };
         var protectedItems = raw.Items.Select(i => i.OutputOf == 0 && i.Cat == Cat.Reasoning ? i with { IsProtected = true } : i).ToImmutableArray();
         var matched = UsageReconciliation.Match(raw with { Items = protectedItems }, history, null, out _);
         check(matched.Steps[0].Actual is { Retries: 1 } actual && actual.InvocationId == invocation &&
             matched.Steps[1].Actual?.InvocationId == next && matched.Steps[0].Generated is { } generated &&
             generated.Total == 400 && generated[Cat.Reasoning] == 350, "failed attempts and approvals never shift or inflate conversational usage");
+        var one = raw with { Steps = [first], Items = [], Events = [] };
+        var partial = history with
+        {
+            Timeline = new([Record(invocation, 0, firstUsage, TimelineOutcome.Failed)]),
+            Requests = [new(first.NodeId, Scenario.Model, start, firstUsage) { InvocationId = invocation }]
+        };
+        var notReplayed = UsageReconciliation.Match(one, partial, null, out _);
+        check(notReplayed.Steps[0].Actual is null && notReplayed.Billed[Cat.Auxiliary] == firstUsage.Total,
+            "a failed attempt with partial usage stays in the ledger, never on a successful reply");
+        var interrupted = UsageReconciliation.Match(one with { Steps = [first with { Flags = [EventKind.Canceled] }] },
+            partial with { Timeline = new([Record(invocation, 0, firstUsage, TimelineOutcome.Canceled)]) }, null, out _);
+        check(interrupted.Steps[0].Actual is { IsSuccess: false } && interrupted.Billed.Total == firstUsage.Total &&
+            !WindowReading.Resolve(interrupted, SessionSnapshot.NoWindow).IsReported,
+            "a matching partial cancellation is counted once without becoming a window anchor");
+        var stopped = UsageReconciliation.Match(one, partial with { Timeline = new([
+            Record(invocation, 0, null, TimelineOutcome.Running) with { Finished = null }]) }, null, out _);
+        check(stopped.Steps[0].Actual is null, "unfinished calls cannot stand in for a measurement");
+        var earlier = UsageReconciliation.Match(one, partial with { Timeline = new([
+            Record(next, -60, secondUsage), Record(invocation, 0, firstUsage)]) }, null, out _);
+        check(earlier.Steps[0].Actual?.InvocationId == invocation, "an older orphan on the same node cannot steal the next step");
         check(matched.Billed.Total == firstUsage.Total + secondUsage.Total + approvalUsage.Total && matched.Billed[Cat.Auxiliary] == 210,
             "ledger totals count each reported request once, including auxiliary calls");
         check(matched.Steps[1].InputMix.Total == secondUsage.Input &&

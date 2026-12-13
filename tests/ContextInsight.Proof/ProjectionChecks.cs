@@ -11,6 +11,21 @@ internal static class ProjectionChecks
     public static void Run(TokenCounter counter, Action<bool, string> check)
     {
         var analyzer = new ConversationAnalyzer(counter);
+        using (var stopped = new ChatData())
+        {
+            stopped.StartTurn(new UserChatMessage("stop", []));
+            var partial = new AssistantChatMessage { IsCanceled = true, FinishedAt = DateTimeOffset.UtcNow.AddSeconds(1) };
+            partial.AddSpan(new AssistantChatMessageTextSpan("first"));
+            stopped.Append(partial);
+            stopped.StartTurn(new UserChatMessage("continue", []));
+            var success = new AssistantChatMessage { FinishedAt = DateTimeOffset.UtcNow.AddSeconds(2) };
+            success.AddSpan(new AssistantChatMessageTextSpan("second"));
+            stopped.Append(success);
+            var branch = analyzer.Analyze(stopped, PrefixContent.None);
+            check(branch.Steps.Length == 2 && branch.Steps[0].Flags.Contains(EventKind.Canceled) &&
+                !branch.Steps[1].Flags.Contains(EventKind.Canceled) && branch.Events.Single(e => e.Kind == EventKind.Canceled).Step == 0,
+                "a stopped partial reply flags its own span, never the next turn");
+        }
         var format = new RequestFormat("openai-responses", true, true, true);
         var prefix = new PrefixContent(PrefixSource.Stored, null, [], 320, 240, 2, "gpt-4o", ContextLimit: 8192, SkillTokens: 99, Format: format);
         using var chat = new ChatData();

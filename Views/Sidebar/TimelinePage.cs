@@ -170,8 +170,11 @@ internal sealed class TimelinePage : IPage
         void Add(string text, Color color, string? tip = null) => chips.Children.Add(Chip(text, color).Tip(tip));
         if (s.Actual is { } u)
         {
-            Add(Tr.Of($"实际输入 {Fmt.Tokens(u.Input)}", $"Actual in {Fmt.Tokens(u.Input)}"), Palette.Blue, Tr.Of("服务商上报的本次请求输入词元，含缓存命中。", "Provider-reported input tokens of this request, cached tokens included."));
-            Add(Tr.Of($"输出 {Fmt.Tokens(u.Output)}", $"Out {Fmt.Tokens(u.Output)}"), Palette.Pink);
+            if (!u.IsSuccess) Add(s.Flags.Contains(EventKind.Canceled) ? Tr.Name(EventKind.Canceled) : Tr.Name(EventKind.Error), Palette.Amber);
+            if (u.Input.HasValue) Add(Tr.Of($"实际输入 {Fmt.Tokens(u.Input)}", $"Actual in {Fmt.Tokens(u.Input)}"), Palette.Blue,
+                Tr.Of("服务商上报的本次请求输入词元，含缓存命中。", "Provider-reported input tokens of this request, cached tokens included."));
+            if (u.Output is { } output) Add(Tr.Of($"输出 {Fmt.Tokens(output)}", $"Out {Fmt.Tokens(output)}"), Palette.Pink);
+            else Add(Tr.Of($"估算输出 ≈{Fmt.Tokens(s.OutputEstimate)}", $"Est. out ≈{Fmt.Tokens(s.OutputEstimate)}"), Palette.Pink);
             if (u.Reasoning is > 0 && _engine.Settings.ShowReasoning) Add(Tr.Of($"其中推理 {Fmt.Tokens(u.Reasoning)}", $"Reasoning {Fmt.Tokens(u.Reasoning)}"), Palette.Violet);
             if (_engine.Settings.ShowCache && u.CacheRatio is { } hit) Add(Tr.Of($"缓存 {Fmt.Percent(hit)}", $"Cache {Fmt.Percent(hit)}"), Palette.Teal, Tr.Of("缓存读取 ÷ 本次输入。", "Cache reads ÷ this request's input."));
             if (_engine.Settings.ShowPerformance && u.Throughput is { } speed and <= 1000) Add(Fmt.Rate(speed), Palette.Violet, Tr.Of("输出词元 ÷ 生成时间（首个输出到完成）。", "Output tokens ÷ generation time (first output to completion)."));
