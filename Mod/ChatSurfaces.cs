@@ -35,6 +35,7 @@ internal sealed class ChatSurfaces : IDisposable
     private DrawerPanel? _drawer;
     private RingPanel? _ring;
     private ChatMessageItemsControl? _messages;
+    private Visual? _footerTabStop;
     private bool _disposed;
 
     public ChatSurfaces(ChatWindow window, SessionEngine engine, Action<string> log)
@@ -114,6 +115,7 @@ internal sealed class ChatSurfaces : IDisposable
             _messages = messages;
             messages.ContainerPrepared += Prepared;
             messages.ContainerClearing += Clearing;
+            messages.PropertyChanged += OnMessagePropertyChanged;
             foreach (var presenter in messages.GetRealizedContainers().OfType<ChatPresentationRowPresenter>()) Track(presenter);
         }
         else if (!settings.ShowFooters) UntrackRows();
@@ -134,12 +136,39 @@ internal sealed class ChatSurfaces : IDisposable
     {
         if (!_footers.ContainsKey(p) && p.Content is TurnFooterPresentationRow row) _footers.Add(p, new FooterMount(p, row, _engine));
     }
+
+    // The host list remembers its last focused descendant across virtualized rows. A recycled
+    // footer or a rebuilt chart must not leave the list pointing into a retired mod assembly.
+    private void OnMessagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != KeyboardNavigation.TabOnceActiveElementProperty) return;
+        if (_footerTabStop is { } previous) previous.DetachedFromVisualTree -= FooterTabStopDetached;
+        _footerTabStop = null;
+        if (e.NewValue is not Visual target || target.FindAncestorOfType<ChatPresentationRowPresenter>() is not { } row ||
+            !_footers.TryGetValue(row, out var mount) || !mount.Contains(target)) return;
+        _footerTabStop = target;
+        target.DetachedFromVisualTree += FooterTabStopDetached;
+    }
+
+    private void FooterTabStopDetached(object? sender, VisualTreeAttachmentEventArgs e) => ReleaseFooterTabStop();
+
+    private void ReleaseFooterTabStop()
+    {
+        if (_footerTabStop is not { } target) return;
+        target.DetachedFromVisualTree -= FooterTabStopDetached;
+        _footerTabStop = null;
+        if (_messages is { } list && ReferenceEquals(KeyboardNavigation.GetTabOnceActiveElement(list), target))
+            list.ClearValue(KeyboardNavigation.TabOnceActiveElementProperty);
+    }
+
     private void UntrackRows()
     {
         if (_messages is { } list)
         {
             list.ContainerPrepared -= Prepared;
             list.ContainerClearing -= Clearing;
+            list.PropertyChanged -= OnMessagePropertyChanged;
+            ReleaseFooterTabStop();
             _messages = null;
         }
         foreach (var mount in _footers.Values) mount.Dispose();
@@ -477,6 +506,8 @@ internal sealed class ChatSurfaces : IDisposable
 
     private sealed class FooterMount : IDisposable
     {
+        public bool Contains(Visual target) => _view?.Root.IsVisualAncestorOf(target) == true;
+
         private readonly ChatPresentationRowPresenter _presenter;
         private readonly TurnFooterPresentationRow _row;
         private readonly SessionEngine _engine;

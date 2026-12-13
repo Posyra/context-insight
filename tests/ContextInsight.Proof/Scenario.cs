@@ -43,7 +43,7 @@ internal static class Scenario
         return message;
     }
 
-    public static ChatData Build(ChatData? target = null)
+    public static ChatData Build(ChatData? target = null, bool useExampleAnswers = false)
     {
         var data = target ?? new ChatData();
         data.Metadata.Rename("修复构建失败并重构统计模块");
@@ -54,6 +54,14 @@ internal static class Scenario
             "ls -la src/Core && wc -l src/Core/*.cs", "FOO=1 ./build.sh Release", "python3 scripts/report.py > out.md"];
         string[] prompts = ["这个仓库构建失败了，帮我找出原因并修复。", "很好。顺便把统计模块重构一下，补上单元测试。", "查一下 tiktoken o200k 的官方说明，确认估算口径。",
             "把图表的动画做得更顺滑，然后跑一遍全部测试。", "最后生成一份变更说明。"];
+        string[] examples =
+        [
+            "构建已恢复。空会话没有工具记录，原来的统计代码直接读取了列表的第一项。我补上了空列表处理，并增加了回归测试。",
+            "我把用量汇总和界面渲染拆开了。现在可以单独测试计数逻辑，切换页面也能复用已经算好的结果。",
+            "本地分词适合比较各部分的大小。同一段工具输出在不同模型上的实际开销可能不同，建议同时保留服务商上报和本地估算。",
+            "图表会从上一次显示的数值平滑过渡到新值。关闭动画后，曲线与数字会直接更新。\n\n浅色、深色和窄窗口的布局检查均已通过。",
+            "### 本次更新\n\n- 主页增加用量趋势和活跃日历，可以按日期找回会话。\n- 回复下方可展开本轮明细，查看每一步增长了多少。\n- 压缩后可以逐项比较保留、新增和移除的内容。"
+        ];
         ChatMessageNode? compactAnchor = null;
         for (var turn = 0; turn < prompts.Length; turn++)
         {
@@ -69,7 +77,8 @@ internal static class Scenario
                 assistant.AddSpan(think);
                 if (s == steps - 1)
                 {
-                    var answer = new AssistantChatMessageTextSpan("已完成本轮任务。" + Lorem(60 + random.Next(160))) { CreatedAt = clock };
+                    var words = 60 + random.Next(160);
+                    var answer = new AssistantChatMessageTextSpan(useExampleAnswers ? examples[turn] : "已完成本轮任务。" + Lorem(words)) { CreatedAt = clock };
                     clock = clock.AddSeconds(2 + random.NextDouble() * 5); answer.FinishedAt = clock;
                     assistant.AddSpan(answer);
                     break;

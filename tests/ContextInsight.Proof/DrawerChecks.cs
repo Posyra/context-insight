@@ -107,5 +107,28 @@ internal static class DrawerChecks
         await Expect(Pane.Insights, "the native two-way binding survives repeated switches");
         chat.MouseMove(new Point(430, 120));
         await Settle(16);
+        // Exercise the actual hosted footer template, not just an unconstrained standalone preview.
+        var footer = chat.GetVisualDescendants().OfType<Border>().Where(c => c.Name == "ContextInsightTurn" && c.IsEffectivelyVisible)
+            .Where(c => c.TranslatePoint(default, chat) is { Y: > 80 } point && point.Y < chat.ClientSize.Height - 160)
+            .OrderBy(c => c.TranslatePoint(default, chat)!.Value.Y).LastOrDefault();
+        if (footer is { Child: StackPanel { Children: [Border pill, ..] } })
+        {
+            Click(pill);
+            chat.MouseMove(new Point(430, 120));
+            await Settle(18);
+            var detail = footer.GetVisualDescendants().OfType<Border>()
+                .SingleOrDefault(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.TurnDetail");
+            var area = chat.FindControl<ChatInputArea>("ChatInputArea")!;
+            var left = detail?.TranslatePoint(default, chat)?.X ?? -1;
+            var right = detail?.TranslatePoint(new Point(detail.Bounds.Width, 0), chat)?.X ?? -1;
+            var inputLeft = area.TranslatePoint(default, chat)!.Value.X;
+            var inputRight = area.TranslatePoint(new Point(area.Bounds.Width, 0), chat)!.Value.X;
+            check(detail?.IsEffectivelyVisible == true && Math.Abs(left - inputLeft) <= 12 && Math.Abs(right - inputRight) <= 12,
+                $"hosted turn detail spans the composer column ({left:0}–{right:0}, composer {inputLeft:0}–{inputRight:0})");
+            Render("chat-expanded");
+            pill.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await Settle(12);
+        }
+        else check(false, "visible hosted turn summary");
     }
 }

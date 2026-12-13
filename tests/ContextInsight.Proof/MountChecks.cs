@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Everywhere.Chat.Plugins;
 using Everywhere.Configuration;
@@ -66,8 +67,19 @@ internal static class MountChecks
         await SetAsync("ShowSidebar", false);
         check(!Has("ContextInsightDrawer") && !Has("ContextInsightOpen") && Has("ContextInsightTurn"), "sidebar removal preserves footers");
         await SetAsync("ShowSidebar", true);
+        var messages = chat.FindControl<ChatMessageItemsControl>("ChatMessages")!;
+        var stop = KeyboardNavigation.GetTabOnceActiveElement(messages) as Control;
+        check(stop?.GetVisualAncestors().OfType<Control>().Any(c => c.Name == "ContextInsightTurn") == true,
+            "message list remembers the clicked summary for keyboard navigation");
         await SetAsync("ShowFooters", false);
         check(Has("ContextInsightDrawer") && !Has("ContextInsightTurn"), "disabling reply statistics restores native footer slots");
+        check(KeyboardNavigation.GetTabOnceActiveElement(messages) is null, "removing footers releases the detached keyboard target");
+        var native = messages.GetRealizedContainers().First();
+        KeyboardNavigation.SetTabOnceActiveElement(messages, native);
+        await SetAsync("ShowFooters", true);
+        await SetAsync("ShowFooters", false);
+        check(ReferenceEquals(KeyboardNavigation.GetTabOnceActiveElement(messages), native), "removing footers preserves the host keyboard target");
+        messages.ClearValue(KeyboardNavigation.TabOnceActiveElementProperty);
         await SetAsync("ShowFooters", true);
         await SetAsync("EnableAssistantTool", false);
         check(!HasTool(), "disabling the assistant tool removes it from discovery");
