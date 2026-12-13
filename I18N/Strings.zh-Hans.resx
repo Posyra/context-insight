@@ -13,77 +13,286 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
 
-  <data name="Mod_Name" xml:space="preserve">
-    <value>上下文洞察</value>
+  <data name="ContextInsight_CurveMetric_Duration" xml:space="preserve">
+    <value>耗时</value>
   </data>
-  <data name="Mod_Description" xml:space="preserve">
-    <value>丰富的上下文洞察：窗口压力、Token 构成、缓存经济性、成本、逐轮明细与趋势。</value>
+  <data name="ContextInsight_CurveMetric_Throughput" xml:space="preserve">
+    <value>输出速度</value>
   </data>
-
-  <data name="Sidebar_Title" xml:space="preserve">
-    <value>上下文洞察</value>
+  <data name="ContextInsight_CurveMetric_Cache" xml:space="preserve">
+    <value>缓存命中率</value>
   </data>
-  <data name="Section_Overview" xml:space="preserve">
-    <value>会话概览</value>
+  <data name="ContextInsight_CurveMetric_Off" xml:space="preserve">
+    <value>不显示</value>
   </data>
-  <data name="Section_TurnDetails" xml:space="preserve">
-    <value>逐轮明细</value>
+  <data name="ContextInsight_DashboardRange_Today" xml:space="preserve">
+    <value>今天</value>
   </data>
-  <data name="Section_Composition" xml:space="preserve">
-    <value>上下文构成</value>
+  <data name="ContextInsight_DashboardRange_Week" xml:space="preserve">
+    <value>近 7 天</value>
   </data>
-  <data name="Section_ToolAttribution" xml:space="preserve">
-    <value>工具归因</value>
+  <data name="ContextInsight_DashboardRange_Month" xml:space="preserve">
+    <value>近 30 天</value>
   </data>
-  <data name="Section_Performance" xml:space="preserve">
-    <value>性能趋势</value>
+  <data name="ContextInsight_DashboardRange_All" xml:space="preserve">
+    <value>全部</value>
   </data>
-  <data name="Section_VisualContext" xml:space="preserve">
-    <value>视觉上下文</value>
+  <data name="ContextInsight_SidebarTab_Overview" xml:space="preserve">
+    <value>概览</value>
   </data>
-  <data name="Section_Heatmap" xml:space="preserve">
-    <value>热力图</value>
+  <data name="ContextInsight_SidebarTab_Timeline" xml:space="preserve">
+    <value>时间线</value>
   </data>
-  <data name="Section_Diagnostics" xml:space="preserve">
-    <value>异常与限额</value>
+  <data name="ContextInsight_SidebarTab_Browser" xml:space="preserve">
+    <value>浏览</value>
   </data>
-
-  <data name="Metric_WindowPressure" xml:space="preserve">
-    <value>窗口压力</value>
+  <data name="ContextInsight_SidebarTab_Activity" xml:space="preserve">
+    <value>活动</value>
   </data>
-  <data name="Metric_TokenComposition" xml:space="preserve">
-    <value>Token 构成</value>
+  <data name="ContextInsight_SidebarTab_Fleet" xml:space="preserve">
+    <value>编队</value>
   </data>
-  <data name="Metric_CacheEconomy" xml:space="preserve">
-    <value>缓存经济性</value>
+  <data name="ContextInsight_SidebarTab_Diagnostics" xml:space="preserve">
+    <value>诊断</value>
   </data>
-  <data name="Metric_Cost" xml:space="preserve">
-    <value>成本</value>
+  <data name="ContextInsight_Group_Home" xml:space="preserve">
+    <value>主页与总览</value>
   </data>
-  <data name="Metric_Compaction" xml:space="preserve">
-    <value>压缩</value>
+  <data name="ContextInsight_ShowDashboard" xml:space="preserve">
+    <value>启用跨会话统计页</value>
   </data>
-
-  <data name="Action_CompactNow" xml:space="preserve">
-    <value>立即压缩上下文</value>
+  <data name="ContextInsight_ShowDashboard_Help" xml:space="preserve">
+    <value>关闭后恢复原版主页，并移除独立洞察页。</value>
   </data>
-  <data name="Action_OpenSidebar" xml:space="preserve">
-    <value>打开完整洞察</value>
+  <data name="ContextInsight_ReplaceHome" xml:space="preserve">
+    <value>使用上下文洞察替换主页</value>
   </data>
-  <data name="Action_ExportCsv" xml:space="preserve">
-    <value>导出 CSV</value>
+  <data name="ContextInsight_ReplaceHome_Help" xml:space="preserve">
+    <value>保留“主页”的名称与图标。关闭后，洞察页作为独立标签显示。</value>
   </data>
-
-  <data name="Badge_Reported" xml:space="preserve">
-    <value>已上报</value>
+  <data name="ContextInsight_DashboardDefaultRange" xml:space="preserve">
+    <value>默认时间范围</value>
   </data>
-  <data name="Badge_Estimated" xml:space="preserve">
-    <value>估算</value>
+  <data name="ContextInsight_DashboardRefreshSeconds" xml:space="preserve">
+    <value>主页刷新间隔（秒）</value>
   </data>
-  <data name="Badge_Database" xml:space="preserve">
-    <value>数据库</value>
+  <data name="ContextInsight_DashboardRefreshSeconds_Help" xml:space="preserve">
+    <value>设为 0 仅在打开或手动刷新时更新。</value>
   </data>
-  <data name="Badge_Unavailable" xml:space="preserve">
-    <value>暂无数据</value>
+  <data name="ContextInsight_DashboardPageSize" xml:space="preserve">
+    <value>每批显示的会话数</value>
+  </data>
+  <data name="ContextInsight_IncludeArchived" xml:space="preserve">
+    <value>默认包含归档会话</value>
+  </data>
+  <data name="ContextInsight_ShowHomeActions" xml:space="preserve">
+    <value>主页快捷操作</value>
+  </data>
+  <data name="ContextInsight_ShowDashboardKpis" xml:space="preserve">
+    <value>核心指标与比较</value>
+  </data>
+  <data name="ContextInsight_ShowUsageTrend" xml:space="preserve">
+    <value>用量趋势</value>
+  </data>
+  <data name="ContextInsight_ShowHeatmap" xml:space="preserve">
+    <value>活跃日历</value>
+  </data>
+  <data name="ContextInsight_HeatmapWeeks" xml:space="preserve">
+    <value>活跃日历周数</value>
+  </data>
+  <data name="ContextInsight_ShowBreakdowns" xml:space="preserve">
+    <value>用量与耗时构成</value>
+  </data>
+  <data name="ContextInsight_ShowRankings" xml:space="preserve">
+    <value>模型、用途与工具排行</value>
+  </data>
+  <data name="ContextInsight_RankingLimit" xml:space="preserve">
+    <value>每组排行的显示条数</value>
+  </data>
+  <data name="ContextInsight_ShowReliability" xml:space="preserve">
+    <value>请求质量与等待时间</value>
+  </data>
+  <data name="ContextInsight_ShowSessions" xml:space="preserve">
+    <value>会话搜索与列表</value>
+  </data>
+  <data name="ContextInsight_Group_Chat" xml:space="preserve">
+    <value>聊天窗口</value>
+  </data>
+  <data name="ContextInsight_ShowSidebar" xml:space="preserve">
+    <value>聊天侧栏</value>
+  </data>
+  <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
+    <value>宽窗口首次显示时打开洞察</value>
+  </data>
+  <data name="ContextInsight_SidebarWidth" xml:space="preserve">
+    <value>侧栏宽度（逻辑像素）</value>
+  </data>
+  <data name="ContextInsight_DefaultTab" xml:space="preserve">
+    <value>默认侧栏页面</value>
+  </data>
+  <data name="ContextInsight_EnhanceRing" xml:space="preserve">
+    <value>增强输入框上下文圆环</value>
+  </data>
+  <data name="ContextInsight_ShowRingPercent" xml:space="preserve">
+    <value>在圆环旁显示占用率</value>
+  </data>
+  <data name="ContextInsight_ShowRingPercent_Help" xml:space="preserve">
+    <value>空间不足时自动精简，给语音输入和发送按钮留出位置。</value>
+  </data>
+  <data name="ContextInsight_ShowRingTrend" xml:space="preserve">
+    <value>圆环弹层中的最近增量</value>
+  </data>
+  <data name="ContextInsight_ShowRingActivity" xml:space="preserve">
+    <value>圆环弹层中的活动入口</value>
+  </data>
+  <data name="ContextInsight_ShowFooters" xml:space="preserve">
+    <value>回复下方的逐轮统计</value>
+  </data>
+  <data name="ContextInsight_ExpandFooters" xml:space="preserve">
+    <value>默认展开逐轮明细</value>
+  </data>
+  <data name="ContextInsight_ShowFooterChart" xml:space="preserve">
+    <value>逐轮明细中的增量与组成图</value>
+  </data>
+  <data name="ContextInsight_RecentSteps" xml:space="preserve">
+    <value>最近增量图显示步数</value>
+  </data>
+  <data name="ContextInsight_Group_Drawer" xml:space="preserve">
+    <value>侧栏组件</value>
+  </data>
+  <data name="ContextInsight_ShowHints" xml:space="preserve">
+    <value>值得关注的洞察</value>
+  </data>
+  <data name="ContextInsight_ShowSessionMetrics" xml:space="preserve">
+    <value>会话指标</value>
+  </data>
+  <data name="ContextInsight_ShowTokenStats" xml:space="preserve">
+    <value>词元与计费用量构成</value>
+  </data>
+  <data name="ContextInsight_ShowRecent" xml:space="preserve">
+    <value>概览中的最近增量</value>
+  </data>
+  <data name="ContextInsight_ShowTimeline" xml:space="preserve">
+    <value>时间线</value>
+  </data>
+  <data name="ContextInsight_ShowBrowser" xml:space="preserve">
+    <value>上下文浏览器</value>
+  </data>
+  <data name="ContextInsight_ShowActivity" xml:space="preserve">
+    <value>活动记录</value>
+  </data>
+  <data name="ContextInsight_ShowFleet" xml:space="preserve">
+    <value>子代理编队</value>
+  </data>
+  <data name="ContextInsight_ShowDiagnostics" xml:space="preserve">
+    <value>测量诊断</value>
+  </data>
+  <data name="ContextInsight_ShowCompactAction" xml:space="preserve">
+    <value>侧栏的压缩操作</value>
+  </data>
+  <data name="ContextInsight_ShowPolicyEditor" xml:space="preserve">
+    <value>助手策略编辑器</value>
+  </data>
+  <data name="ContextInsight_Group_Metrics" xml:space="preserve">
+    <value>统计口径与样式</value>
+  </data>
+  <data name="ContextInsight_UseHistoryMeasurement" xml:space="preserve">
+    <value>使用历史请求校准窗口</value>
+  </data>
+  <data name="ContextInsight_UseHistoryMeasurement_Help" xml:space="preserve">
+    <value>仅在当前分支、模型和压缩状态相符时，使用对应请求的上报总量。</value>
+  </data>
+  <data name="ContextInsight_EstimateImages" xml:space="preserve">
+    <value>按模型和预览尺寸估算图像</value>
+  </data>
+  <data name="ContextInsight_EstimateImages_Help" xml:space="preserve">
+    <value>未知尺寸或不支持的模型保留未计量标记。</value>
+  </data>
+  <data name="ContextInsight_ShowCache" xml:space="preserve">
+    <value>缓存命中统计</value>
+  </data>
+  <data name="ContextInsight_ShowReasoning" xml:space="preserve">
+    <value>推理用量拆分</value>
+  </data>
+  <data name="ContextInsight_ShowPerformance" xml:space="preserve">
+    <value>耗时、首字等待与速度</value>
+  </data>
+  <data name="ContextInsight_ShowTools" xml:space="preserve">
+    <value>工具调用统计</value>
+  </data>
+  <data name="ContextInsight_CompactNumbers" xml:space="preserve">
+    <value>缩写大数值</value>
+  </data>
+  <data name="ContextInsight_EnableAnimations" xml:space="preserve">
+    <value>过渡动画与数字滚动</value>
+  </data>
+  <data name="ContextInsight_ShowCostEstimates" xml:space="preserve">
+    <value>费用估算</value>
+  </data>
+  <data name="ContextInsight_ShowCostEstimates_Help" xml:space="preserve">
+    <value>按本地 models.dev 价目估算美元费用，以服务商账单为准。</value>
+  </data>
+  <data name="ContextInsight_UseAccessiblePalette" xml:space="preserve">
+    <value>色觉友好配色</value>
+  </data>
+  <data name="ContextInsight_Group_Views" xml:space="preserve">
+    <value>时间线与浏览器</value>
+  </data>
+  <data name="ContextInsight_TimelineByTurn" xml:space="preserve">
+    <value>默认按轮次展示</value>
+  </data>
+  <data name="ContextInsight_TimelineDelta" xml:space="preserve">
+    <value>默认展示有符号增量</value>
+  </data>
+  <data name="ContextInsight_TimelineCurveMetric" xml:space="preserve">
+    <value>时间线右轴曲线</value>
+  </data>
+  <data name="ContextInsight_TimelineOverviewSteps" xml:space="preserve">
+    <value>时间线自动总览阈值（步）</value>
+  </data>
+  <data name="ContextInsight_BrowserCompareTurn" xml:space="preserve">
+    <value>默认与上一轮对比</value>
+  </data>
+  <data name="ContextInsight_ToolSortByName" xml:space="preserve">
+    <value>工具定义按名称排序</value>
+  </data>
+  <data name="ContextInsight_ShowEmptyCategories" xml:space="preserve">
+    <value>显示没有内容的分类</value>
+  </data>
+  <data name="ContextInsight_BrowserPreviewChars" xml:space="preserve">
+    <value>条目预览字数上限</value>
+  </data>
+  <data name="ContextInsight_Group_Privacy" xml:space="preserve">
+    <value>刷新、预警与数据</value>
+  </data>
+  <data name="ContextInsight_RefreshSeconds" xml:space="preserve">
+    <value>会话统计刷新间隔（秒）</value>
+  </data>
+  <data name="ContextInsight_WarningPercent" xml:space="preserve">
+    <value>窗口占用预警阈值（%）</value>
+  </data>
+  <data name="ContextInsight_AllowReportExport" xml:space="preserve">
+    <value>允许导出本地报告</value>
+  </data>
+  <data name="ContextInsight_AllowReportExport_Help" xml:space="preserve">
+    <value>仅在点击导出时写入 Markdown 和 CSV 文件。</value>
+  </data>
+  <data name="ContextInsight_AllowContentPreview" xml:space="preserve">
+    <value>允许展开与复制上下文原文</value>
+  </data>
+  <data name="ContextInsight_AllowContentPreview_Help" xml:space="preserve">
+    <value>关闭后，浏览器只显示类型和计数，隐藏消息、参数和结果原文。</value>
+  </data>
+  <data name="ContextInsight_SavePrefixCounts" xml:space="preserve">
+    <value>保存系统提示和工具的计数</value>
+  </data>
+  <data name="ContextInsight_SavePrefixCounts_Help" xml:space="preserve">
+    <value>只保存计数和模型标识，临时会话不保存。关闭后不读取或更新已有计数。</value>
+  </data>
+  <data name="ContextInsight_EnableAssistantTool" xml:space="preserve">
+    <value>允许助手调用 describe_context</value>
+  </data>
+  <data name="ContextInsight_EnableAssistantTool_Help" xml:space="preserve">
+    <value>允许助手在工具权限范围内读取本会话的统计摘要。</value>
   </data>
 </root>

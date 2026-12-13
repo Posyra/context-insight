@@ -5,16 +5,15 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Messaging;
 using Everywhere.Chat.Plugins;
 using Everywhere.I18N;
 using Everywhere.Modding.Abstractions;
-using Everywhere.ViewModels;
 using Everywhere.Views;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
 using Posyra.ContextInsight.Tools;
 using Posyra.ContextInsight.Ui;
-using Posyra.ContextInsight.Views;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -32,19 +31,25 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     private IDisposable? _onWindowOpened, _onInputLoaded, _onWindowActive;
     private ILogger? _logger;
     private InspectContextPlugin? _tool;
-    private IAsyncDisposable? _toolHandle, _pageHandle;
-    private DashboardPage? _page;
+    private IAsyncDisposable? _toolHandle;
+    private DashboardMount? _dashboard;
+    private Task _configuration = Task.CompletedTask;
+    private bool _isStopping;
 
     public async ValueTask InitializeAsync(IModContext context, CancellationToken cancellationToken)
     {
         _context = context;
         _logger = context.Services.GetRequiredService<ILoggerFactory>().CreateLogger("posyra.context-insight");
+        context.Register(LocaleManager.RegisterProvider(typeof(ContextInsightMod).Assembly,
+            static () => new ResourceManagerLocaleResourceProvider("Posyra.ContextInsight.I18N.Strings", typeof(ContextInsightMod).Assembly)));
+        _dashboard = new DashboardMount(context.Services, context.Stopping, _logger);
         _preferences = await SettingsRegistration.OpenAsync(context, cancellationToken).ConfigureAwait(false);
         _prefix = new PrefixProvider(context.DataDirectory, context.Services, context.Stopping);
         var settings = _preferences.Settings;
         ApplySettings(settings);
         settings.PropertyChanged += SettingsChanged;
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        WeakReferenceMessenger.Default.Register<ContextInsightMod, LocaleChangedMessage>(this, static (mod, _) => mod.LanguageChanged());
+        await Dispatcher.UIThread.InvokeAsync(async () =>
         {
             // Host XAML may start framework timers during a live install. They must resolve
             // host assemblies through the application's default context.
@@ -57,10 +62,8 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             _onInputLoaded = Control.LoadedEvent.AddClassHandler<ChatInputArea>((area, _) => { if (TopLevel.GetTopLevel(area) is ChatWindow w) Attach(w); }, RoutingStrategies.Direct, true);
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 foreach (var window in desktop.Windows.OfType<ChatWindow>().ToArray()) Attach(window);
-            var prefix = _prefix;
-            _tool = new InspectContextPlugin(_counter, chat => prefix.Resolve(chat.Root, null, null, chat.ContextUsage.Snapshot.ContextLimit ?? 0));
-            _toolHandle = context.Services.GetRequiredService<IChatPluginManager>().RegisterChatPlugin(_tool);
-            UpdatePage(settings);
+            _configuration = ConfigureAsync(Task.CompletedTask, settings);
+            await _configuration;
         });
     }
 
@@ -69,45 +72,70 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         Anim.Enabled = settings.EnableAnimations;
         Palette.Accessible = settings.UseAccessiblePalette;
         Fmt.Compact = settings.CompactNumbers;
-        try { Tr.Chinese = LocaleManager.CurrentLocale.ToString().StartsWith("Zh", StringComparison.OrdinalIgnoreCase); }
-        catch (Exception e) when (e is InvalidOperationException or NullReferenceException) { }
+        Tr.Chinese = LocaleManager.CurrentLocale is LocaleName.ZhHans or LocaleName.ZhHant or LocaleName.ZhHantHk;
+    }
+
+    private void LanguageChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isStopping || _preferences is null) return;
+            var settings = _preferences.Settings;
+            ApplySettings(settings);
+            foreach (var (engine, surfaces) in _windows.Values)
+            {
+                surfaces.Rebuild();
+                engine.Refresh();
+            }
+            _configuration = ConfigureAsync(_configuration, settings);
+        });
     }
 
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not InsightSettings settings) return;
         ApplySettings(settings);
-        if (e.PropertyName == nameof(InsightSettings.ShowDashboard) && _context is { Stopping.IsCancellationRequested: false })
-            Dispatcher.UIThread.Post(() => UpdatePage(settings));
+        if (e.PropertyName is not (nameof(InsightSettings.ShowDashboard) or nameof(InsightSettings.ReplaceHome) or nameof(InsightSettings.EnableAssistantTool))) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isStopping) _configuration = ConfigureAsync(_configuration, settings);
+        });
     }
 
-    private void UpdatePage(InsightSettings settings)
+    private async Task ConfigureAsync(Task previous, InsightSettings settings)
     {
-        if (_context is not { } context || context.Stopping.IsCancellationRequested) return;
+        await previous;
+        if (_isStopping || _context is not { } context || context.Stopping.IsCancellationRequested || _prefix is not { } prefix) return;
+        using var frameworkContext = AssemblyLoadContext.EnterContextualReflection(null);
         try
         {
-            if (settings.ShowDashboard && _pageHandle is null && context.Services.GetService<MainViewModel>() is { } main)
+            if (settings.EnableAssistantTool && _toolHandle is null)
             {
-                _page = new DashboardPage(settings, context.Services, context.Stopping);
-                _pageHandle = main.RegisterNavigationItem(_page);
+                _tool = new InspectContextPlugin(_counter, chat => prefix.Resolve(chat.Root, null, null, chat.ContextUsage.Snapshot.ContextLimit ?? 0));
+                _toolHandle = context.Services.GetRequiredService<IChatPluginManager>().RegisterChatPlugin(_tool);
             }
-            else if (!settings.ShowDashboard && _pageHandle is { } handle)
-            {
-                _pageHandle = null;
-                var page = _page; _page = null;
-                _ = RemoveAsync(handle, page);
-            }
+            else if (!settings.EnableAssistantTool) await RemoveToolAsync();
         }
-        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            _logger?.LogWarning(e, "The Context Insight page could not be registered.");
+            _logger?.LogWarning(error, "Could not update the context tool registration.");
         }
+        if (_isStopping || _dashboard is null) return;
+        try { await _dashboard.ConfigureAsync(settings); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            _logger?.LogWarning(error, "Could not update the dashboard registration.");
+        }
+    }
 
-        static async Task RemoveAsync(IAsyncDisposable handle, DashboardPage? page)
-        {
-            await handle.DisposeAsync();
-            page?.Dispose();
-        }
+    private async ValueTask RemoveToolAsync()
+    {
+        var handle = _toolHandle;
+        var tool = _tool;
+        _toolHandle = null;
+        _tool = null;
+        try { if (handle is not null) await handle.DisposeAsync(); }
+        finally { tool?.Dispose(); }
     }
 
     private void Attach(ChatWindow window)
@@ -140,6 +168,8 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (_context is null) return;
+        _isStopping = true;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
         var exiting = _context.StopReason == ModStopReason.Exit;
         if (_preferences is not null) _preferences.Settings.PropertyChanged -= SettingsChanged;
         try
@@ -156,18 +186,18 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
                         window.Closed -= Closed;
                         entry.Surfaces.Dispose(); entry.Engine.Detach();
                     }
-                    if (_pageHandle is not null) await _pageHandle.DisposeAsync();
-                    _page?.Dispose();
-                    if (_toolHandle is not null) await _toolHandle.DisposeAsync();
-                    _tool?.Dispose();
+                    await _configuration;
+                    try { if (_dashboard is not null) await _dashboard.DisposeAsync(); }
+                    finally { await RemoveToolAsync(); }
                 });
             await Task.WhenAll(_windows.Values.Select(entry => entry.Engine.StopAsync()).Concat(_closing).Append(_prefix?.DrainAsync() ?? Task.CompletedTask)).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (exiting && _context.Stopping.IsCancellationRequested) { }
         finally
         {
             if (_preferences is not null) await _preferences.DisposeAsync().ConfigureAwait(false);
             _context = null; _preferences = null; _prefix = null; _windows.Clear(); _closing.Clear();
-            _toolHandle = null; _pageHandle = null; _tool = null; _page = null; _logger = null;
+            _toolHandle = null; _dashboard = null; _tool = null; _logger = null;
         }
     }
 }

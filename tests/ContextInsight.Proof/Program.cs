@@ -167,8 +167,10 @@ try
             ChatThemes.Install(Application.Current!);
             var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
             var zip = Path.GetFullPath($"bin/Release/net11.0/posyra.context-insight-{version}.zip");
+            var originalHome = MountChecks.Home(host).Content;
             var imported = await ((Everywhere.Modding.IModManager)host.ModManager).ImportZipAsync(zip);
             Check(host.Mods.IsAvailable("posyra.context-insight"), $"packaged mod activates in the test host ({imported})");
+            await MountChecks.RunAsync(host, originalHome, Check);
             var chat = (Everywhere.Views.ChatWindow)host.Services.GetService(typeof(Everywhere.Views.ChatWindow))!;
             chat.Width = 1220; chat.Height = 860;
             chat.Show();
@@ -198,6 +200,7 @@ try
             await NavigationChecks.RunAsync(host, chat, Check);
             var unloaded = await host.ModManager.SetEnabledAsync("posyra.context-insight", isEnabled: false);
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(50); }
+            Check(ReferenceEquals(MountChecks.Home(host).Content, originalHome), "unloading restores the same Home control tree");
             Check(!Has("ContextInsightDrawer") && !Has("ContextInsightOpen") && !Has("ContextInsightTurn"), "disabling removes every mounted surface");
             Check(unloaded.Status.ToString() is "Applied" or "RestartRequired", $"unload status {unloaded.Status}; restart required: {host.ModManager.IsRestartRequired}");
             chat.Close();

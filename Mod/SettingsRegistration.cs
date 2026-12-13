@@ -46,7 +46,12 @@ internal sealed class SettingsRegistration : IAsyncDisposable
             }
 
             // The host calls this factory on the UI thread only when the Mod Details page is opened.
-            registration._page = registry.Register(context, () => engine.Settings.SettingsItems);
+            registration._page = registry.Register(context, () =>
+            {
+                var items = engine.Settings.SettingsItems;
+                foreach (var group in items.OfType<SettingsGroupItem>()) group.HeaderKey = group.GroupKey;
+                return items;
+            });
             context.Register(registration);
             return registration;
         }

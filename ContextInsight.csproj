@@ -12,6 +12,7 @@
     <EverywhereModLicenseFile>LICENSE</EverywhereModLicenseFile>
     <EverywhereModIcon>Assets/Icon.svg</EverywhereModIcon>
     <EverywhereEnableI18N>true</EverywhereEnableI18N>
+    <RootNamespace>Posyra.ContextInsight</RootNamespace>
     <EverywhereI18NNamespace>Posyra.ContextInsight.I18N</EverywhereI18NNamespace>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>

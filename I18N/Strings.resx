@@ -13,77 +13,286 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
 
-  <data name="Mod_Name" xml:space="preserve">
-    <value>Context Insight</value>
+  <data name="ContextInsight_CurveMetric_Duration" xml:space="preserve">
+    <value>Duration</value>
   </data>
-  <data name="Mod_Description" xml:space="preserve">
-    <value>Rich context insight: window pressure, token composition, cache economy, cost, per-turn details and trends.</value>
+  <data name="ContextInsight_CurveMetric_Throughput" xml:space="preserve">
+    <value>Throughput</value>
   </data>
-
-  <data name="Sidebar_Title" xml:space="preserve">
-    <value>Context Insight</value>
+  <data name="ContextInsight_CurveMetric_Cache" xml:space="preserve">
+    <value>Cache hit rate</value>
   </data>
-  <data name="Section_Overview" xml:space="preserve">
+  <data name="ContextInsight_CurveMetric_Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="ContextInsight_DashboardRange_Today" xml:space="preserve">
+    <value>Today</value>
+  </data>
+  <data name="ContextInsight_DashboardRange_Week" xml:space="preserve">
+    <value>Last 7 days</value>
+  </data>
+  <data name="ContextInsight_DashboardRange_Month" xml:space="preserve">
+    <value>Last 30 days</value>
+  </data>
+  <data name="ContextInsight_DashboardRange_All" xml:space="preserve">
+    <value>All time</value>
+  </data>
+  <data name="ContextInsight_SidebarTab_Overview" xml:space="preserve">
     <value>Overview</value>
   </data>
-  <data name="Section_TurnDetails" xml:space="preserve">
-    <value>Per-turn Details</value>
+  <data name="ContextInsight_SidebarTab_Timeline" xml:space="preserve">
+    <value>Timeline</value>
   </data>
-  <data name="Section_Composition" xml:space="preserve">
-    <value>Context Composition</value>
+  <data name="ContextInsight_SidebarTab_Browser" xml:space="preserve">
+    <value>Browse</value>
   </data>
-  <data name="Section_ToolAttribution" xml:space="preserve">
-    <value>Tool Attribution</value>
+  <data name="ContextInsight_SidebarTab_Activity" xml:space="preserve">
+    <value>Activity</value>
   </data>
-  <data name="Section_Performance" xml:space="preserve">
-    <value>Performance Trends</value>
+  <data name="ContextInsight_SidebarTab_Fleet" xml:space="preserve">
+    <value>Agents</value>
   </data>
-  <data name="Section_VisualContext" xml:space="preserve">
-    <value>Visual Context</value>
+  <data name="ContextInsight_SidebarTab_Diagnostics" xml:space="preserve">
+    <value>Health</value>
   </data>
-  <data name="Section_Heatmap" xml:space="preserve">
-    <value>Heatmap</value>
+  <data name="ContextInsight_Group_Home" xml:space="preserve">
+    <value>Home and dashboard</value>
   </data>
-  <data name="Section_Diagnostics" xml:space="preserve">
-    <value>Diagnostics</value>
+  <data name="ContextInsight_ShowDashboard" xml:space="preserve">
+    <value>Enable the dashboard</value>
   </data>
-
-  <data name="Metric_WindowPressure" xml:space="preserve">
-    <value>Window pressure</value>
+  <data name="ContextInsight_ShowDashboard_Help" xml:space="preserve">
+    <value>Turn off to restore the original Home and hide the separate dashboard.</value>
   </data>
-  <data name="Metric_TokenComposition" xml:space="preserve">
-    <value>Token composition</value>
+  <data name="ContextInsight_ReplaceHome" xml:space="preserve">
+    <value>Use Context Insight as Home</value>
   </data>
-  <data name="Metric_CacheEconomy" xml:space="preserve">
-    <value>Cache economy</value>
+  <data name="ContextInsight_ReplaceHome_Help" xml:space="preserve">
+    <value>Keep the Home name and icon. Turn off to use a separate Context Insight tab.</value>
   </data>
-  <data name="Metric_Cost" xml:space="preserve">
-    <value>Cost</value>
+  <data name="ContextInsight_DashboardDefaultRange" xml:space="preserve">
+    <value>Default time range</value>
   </data>
-  <data name="Metric_Compaction" xml:space="preserve">
-    <value>Compaction</value>
+  <data name="ContextInsight_DashboardRefreshSeconds" xml:space="preserve">
+    <value>Dashboard refresh interval (seconds)</value>
   </data>
-
-  <data name="Action_CompactNow" xml:space="preserve">
-    <value>Compact context now</value>
+  <data name="ContextInsight_DashboardRefreshSeconds_Help" xml:space="preserve">
+    <value>Set to 0 to refresh only on open or by hand.</value>
   </data>
-  <data name="Action_OpenSidebar" xml:space="preserve">
-    <value>Open full insight</value>
+  <data name="ContextInsight_DashboardPageSize" xml:space="preserve">
+    <value>Conversations per page</value>
   </data>
-  <data name="Action_ExportCsv" xml:space="preserve">
-    <value>Export CSV</value>
+  <data name="ContextInsight_IncludeArchived" xml:space="preserve">
+    <value>Include archived chats by default</value>
   </data>
-
-  <data name="Badge_Reported" xml:space="preserve">
-    <value>reported</value>
+  <data name="ContextInsight_ShowHomeActions" xml:space="preserve">
+    <value>Home shortcuts</value>
   </data>
-  <data name="Badge_Estimated" xml:space="preserve">
-    <value>estimated</value>
+  <data name="ContextInsight_ShowDashboardKpis" xml:space="preserve">
+    <value>Key metrics and comparisons</value>
   </data>
-  <data name="Badge_Database" xml:space="preserve">
-    <value>db</value>
+  <data name="ContextInsight_ShowUsageTrend" xml:space="preserve">
+    <value>Usage trend</value>
   </data>
-  <data name="Badge_Unavailable" xml:space="preserve">
-    <value>no data</value>
+  <data name="ContextInsight_ShowHeatmap" xml:space="preserve">
+    <value>Activity calendar</value>
+  </data>
+  <data name="ContextInsight_HeatmapWeeks" xml:space="preserve">
+    <value>Calendar weeks</value>
+  </data>
+  <data name="ContextInsight_ShowBreakdowns" xml:space="preserve">
+    <value>Usage and timing breakdowns</value>
+  </data>
+  <data name="ContextInsight_ShowRankings" xml:space="preserve">
+    <value>Model, purpose and tool rankings</value>
+  </data>
+  <data name="ContextInsight_RankingLimit" xml:space="preserve">
+    <value>Entries per ranking</value>
+  </data>
+  <data name="ContextInsight_ShowReliability" xml:space="preserve">
+    <value>Request quality and latency</value>
+  </data>
+  <data name="ContextInsight_ShowSessions" xml:space="preserve">
+    <value>Searchable conversation list</value>
+  </data>
+  <data name="ContextInsight_Group_Chat" xml:space="preserve">
+    <value>Chat window</value>
+  </data>
+  <data name="ContextInsight_ShowSidebar" xml:space="preserve">
+    <value>Chat drawer</value>
+  </data>
+  <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
+    <value>Open insights initially in wide windows</value>
+  </data>
+  <data name="ContextInsight_SidebarWidth" xml:space="preserve">
+    <value>Drawer width (logical pixels)</value>
+  </data>
+  <data name="ContextInsight_DefaultTab" xml:space="preserve">
+    <value>Initial drawer tab</value>
+  </data>
+  <data name="ContextInsight_EnhanceRing" xml:space="preserve">
+    <value>Enhance the composer ring</value>
+  </data>
+  <data name="ContextInsight_ShowRingPercent" xml:space="preserve">
+    <value>Show occupancy beside the ring</value>
+  </data>
+  <data name="ContextInsight_ShowRingPercent_Help" xml:space="preserve">
+    <value>Collapses automatically to leave room for dictation and send controls.</value>
+  </data>
+  <data name="ContextInsight_ShowRingTrend" xml:space="preserve">
+    <value>Recent growth in the ring popup</value>
+  </data>
+  <data name="ContextInsight_ShowRingActivity" xml:space="preserve">
+    <value>Activity shortcuts in the ring popup</value>
+  </data>
+  <data name="ContextInsight_ShowFooters" xml:space="preserve">
+    <value>Per-turn statistics below replies</value>
+  </data>
+  <data name="ContextInsight_ExpandFooters" xml:space="preserve">
+    <value>Expand reply details by default</value>
+  </data>
+  <data name="ContextInsight_ShowFooterChart" xml:space="preserve">
+    <value>Growth and composition in reply details</value>
+  </data>
+  <data name="ContextInsight_RecentSteps" xml:space="preserve">
+    <value>Steps in recent growth charts</value>
+  </data>
+  <data name="ContextInsight_Group_Drawer" xml:space="preserve">
+    <value>Drawer components</value>
+  </data>
+  <data name="ContextInsight_ShowHints" xml:space="preserve">
+    <value>Insights and warnings</value>
+  </data>
+  <data name="ContextInsight_ShowSessionMetrics" xml:space="preserve">
+    <value>Session metrics</value>
+  </data>
+  <data name="ContextInsight_ShowTokenStats" xml:space="preserve">
+    <value>Token and billed usage breakdowns</value>
+  </data>
+  <data name="ContextInsight_ShowRecent" xml:space="preserve">
+    <value>Recent growth in Overview</value>
+  </data>
+  <data name="ContextInsight_ShowTimeline" xml:space="preserve">
+    <value>Timeline</value>
+  </data>
+  <data name="ContextInsight_ShowBrowser" xml:space="preserve">
+    <value>Context browser</value>
+  </data>
+  <data name="ContextInsight_ShowActivity" xml:space="preserve">
+    <value>Activity log</value>
+  </data>
+  <data name="ContextInsight_ShowFleet" xml:space="preserve">
+    <value>Agent fleet</value>
+  </data>
+  <data name="ContextInsight_ShowDiagnostics" xml:space="preserve">
+    <value>Measurement diagnostics</value>
+  </data>
+  <data name="ContextInsight_ShowCompactAction" xml:space="preserve">
+    <value>Compaction action in the drawer</value>
+  </data>
+  <data name="ContextInsight_ShowPolicyEditor" xml:space="preserve">
+    <value>Assistant policy editor</value>
+  </data>
+  <data name="ContextInsight_Group_Metrics" xml:space="preserve">
+    <value>Metrics and appearance</value>
+  </data>
+  <data name="ContextInsight_UseHistoryMeasurement" xml:space="preserve">
+    <value>Use recorded usage for reopened chats</value>
+  </data>
+  <data name="ContextInsight_UseHistoryMeasurement_Help" xml:space="preserve">
+    <value>Use a matching request only when branch, model and compaction state agree.</value>
+  </data>
+  <data name="ContextInsight_EstimateImages" xml:space="preserve">
+    <value>Estimate known image sizes</value>
+  </data>
+  <data name="ContextInsight_EstimateImages_Help" xml:space="preserve">
+    <value>Unknown dimensions and models remain unmeasured.</value>
+  </data>
+  <data name="ContextInsight_ShowCache" xml:space="preserve">
+    <value>Cache hit statistics</value>
+  </data>
+  <data name="ContextInsight_ShowReasoning" xml:space="preserve">
+    <value>Reasoning breakdown</value>
+  </data>
+  <data name="ContextInsight_ShowPerformance" xml:space="preserve">
+    <value>Timing, first token and throughput</value>
+  </data>
+  <data name="ContextInsight_ShowTools" xml:space="preserve">
+    <value>Tool statistics</value>
+  </data>
+  <data name="ContextInsight_CompactNumbers" xml:space="preserve">
+    <value>Abbreviate large numbers</value>
+  </data>
+  <data name="ContextInsight_EnableAnimations" xml:space="preserve">
+    <value>Transitions and number animations</value>
+  </data>
+  <data name="ContextInsight_ShowCostEstimates" xml:space="preserve">
+    <value>Estimated cost</value>
+  </data>
+  <data name="ContextInsight_ShowCostEstimates_Help" xml:space="preserve">
+    <value>Uses the local models.dev price list in USD. Your provider’s bill is authoritative.</value>
+  </data>
+  <data name="ContextInsight_UseAccessiblePalette" xml:space="preserve">
+    <value>Color-vision-friendly palette</value>
+  </data>
+  <data name="ContextInsight_Group_Views" xml:space="preserve">
+    <value>Timeline and browser</value>
+  </data>
+  <data name="ContextInsight_TimelineByTurn" xml:space="preserve">
+    <value>Group by turn by default</value>
+  </data>
+  <data name="ContextInsight_TimelineDelta" xml:space="preserve">
+    <value>Show signed changes by default</value>
+  </data>
+  <data name="ContextInsight_TimelineCurveMetric" xml:space="preserve">
+    <value>Secondary timeline metric</value>
+  </data>
+  <data name="ContextInsight_TimelineOverviewSteps" xml:space="preserve">
+    <value>Fit the timeline beyond this step count</value>
+  </data>
+  <data name="ContextInsight_BrowserCompareTurn" xml:space="preserve">
+    <value>Compare to the previous turn by default</value>
+  </data>
+  <data name="ContextInsight_ToolSortByName" xml:space="preserve">
+    <value>Sort tool schemas by name</value>
+  </data>
+  <data name="ContextInsight_ShowEmptyCategories" xml:space="preserve">
+    <value>Show empty categories</value>
+  </data>
+  <data name="ContextInsight_BrowserPreviewChars" xml:space="preserve">
+    <value>Preview character limit</value>
+  </data>
+  <data name="ContextInsight_Group_Privacy" xml:space="preserve">
+    <value>Refresh, alerts and data</value>
+  </data>
+  <data name="ContextInsight_RefreshSeconds" xml:space="preserve">
+    <value>Session refresh interval (seconds)</value>
+  </data>
+  <data name="ContextInsight_WarningPercent" xml:space="preserve">
+    <value>Occupancy warning threshold (%)</value>
+  </data>
+  <data name="ContextInsight_AllowReportExport" xml:space="preserve">
+    <value>Allow local report export</value>
+  </data>
+  <data name="ContextInsight_AllowReportExport_Help" xml:space="preserve">
+    <value>Write Markdown and CSV files only on explicit export.</value>
+  </data>
+  <data name="ContextInsight_AllowContentPreview" xml:space="preserve">
+    <value>Allow content previews and copying</value>
+  </data>
+  <data name="ContextInsight_AllowContentPreview_Help" xml:space="preserve">
+    <value>When off, the browser hides message, argument and result text.</value>
+  </data>
+  <data name="ContextInsight_SavePrefixCounts" xml:space="preserve">
+    <value>Remember prompt and tool counts</value>
+  </data>
+  <data name="ContextInsight_SavePrefixCounts_Help" xml:space="preserve">
+    <value>Only counts and model IDs are saved. Temporary chats are excluded. Turn off to stop reading or updating saved counts.</value>
+  </data>
+  <data name="ContextInsight_EnableAssistantTool" xml:space="preserve">
+    <value>Enable the describe_context tool</value>
+  </data>
+  <data name="ContextInsight_EnableAssistantTool_Help" xml:space="preserve">
+    <value>Allow the assistant to read the current chat’s statistics subject to tool permissions.</value>
   </data>
 </root>

@@ -48,6 +48,15 @@ internal sealed class ChatSurfaces : IDisposable
     private void OnLoaded(object? sender, RoutedEventArgs e) => Configure();
     private void OnSettings(object? sender, PropertyChangedEventArgs e) => _engine.OnUi(Configure);
 
+    public void Rebuild()
+    {
+        if (_disposed) return;
+        _drawer?.Dispose(); _drawer = null;
+        _ring?.Dispose(); _ring = null;
+        UntrackRows();
+        Configure();
+    }
+
     internal void Configure()
     {
         if (_disposed) return;
