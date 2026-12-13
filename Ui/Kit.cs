@@ -33,14 +33,30 @@ internal static class Kit
     {
         var block = Text(text, size, brush, weight);
         block.FontFeatures = Tabular;
+        // Reserve ink overhang for proportional fallback fonts and fractional display scales.
         block.TextTrimming = TextTrimming.None;
+        block.ClipToBounds = false;
+        block.Padding = new Thickness(0, 0, Math.Max(3, Math.Ceiling(size * 0.19)), 0);
         return block;
     }
 
     public static TextBlock Colored(string? text, Color color, double size = 12, FontWeight weight = FontWeight.Medium)
     {
         var block = new TextBlock { Text = text, FontSize = size, FontWeight = weight, Foreground = Palette.Solid(color), VerticalAlignment = VerticalAlignment.Center, FontFeatures = Tabular };
+        block.Padding = new Thickness(0, 0, 2, 0);
+        block.ClipToBounds = false;
         return block;
+    }
+
+    public static Viewbox FitNumber(TextBlock text, bool right = false)
+    {
+        var direction = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        text.HorizontalAlignment = direction;
+        return new Viewbox
+        {
+            Child = text, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = direction, VerticalAlignment = VerticalAlignment.Center
+        };
     }
 
     public static TablerIcon Icon(TablerIconKind kind, double size = 15, string brush = K.Muted)
@@ -185,7 +201,7 @@ internal static class Kit
     {
         var number = valueColor is { } c ? Colored(value, c, 12, FontWeight.SemiBold) : Num(value, 12, FontWeight.Medium);
         number.HorizontalAlignment = HorizontalAlignment.Right;
-        var grid = Cols("*,Auto", 8, Text(label, 12, K.Muted), number);
+        var grid = Cols("*,Auto", 6, Text(label, 12, K.Muted).Tip(label), number);
         grid.MinHeight = 20;
         return grid.Tip(tip);
     }
@@ -194,8 +210,8 @@ internal static class Kit
     public static StackPanel Stat(string caption, string value, string? note = null, Color? color = null, double size = 19)
     {
         var number = color is { } c ? Colored(value, c, size, FontWeight.SemiBold) : Num(value, size);
-        var panel = Col(1, number, Text(caption, 11, K.Muted));
-        if (note is not null) panel.Children.Add(Text(note, 10.5, K.Muted));
+        var panel = Col(2, FitNumber(number), Text(caption, 11.5, K.Muted, FontWeight.Medium, true));
+        if (note is not null) panel.Children.Add(Text(note, 10.5, K.Muted, wrap: true));
         return panel;
     }
 
@@ -215,22 +231,24 @@ internal static class Kit
     public static Grid Legend(Color color, string name, string value, string? share = null, string? delta = null, Color? deltaColor = null, bool hollow = false)
     {
         var swatch = hollow ? new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(2.5), BorderBrush = Palette.Solid(color), BorderThickness = new Thickness(1.2), VerticalAlignment = VerticalAlignment.Center } : Dot(color);
-        var grid = Cols("Auto,*,Auto,Auto,Auto", 6, swatch, Text(name, 11.5, K.Ink));
+        var label = Text(name, 11.5, K.Ink, wrap: true);
+        var grid = Cols("Auto,*,Auto,Auto,Auto", 4, swatch, label);
+        grid.Margin = new Thickness(0, 0, 2, 0);
         if (delta is not null) grid.Children.Add(Colored(delta, deltaColor ?? Palette.Green, 10.5).At(2));
         grid.Children.Add(Num(value, 11.5, FontWeight.Medium).At(3));
         if (share is not null)
         {
             var percent = Num(share, 11, FontWeight.Normal, K.Muted);
-            percent.MinWidth = 38; percent.TextAlignment = TextAlignment.Right;
+            percent.MinWidth = 43; percent.TextAlignment = TextAlignment.Right;
             grid.Children.Add(percent.At(4));
         }
-        grid.MinHeight = 19;
+        grid.MinHeight = 21;
         return grid;
     }
 
     public static ScrollViewer Scroll(Control content) => new()
     {
-        Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
     };
 
     /// <summary>Makes a row respond to hover and click like a list item.</summary>
@@ -280,7 +298,9 @@ internal sealed class Segmented : Border
             _items.Add(item);
             _grid.Children.Add(item.At(i));
         }
-        _grid.LayoutUpdated += (_, _) => Place(false);
+        _grid.SizeChanged += (_, _) => Place(false);
+        _grid.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => Place(false), DispatcherPriority.Loaded);
+        foreach (var item in _items) item.SizeChanged += (_, _) => Place(false);
         Paint();
     }
 

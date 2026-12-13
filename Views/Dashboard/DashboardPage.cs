@@ -17,50 +17,6 @@ using static Posyra.ContextInsight.Ui.Kit;
 
 namespace Posyra.ContextInsight.Views;
 
-/// <summary>Lays children out in equal columns; the column count follows the available width.</summary>
-internal sealed class FlowGrid : Panel
-{
-    public double MinColumnWidth { get; init; } = 300;
-    public double Gap { get; init; } = 12;
-    public int MaxColumns { get; init; } = 4;
-
-    private int Columns(double width) => Math.Clamp((int)Math.Floor((width + Gap) / (MinColumnWidth + Gap)), 1, MaxColumns);
-
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        var width = double.IsInfinity(availableSize.Width) ? MinColumnWidth * 2 + Gap : availableSize.Width;
-        var columns = Columns(width);
-        var cell = (width - Gap * (columns - 1)) / columns;
-        double total = 0, row = 0; var index = 0;
-        foreach (var child in Children)
-        {
-            if (!child.IsVisible) continue;
-            child.Measure(new Size(cell, double.PositiveInfinity));
-            row = Math.Max(row, child.DesiredSize.Height);
-            if (++index % columns == 0) { total += row + Gap; row = 0; }
-        }
-        if (index % columns != 0) total += row + Gap;
-        return new Size(width, Math.Max(0, total - Gap));
-    }
-
-    protected override Size ArrangeOverride(Size finalSize)
-    {
-        var columns = Columns(finalSize.Width);
-        var cell = (finalSize.Width - Gap * (columns - 1)) / columns;
-        var visible = Children.Where(c => c.IsVisible).ToArray();
-        double y = 0;
-        for (var start = 0; start < visible.Length; start += columns)
-        {
-            var count = Math.Min(columns, visible.Length - start);
-            var height = 0d;
-            for (var i = 0; i < count; i++) height = Math.Max(height, visible[start + i].DesiredSize.Height);
-            for (var i = 0; i < count; i++) visible[start + i].Arrange(new Rect(i * (cell + Gap), y, cell, height));
-            y += height + Gap;
-        }
-        return finalSize;
-    }
-}
-
 /// <summary>The cross-session page in the main window: totals, trends, breakdowns and every conversation.</summary>
 internal sealed class DashboardPage : Border, IMainViewNavigationTopLevelItem, IDisposable
 {

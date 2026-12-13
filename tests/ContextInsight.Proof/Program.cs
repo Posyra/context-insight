@@ -1,6 +1,8 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -110,7 +112,41 @@ try
             footer.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => Expand(footer.Root));
             await Shot(host, extras, Path.Combine(output, $"surfaces-{tag}.png"));
             foreach (var item in keep) item.Dispose();
+            ring.Dispose();
+            footer.Dispose();
         }
+
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        var edgeCases = new StackPanel { Spacing = 12 };
+        var samples = new List<(RingView Ring, FooterView Footer, double Width)>();
+        var measured = snapshot.Window with { Used = 71_215, Capacity = 1_000_000, Input = 69_803, Output = 1412 };
+        foreach (var width in new double[] { 220, 254, 360, 792 })
+        {
+            var sample = new SessionEngine(settings, output);
+            sample.Preview(snapshot with { Window = measured, Reading = WindowReading.Resolve(analysis, measured) });
+            var flyout = new RingView(sample);
+            var details = new FooterView(sample, analysis.Steps[^1].NodeId);
+            var w = Math.Min(width, 380);
+            flyout.Root.Width = w;
+            details.Root.Width = width;
+            details.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => Expand(details.Root));
+            edgeCases.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Frame(flyout.Root), Frame(details.Root) } });
+            samples.Add((flyout, details, width));
+        }
+        await Shot(host, edgeCases, Path.Combine(output, "widths.png"), inspect: () =>
+        {
+            foreach (var (ring, footer, width) in samples)
+            {
+                var panel = footer.Root.GetVisualDescendants().OfType<Border>().SingleOrDefault(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.TurnDetail");
+                Check(panel is { IsEffectivelyVisible: true } && Math.Abs(panel.Bounds.Width - width) <= 1, $"expanded detail fills the {width}px message column");
+                var numbers = ring.Root.GetVisualDescendants().OfType<TextBlock>().Where(c => AutomationProperties.GetAutomationId(c)?.StartsWith("ContextInsight.Window") == true).ToArray();
+                var labels = numbers.Select(n => n.Text).ToArray();
+                Check(labels.Contains("71.2k") && labels.Contains("7.1%") && numbers.All(n => n.Padding.Right >= 3 &&
+                    n.TranslatePoint(new Point(n.Bounds.Width, 0), ring.Root) is { } point && point.X < ring.Root.Bounds.Width - 4),
+                    $"headline and percent retain complete text with trailing ink clearance at {ring.Root.Width}px");
+            }
+        });
+        foreach (var (ring, footer, _) in samples) { ring.Dispose(); footer.Dispose(); }
 
         if (args.Contains("--dashboard"))
         {
@@ -192,7 +228,7 @@ static void Expand(Control root)
         pill.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
 }
 
-static async Task Shot(IModTestContext host, Control content, string path, int extraMs = 0)
+static async Task Shot(IModTestContext host, Control content, string path, int extraMs = 0, Action? inspect = null)
 {
     var settleMs = ProofOptions.SettleMs + extraMs;
     var surface = new Border { Child = content, Padding = new Thickness(20) };
@@ -201,6 +237,7 @@ static async Task Shot(IModTestContext host, Control content, string path, int e
     window.Show();
     for (var i = 0; i < 24; i++) { await host.DrainUIAsync(); await Task.Delay(settleMs / 24); }
     window.UpdateLayout();
+    inspect?.Invoke();
     var size = new PixelSize(Math.Max(1, (int)Math.Ceiling(surface.Bounds.Width)), Math.Max(1, (int)Math.Ceiling(surface.Bounds.Height)));
     using var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
     bitmap.Render(surface);

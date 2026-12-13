@@ -97,6 +97,7 @@ internal static class Fmt
         if (fraction is null || !double.IsFinite(fraction.Value) || fraction < 0) return None;
         var p = fraction.Value * 100;
         if (p is > 0 and < 0.1) return "<0.1%";
+        if (digits == 0 && p is > 0 and < 1) return "<1%";
         return p.ToString(digits == 0 || p >= 99.95 ? "0" : "0.#", Inv) + "%";
     }
 

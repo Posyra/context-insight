@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -89,6 +90,7 @@ internal static class Anim
         private void Frame(TimeSpan now)
         {
             if (_stopped) return;
+            if (!Enabled) { Finish(); return; }
             _origin ??= now;
             var t = Math.Clamp((now - _origin.Value).TotalMilliseconds / ms, 0, 1);
             step(ease(t));
@@ -105,30 +107,34 @@ internal static class Anim
         public void Dispose() => _stopped = true;
     }
 
-    /// <summary>Opens or closes a region by animating its height, then returns it to automatic sizing.</summary>
+    private static readonly ConditionalWeakTable<Control, IDisposable> Reveals = new();
+
+    /// <summary>Disclosures animate only opacity and translation. Rapid reversals cancel prior completions.</summary>
     public static void Reveal(Control region, bool open, Action? done = null)
     {
-        if (!Enabled || !Anim.Live(region))
+        if (Reveals.TryGetValue(region, out var previous)) { previous.Dispose(); Reveals.Remove(region); }
+        if (!Enabled || !Live(region))
         {
-            region.IsVisible = open; region.Height = double.NaN; region.Opacity = 1; done?.Invoke();
+            region.IsVisible = open; region.Opacity = 1; region.RenderTransform = null;
+            done?.Invoke();
             return;
         }
-        region.ClipToBounds = true;
-        if (open)
+        var initial = region.IsVisible ? region.Opacity : 0;
+        var transform = new TranslateTransform();
+        region.RenderTransform = transform;
+        region.IsVisible = true;
+        region.Opacity = initial;
+        var motion = Run(region, open ? Standard : Quick, t =>
         {
-            region.IsVisible = true; region.Height = double.NaN;
-            region.Measure(new Size(region.Bounds.Width > 0 ? region.Bounds.Width : ((region.Parent as Control)?.Bounds.Width ?? 320), double.PositiveInfinity));
-            var target = region.DesiredSize.Height;
-            region.Height = 0; region.Opacity = 0;
-            Run(region, Standard + Math.Min(160, target / 4), t => { region.Height = target * t; region.Opacity = t; },
-                () => { region.Height = double.NaN; region.Opacity = 1; done?.Invoke(); }, EaseOutQuint);
-        }
-        else
+            region.Opacity = Lerp(initial, open ? 1 : 0, t);
+            transform.Y = (1 - region.Opacity) * -5;
+        }, () =>
         {
-            var from = region.Bounds.Height;
-            Run(region, Standard, t => { region.Height = from * (1 - t); region.Opacity = 1 - t; },
-                () => { region.IsVisible = false; region.Height = double.NaN; region.Opacity = 1; done?.Invoke(); });
-        }
+            region.IsVisible = open; region.Opacity = 1; region.RenderTransform = null;
+            Reveals.Remove(region);
+            done?.Invoke();
+        });
+        Reveals.Add(region, motion);
     }
 
     /// <summary>Counts a number towards its new value.</summary>
@@ -158,7 +164,7 @@ internal sealed class PageHost : Panel
         _current = next;
         if (!Anim.Enabled || !Anim.Live(this))
         {
-            Children.Clear(); next.Opacity = 1; next.RenderTransform = null; Children.Add(next);
+            Children.Clear(); next.IsHitTestVisible = true; next.Opacity = 1; next.RenderTransform = null; Children.Add(next);
             return;
         }
         if (old is not null)

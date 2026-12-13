@@ -84,55 +84,70 @@ internal static class Shared
     }
 }
 
-/// <summary>The current window at a glance: usage against capacity, the category bar and its legend.</summary>
+/// <summary>A shared, width-constrained reading used by the drawer and the composer flyout.</summary>
 internal sealed class ContextCard
 {
-    private readonly TextBlock _used = Num(Fmt.None, 24), _limit = Text(null, 11.5, K.Muted), _percent = Num(Fmt.None, 24), _foot = Text(null, 10.5, K.Muted, wrap: true);
+    private readonly TextBlock _used = Num(Fmt.None, 24).Named("WindowUsed");
+    private readonly TextBlock _percent = Num(Fmt.None, 23).Named("WindowPercent");
+    private readonly TextBlock _limit = Text(null, 11, K.Muted, wrap: true);
+    private readonly TextBlock _foot = Text(null, 11, K.Muted, wrap: true);
+    private readonly TextBlock _source = Text(null, 11, K.Muted, wrap: true);
     private readonly Border _badge = new();
     private readonly StackBar _bar = new(12);
     private readonly Border _legend = new();
-    private (Mix, long?, long?, int?, bool, string?)? _key;
+    private object? _key;
     private double _shownUsed, _shownPercent;
+    private IDisposable? _valueMotion, _ratioMotion;
     public Border Root { get; }
 
     public ContextCard(bool compact = false)
     {
-        _percent.HorizontalAlignment = HorizontalAlignment.Right;
-        _limit.Margin = new Thickness(0, 0, 0, 3); _limit.VerticalAlignment = VerticalAlignment.Bottom;
-        var caption = Text(Tr.Of("窗口占用", "of window"), 10.5, K.Muted).Right();
-        var head = Cols("Auto,*,Auto", 6, Col(0, Row(5, _used, _limit)), new Panel(), Col(0, _percent, caption));
-        var title = Header(TablerIconKind.Stack2, Tr.Of("当前上下文", "Current context"), _badge, Palette.Indigo);
-        Root = Card(Col(compact ? 8 : 10, title, head, _bar, _legend, _foot), compact ? 12 : 14);
+        _source.TextAlignment = TextAlignment.Right;
+        var head = new Grid { ColumnDefinitions = new("1.35*,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 6, RowSpacing = 1 };
+        head.Children.Add(FitNumber(_used).At(0));
+        head.Children.Add(FitNumber(_percent, true).At(1));
+        head.Children.Add(_limit.At(0, 1));
+        head.Children.Add(_source.At(1, 1));
+        var title = Header(TablerIconKind.Stack2, Tr.Of("当前上下文", "Context"), _badge, Palette.Indigo);
+        Root = Card(Col(compact ? 8 : 10, title, head, _bar, _legend, Rule(), _foot), compact ? 12 : 14).Named("ContextCard");
     }
 
     public void Update(SessionSnapshot s, int warningPercent)
     {
-        var w = s.Window; var mix = s.Analysis.Current;
-        var key = (mix, w.Used, w.Capacity, w.CompressionPercent, w.AwaitingMeasurement, w.Source);
-        if (_key == key) return;
+        var w = s.Window;
+        var reading = s.Reading;
+        var key = (reading, w.CompressionPercent, warningPercent, Palette.Accessible, Fmt.Compact, Tr.Chinese);
+        if (key.Equals(_key)) return;
         _key = key;
-        var estimate = mix.Total;
-        var used = w.AwaitingMeasurement || w.Used is null ? estimate : w.Used.Value;
-        var ratio = w.Capacity is > 0 ? (double)used / w.Capacity.Value : (double?)null;
-        Anim.Count(_used, _shownUsed, used, v => (w.Used is null || w.AwaitingMeasurement ? "≈" : string.Empty) + Fmt.Tokens((long)v));
+        var used = reading.Used;
+        var ratio = reading.Ratio;
+        var prefix = reading.IsReported ? string.Empty : "≈";
+        _valueMotion?.Dispose();
+        _ratioMotion?.Dispose();
+        _valueMotion = Anim.Count(_used, _shownUsed, used, v => prefix + Fmt.Tokens((long)v));
         _shownUsed = used;
-        _limit.Text = w.Capacity is > 0 ? $"/ {Fmt.Tokens(w.Capacity)} tokens" : "tokens";
-        Anim.Count(_percent, _shownPercent, ratio ?? 0, v => ratio is null ? Fmt.None : Fmt.Percent(v));
+        _limit.Text = reading.Capacity is > 0 ? $"/ {Fmt.Tokens(reading.Capacity)} tokens" : Tr.Of("窗口容量未知", "Unknown limit");
+        _ratioMotion = Anim.Count(_percent, _shownPercent, ratio ?? 0, v => ratio is null ? Fmt.None : Fmt.Percent(v));
         _shownPercent = ratio ?? 0;
+        _source.Text = Shared.ReadingSource(reading);
         var (label, color) = Shared.Pressure(s, warningPercent);
         _badge.Child = Chip(label, color, strong: true);
-        // The filled length follows the measured occupancy; the split inside it follows the estimate.
-        var scale = estimate > 0 ? (double)used / estimate : 1;
-        var threshold = w.CompressionPercent is { } p ? p / 100d : -1;
-        _bar.Set(Shared.Parts(mix, scale), w.Capacity ?? 0, threshold, threshold);
-        _legend.Child = Shared.Legend(mix);
-        var parts = new List<string> { Tr.Of($"估算合计 ≈{Fmt.Tokens(estimate)}", $"Estimated ≈{Fmt.Tokens(estimate)}") };
-        if (w.Used is { } actual && !w.AwaitingMeasurement) parts.Add(Tr.Of($"实测 {Fmt.Tokens(actual)}", $"measured {Fmt.Tokens(actual)}"));
-        if (ratio is { } r && threshold > 0 && w.Capacity is { } cap && r < threshold)
-            parts.Add(Tr.Of($"距自动压缩 {Fmt.Tokens((long)(cap * threshold) - used)}", $"{Fmt.Tokens((long)(cap * threshold) - used)} to compaction"));
-        if (w.MeasuredAt is { } at) parts.Add(Fmt.Clock(at));
+        var threshold = w.CompressionPercent is { } p && reading.Capacity is > 0 ? p / 100d : -1;
+        _bar.Set(Shared.Parts(reading.Parts), reading.Capacity ?? 0, threshold, threshold);
+        _legend.Child = Shared.Legend(reading.Parts);
+        var parts = new List<string>();
+        if (reading.IsReported)
+            parts.Add(Tr.Of($"下次输入 ≈{Fmt.Tokens(reading.NextEstimate)}", $"Next input ≈{Fmt.Tokens(reading.NextEstimate)}"));
+        if (threshold > 0 && reading.Capacity is { } cap)
+        {
+            var margin = (long)Math.Floor(cap * threshold) - used;
+            parts.Add(margin > 0 ? Tr.Of($"距压缩线 {Fmt.Tokens(margin)}", $"{Fmt.Tokens(margin)} to compaction") :
+                Tr.Of($"达到 {w.CompressionPercent}% 压缩线", $"At {w.CompressionPercent}% threshold"));
+        }
+        if (parts.Count == 0) parts.Add(Tr.Of("尚无模型窗口读数，按本地可见内容估算。", "Estimated from the visible prompt until usage is available."));
         _foot.Text = string.Join(" · ", parts);
-        _foot.Tip(Tr.Of("条形图按模型完整窗口绘制，斜线区为自动压缩预留；类别拆分为本地估算，填充长度取服务商实测。",
-            "The bar spans the whole model window; the hatched zone is reserved for automatic compaction. The split is a local estimate, the filled length is measured."));
+        _foot.Tip(Tr.Of("上次请求的输入与输出合计决定窗口占用。分类为估算，差额含请求封装、分词差异或无法直接测量的内容。下次输入会随新增内容变化。",
+            "The last input plus output sets occupancy. The split is estimated. Residuals can include framing, tokenizer differences and opaque content. The next input can change."));
+        _used.Tip($"{Fmt.Exact(used)} / {Fmt.Exact(reading.Capacity)} tokens");
     }
 }
