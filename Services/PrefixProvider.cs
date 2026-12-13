@@ -100,8 +100,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         if (captured.Source == PrefixSource.Live && _observed.TryGetValue(context.Data, out var observed))
             return await ProjectAsync(context, observed, captured, token).ConfigureAwait(false);
         if (captured.Source == PrefixSource.Observed) return captured;
-        if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data.Metadata.Id) is { } stored &&
-            (string.IsNullOrEmpty(captured.Model) || string.Equals(stored.Model, captured.Model, StringComparison.OrdinalIgnoreCase)))
+        if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data.Metadata.Id, captured.Model) is { } stored)
             return stored with { ContextLimit = captured.ContextLimit, MaxContextRounds = captured.MaxContextRounds, Format = captured.Format, WorkingDirectory = captured.WorkingDirectory };
         if (_prompts is null || captured.TemplateId is not { } id) return captured;
         try
@@ -225,7 +224,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         }
     }
 
-    private PrefixContent? ReadStored(Guid chat)
+    internal PrefixContent? ReadStored(Guid chat, string? model)
     {
         lock (_gate)
         {
@@ -238,7 +237,9 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                 command.Parameters.AddWithValue("$chat", chat.ToString("N"));
                 using var row = command.ExecuteReader();
                 if (!row.Read()) return null;
-                return new(PrefixSource.Stored, null, [], row.GetInt32(1), row.GetInt32(3), row.GetInt32(4), row.IsDBNull(0) ? null : row.GetString(0),
+                var storedModel = row.IsDBNull(0) ? null : row.GetString(0);
+                if (!string.IsNullOrEmpty(model) && !string.Equals(storedModel, model, StringComparison.OrdinalIgnoreCase)) return null;
+                return new(PrefixSource.Stored, null, [], row.GetInt32(1), row.GetInt32(3), row.GetInt32(4), storedModel,
                     Tr.Of("使用上次生成时保存的计数；提示词与工具正文不落盘，重新对话后可再次浏览。", "Using counts saved at the last generation. Prompt and tool text is never stored; it becomes browsable again after the next request."), SkillTokens: row.GetInt32(2));
             }
             catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidCastException) { return null; }

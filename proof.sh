@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Usage: ./proof.sh [--dashboard] [--integration] [--bundle]
+# Usage: ./proof.sh [--dashboard] [--integration] [--bundle] [--examples] [--english] [--replay]
 set -eu
 cd "$(dirname "$0")"
 if ! command -v dotnet >/dev/null 2>&1 && [ -x "$HOME/.dotnet/dotnet" ]; then

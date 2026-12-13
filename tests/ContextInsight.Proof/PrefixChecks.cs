@@ -65,6 +65,8 @@ internal static class PrefixChecks
         var reopened = await source.ResolveAsync(saved, PrefixContent.None, true, CancellationToken.None);
         check(reopened is { Source: PrefixSource.Stored, SystemTokens: 930, SkillTokens: 44, ToolTokens: 456, ToolCount: 12, SystemPrompt: null },
             "saved prefix round-trip preserves skill counts without retaining prompt text");
+        var switched = await source.ResolveAsync(saved, PrefixContent.None with { Model = Scenario.Other }, true, CancellationToken.None);
+        check(switched.Source == PrefixSource.Unavailable, "a stored prefix cannot cross a model change when replaying history");
         var bypassed = await source.ResolveAsync(saved, PrefixContent.None, false, CancellationToken.None);
         check(bypassed.Source == PrefixSource.Unavailable, "opting out bypasses saved prefix counts");
     }

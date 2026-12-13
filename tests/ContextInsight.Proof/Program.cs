@@ -18,8 +18,7 @@ using Posyra.ContextInsight.Tools;
 using Posyra.ContextInsight.Ui;
 using Posyra.ContextInsight.Views;
 
-// Usage: ContextInsight.Proof <output-directory> [--dashboard]
-// Runs logic checks against a synthetic conversation, then renders every surface to PNG in both themes.
+// Synthetic checks are the default. --replay reads only an explicitly supplied profile and never renders it.
 var output = Path.GetFullPath(args.Length > 0 ? args[0] : "proof-out");
 Directory.CreateDirectory(output);
 var profile = Directory.CreateTempSubdirectory("ci-proof-").FullName;
@@ -33,6 +32,11 @@ try
 {
     await ModTestHost.RunAsync(async host =>
     {
+        if (args.Contains("--replay"))
+        {
+            await Task.Run(() => ReplayChecks.RunAsync(host.Services, Check));
+            if (args.Length == 2) return;
+        }
         // PROOF_ANIM=1 keeps motion on and waits for it to settle, exercising every animated path.
         var animated = Environment.GetEnvironmentVariable("PROOF_ANIM") == "1";
         Anim.Enabled = animated;

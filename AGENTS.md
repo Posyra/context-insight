@@ -44,4 +44,5 @@ emoji type(模块): 具体变更内容
 
 - 构建用 `dotnet build ContextInsight.csproj -c Release -t:EverywherePack`，开发机也可使用 `./build.sh Release -t:EverywherePack`。以进程退出码和实际产物为准。
 - `tests/ContextInsight.Proof` 使用隔离宿主和合成数据。运行 `./proof.sh` 检查逻辑与渲染，打包后运行 `./proof.sh --dashboard --integration` 验证统计页面、窗口挂载与卸载。动画相关变更再用 `PROOF_ANIM=1` 检查。图像输出在 `proof-out/`，发布前检查浅色、深色和窄宽布局。
+- 可选回放只用于明确授权的数据集。令 `CONTEXT_INSIGHT_PROOF_DATA` 指向含 `db/` 的宿主数据目录，执行 `./proof.sh --replay` 可只读核对保留会话用量。可另设 `CONTEXT_INSIGHT_PREFIX_DATA` 指向含 `prefix-counts.db` 的目录。回放结果仅含汇总数字，不提交数据和日志。
 - 逻辑修改同时补充可复现的边界测试。核对每步明细之和、增量、压缩、缺失上报与多模型数据。导航变更验证首次显示、重复切换、失败提示和卸载恢复。文档变更核对命令、链接与打包内容。
