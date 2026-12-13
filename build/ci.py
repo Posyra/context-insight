@@ -1,0 +1,111 @@
+"""Build one universal ZIP and exercise those exact bytes in isolated desktop hosts."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import zipfile
+
+from .package import (DIST, PROJECT, archive_name, checksum_line, inspect_archive,
+                      read_version, sha256, verify_assets)
+
+HOST_VERSION = '1.0.0-canary.20261213.39'
+# Official Sylinko/Everywhere release digests. Verify before unpacking or loading the SDK references.
+HOSTS = {
+    'linux-x64': ('Linux-x64', 'tar.zst', 'd92f0d0ff9ba86315ae5efd5643da442057beb9435ba24b7292493b9bbfed12f'),
+    'osx-arm64': ('macOS-arm64', 'pkg', 'd9969f1ac7255fe1bdf9f8115fdbe310df3e9244e49cef901e4ddf0effc76ca4'),
+    'win-x64': ('Windows-x64', 'zip', '241e33bab578b49f1af8426b90c8c0ea53c4e2f1a0325aaa1a7e8c394a59f294'),
+}
+PROOF = Path('tests/ContextInsight.Proof')
+
+
+def runtime() -> str:
+    os_name = {'darwin': 'osx', 'linux': 'linux', 'win32': 'win'}[sys.platform]
+    arch = {'arm64': 'arm64', 'aarch64': 'arm64', 'x86_64': 'x64', 'amd64': 'x64'}[platform.machine().lower()]
+    return f'{os_name}-{arch}'
+
+
+def unpack_host(folder: Path, rid: str, archive: Path | None = None) -> Path:
+    label, suffix, expected = HOSTS[rid]
+    if archive is None:
+        name = f'Everywhere-{label}-v{HOST_VERSION}.{suffix}'
+        archive = folder / name
+        url = f'https://github.com/Sylinko/Everywhere/releases/download/v{HOST_VERSION}/{name}'
+        subprocess.run(['curl', '--proto', '=https', '--fail', '--location', '--silent', '--show-error',
+                        '--retry', '3', '--retry-all-errors', '--connect-timeout', '20', '--max-time', '480',
+                        '--output', str(archive), url], check=True)
+    if sha256(archive) != expected:
+        raise ValueError(f'EveryWhere {rid} host archive checksum mismatch')
+    root = folder / 'host'
+    if suffix == 'pkg':
+        subprocess.run(['pkgutil', '--expand-full', archive, root], check=True)
+    elif suffix == 'zip':
+        with zipfile.ZipFile(archive) as file:
+            file.extractall(root)
+    else:
+        root.mkdir()
+        subprocess.run(['tar', '--zstd', '-xf', archive, '-C', root], check=True)
+    descriptor, = root.rglob('mod-host.json')
+    info = json.loads(descriptor.read_bytes())
+    if info['hostVersion'] != HOST_VERSION or info['runtimeIdentifier'] != rid:
+        raise ValueError('Unexpected EveryWhere host version or platform')
+    return descriptor.parent
+
+
+def run(host: Path, candidate: str | None) -> None:
+    version = read_version()
+    folder = DIST / version
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    if os.getenv('GITHUB_SHA', revision) != revision:
+        raise ValueError('Checkout does not match this workflow run')
+    args = [f'-p:EverywhereHost={host.resolve()}', '-warnaserror', '--nologo']
+    proof = PROOF / 'ContextInsight.Proof.csproj'
+    subprocess.run(['dotnet', 'restore', proof, '--configfile', 'NuGet.Config', *args], check=True)
+    if candidate is None:
+        subprocess.run(['dotnet', 'build', PROJECT, '--no-restore', '-c', 'Release', '-t:EverywherePack', *args], check=True)
+        path = Path('bin/Release/net11.0') / archive_name(version)
+        candidate = inspect_archive(path, version, revision)
+        folder.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(path, folder / path.name)
+        (folder / f'{path.name}.sha256').write_bytes(checksum_line(path, candidate))
+    package, _ = verify_assets(folder, version, revision, candidate)
+    subprocess.run(['dotnet', 'build', proof, '--no-restore', '-c', 'Debug', *args], check=True)
+    env = dict(os.environ, CONTEXT_INSIGHT_PROOF_PACKAGE=str(package.resolve()))
+    # Automation uses only synthetic conversations, never a developer's local data or optional mod overrides.
+    for key in list(env):
+        if key.startswith('CONTEXT_INSIGHT_') and key != 'CONTEXT_INSIGHT_PROOF_PACKAGE':
+            del env[key]
+    switches = ['--dashboard', '--integration', '--bundle']
+    if sys.platform == 'win32':
+        switches.append('--english')
+    subprocess.run(['dotnet', PROOF / 'bin/Debug/net11.0/ContextInsight.Proof.dll', 'proof-out', *switches],
+                   env=env, check=True)
+    verify_assets(folder, version, revision, candidate)
+    print(f'Verified {package.name} on {runtime()} with EveryWhere {HOST_VERSION} (SHA-256 {candidate})')
+    if 'GITHUB_OUTPUT' in os.environ:
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+            print(f'digest={candidate}', file=output)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--host', type=Path, help='Use an existing host for local testing')
+    source.add_argument('--archive', type=Path, help='Use an already downloaded official host archive')
+    parser.add_argument('--verify', metavar='SHA256', help='Test the downloaded release candidate without repacking it')
+    options = parser.parse_args()
+    if options.host:
+        run(options.host, options.verify)
+        return
+    with TemporaryDirectory(prefix='everywhere-') as folder:
+        run(unpack_host(Path(folder), runtime(), options.archive), options.verify)
+
+
+if __name__ == '__main__':
+    main()

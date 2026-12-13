@@ -20,3 +20,6 @@ Everywhere.local.props
 .idea/
 .vs/
 .vscode/
+
+# Python release tooling
+__pycache__/
