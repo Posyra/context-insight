@@ -1,0 +1,175 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Everywhere.Modding.Testing;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Services;
+using Posyra.ContextInsight.Ui;
+using Posyra.ContextInsight.Ui.Charts;
+using Posyra.ContextInsight.Views;
+
+namespace Posyra.ContextInsight.Proof;
+
+internal static class DashboardChecks
+{
+    public static async Task RunAsync(IModTestContext host, DashboardFixture fixture, string output, Action<bool, string> check)
+    {
+        var store = fixture.Store;
+        var today = fixture.Today;
+        foreach (var range in Enum.GetValues<DashboardRange>())
+        {
+            var stats = await Task.Run(() => store.Read(new(range, null, today, 18), CancellationToken.None));
+            var tokens = DashboardPage.TrendSamples(stats, 0);
+            var calls = DashboardPage.TrendSamples(stats, 1);
+            var cost = DashboardPage.TrendSamples(stats, 2);
+            check(tokens.Length is > 0 and <= 62 && tokens.Length == calls.Length && tokens.Sum(s => s.Value ?? 0) == stats.Tokens &&
+                calls.Sum(s => s.Value ?? 0) == stats.Calls && Math.Abs(cost.Sum(s => s.Value ?? 0) - stats.Usd) < 0.00001,
+                $"{range} trend conserves input, output, requests and priced costs across {tokens.Length} intervals");
+        }
+        var options = new InsightSettings { DashboardRefreshSeconds = 0, DashboardPageSize = 12 };
+        await using var page = new DashboardPage(options, host.Services, CancellationToken.None, store);
+        var frame = new Border { Child = page }.Bind(Border.BackgroundProperty, "DialogBackgroundColor");
+        var window = new Window { Content = frame, Width = 1240, Height = 964 };
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        window.Show();
+        try
+        {
+            await UntilAsync(() => Find<FlowGrid>("SessionGrid")?.Children.Count == 12);
+            await SettleAsync(Anim.Enabled ? 1250 : 70);
+            var scroll = Find<ScrollViewer>("DashboardScroll")!;
+            var grid = Find<FlowGrid>("SessionGrid")!;
+            var sessions = Find<StackPanel>("Sessions")!;
+            var range = Find<Segmented>("Range")!;
+            var body = Find<StackPanel>("DashboardBody")!;
+            var calendar = Find<HeatmapChart>("Calendar")!;
+            CheckGeometry();
+            Save("dashboard-light");
+            var sort = Find<Segmented>("ChatSort")!;
+            sort.Select(1);
+            Click(Find<Button>("MoreChats")!);
+            check(grid.Children.Count == 24, "load more appends the configured page size");
+            var archived = Find<CheckBox>("Archived")!;
+            archived.IsChecked = true;
+            var search = Find<TextBox>("Search")!;
+            search.Text = "zz__nonexistent__zz";
+            await SettleAsync();
+            check(grid.Children.Count == 0, "search removes nonmatching conversations");
+            search.Text = "read_file";
+            await SettleAsync();
+            check(grid.Children.Count > 0, "text search includes tool names");
+            search.Text = null;
+            await SettleAsync();
+            KeyPress(Find<Border>("Rank.Model.0")!, Key.Enter);
+            await SettleAsync();
+            var clear = Find<Button>("ClearFilter");
+            check(clear is { IsEffectivelyVisible: true } && scroll.Offset.Y > 0 && grid.Children.Count > 0,
+                "ranking selection moves to matching conversations and exposes a clear action");
+            if (clear is not null) Click(clear);
+            await SettleAsync();
+            scroll.Offset = new Vector(0, sessions.TranslatePoint(default, body)!.Value.Y + body.Margin.Top - 12);
+            await SettleAsync(Anim.Enabled ? 1000 : 80);
+            Save("dashboard-sessions");
+            scroll.Offset = default;
+            Find<Segmented>("TrendMetric")!.Select(2);
+            Find<Segmented>("CalendarMetric")!.Select(1);
+            KeyPress(calendar, Key.Left);
+            KeyPress(calendar, Key.Enter);
+            await UntilAsync(() => Find<Button>("ClearDay")!.IsVisible);
+            var dayStats = await Task.Run(() => store.Read(new(DashboardRange.Month, today.AddDays(-7), today, 18), CancellationToken.None));
+            check(Find<Button>("ClearDay")!.IsVisible && grid.Children.Count == Math.Min(dayStats.Chats.Length, options.DashboardPageSize) &&
+                grid.Children.All(c => dayStats.Chats.Any(chat => AutomationProperties.GetAutomationId(c) == $"ContextInsight.Chat.{chat.Id:N}")),
+                "calendar keyboard selection applies a one-day filter");
+            options.ShowHeatmap = false;
+            options.ShowCostEstimates = false;
+            await SettleAsync();
+            check(!calendar.IsEffectivelyVisible && Find<Button>("ClearDay")!.IsEffectivelyVisible && Find<Segmented>("TrendMetric")!.Selected == 0,
+                "day filter survives hiding the calendar and an unavailable cost metric falls back to tokens");
+            Click(Find<Button>("ClearDay")!);
+            options.ShowCostEstimates = true;
+            options.ShowHeatmap = true;
+            range.Select(3);
+            range.Select(0);
+            range.Select(1);
+            await UntilAsync(() => Find<TextBlock>("Period")?.Text == $"{today.AddDays(-6):yyyy.MM.dd}  —  {today:yyyy.MM.dd}");
+            check(!Find<Button>("ClearDay")!.IsVisible && range.Selected == 1 && options.DashboardDefaultRange == DashboardRange.Week,
+                "the newest range wins during rapid calendar and range changes");
+            options.HeatmapWeeks = 52;
+            await SettleAsync(Anim.Enabled ? 1250 : 170);
+            foreach (var width in new[] { 352, 605, 792, 912, 1024, 1680 })
+            {
+                await ResizeAsync(width);
+                CheckGeometry();
+                if (width == 352) Save("dashboard-narrow");
+            }
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
+            options.HeatmapWeeks = 20;
+            range.Select(2);
+            await ResizeAsync(1380);
+            await SettleAsync(Anim.Enabled ? 1400 : 230);
+            Save("dashboard-dark");
+            options.ShowSessions = options.ShowHomeActions = options.ShowUsageTrend = options.ShowHeatmap = options.ShowDashboardKpis =
+                options.ShowReliability = options.ShowBreakdowns = options.ShowRankings = false;
+            await SettleAsync();
+            check(!sessions.IsEffectivelyVisible && !Find<Control>("Overview")!.IsEffectivelyVisible &&
+                !Find<Button>("StartChat")!.IsEffectivelyVisible && Find<Button>("Reload")!.IsEffectivelyVisible &&
+                Find<TextBlock>("DashboardStatus")!.IsEffectivelyVisible, "hiding all sections leaves a recoverable dashboard");
+            options.ShowSessions = true;
+            await SettleAsync();
+            check(sessions.IsEffectivelyVisible && !Find<TextBlock>("DashboardStatus")!.IsEffectivelyVisible,
+                "restoring a section clears the hidden-sections notice");
+            Click(Find<Button>("Reload")!);
+
+            void CheckGeometry()
+            {
+                var items = page.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible &&
+                    (c is Button or TextBox or Segmented or UsageTrend or HeatmapChart or FlowGrid or AdaptivePair || c is TextBlock { Text: { Length: > 0 } })).ToArray();
+                var overflow = items.Where(c => c.TranslatePoint(default, page) is { X: < -0.6 } ||
+                    c.TranslatePoint(new(c.Bounds.Width, 0), page) is { } p && p.X > page.Bounds.Width + 0.6).ToList();
+                var last = grid.Children.Last();
+                check(overflow.Count == 0 && Math.Abs(body.Bounds.Width + body.Margin.Left + body.Margin.Right - scroll.Viewport.Width) < 2 &&
+                    last.Bounds.Width > 200 && grid.Children.All(c => c.Bounds.Right <= grid.Bounds.Width + 1) && scroll.Extent.Width <= scroll.Viewport.Width + 1,
+                    $"dashboard fits {page.Bounds.Width:0}px, {items.Length} controls, {overflow.Count} outside edges");
+                foreach (var control in overflow.Take(4)) Console.WriteLine($"      {control.GetType().Name} {control.Bounds} {(control as TextBlock)?.Text}");
+            }
+        }
+        finally
+        {
+            window.Close();
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        }
+
+        T? Find<T>(string id) where T : Control => page.GetVisualDescendants().OfType<T>().FirstOrDefault(x => AutomationProperties.GetAutomationId(x) == "ContextInsight." + id);
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static void KeyPress(Control control, Key key) => control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+        async Task ResizeAsync(int width)
+        {
+            window.Width = width;
+            window.PlatformImpl!.Resize(new Size(width, 964), WindowResizeReason.User);
+            await SettleAsync(100);
+        }
+        async Task UntilAsync(Func<bool> ok)
+        {
+            for (var n = 0; n < 160 && !ok(); n++) await SettleAsync(25);
+            if (!ok()) throw new TimeoutException($"Dashboard failed to settle. {Find<TextBlock>("DashboardStatus")?.Text}");
+        }
+        async Task SettleAsync(int ms = 50)
+        {
+            var count = Math.Max(1, ms / 25);
+            for (var n = 0; n < count; n++) { await host.DrainUIAsync(); await Task.Delay(ms / count); }
+            window.UpdateLayout();
+        }
+        void Save(string name)
+        {
+            var size = new PixelSize((int)frame.Bounds.Width, (int)frame.Bounds.Height);
+            using var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
+            bitmap.Render(frame);
+            bitmap.Save(Path.Combine(output, $"{name}.png"), PngBitmapEncoderOptions.Default);
+            Console.WriteLine($"SHOT  {name}.png {size}");
+        }
+    }
+}

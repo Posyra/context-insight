@@ -83,6 +83,19 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
     private SessionPricing? _prices;
     private DateTime _priceStamp;
 
+    public DashboardStamp Stamp()
+    {
+        static (long Modified, long Length) FileStamp(string path)
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? (info.LastWriteTimeUtc.Ticks, info.Length) : default;
+        }
+        var stats = Path.Combine(databaseDirectory, "statistics.db");
+        var chats = Path.Combine(databaseDirectory, "chat-v2.db");
+        return new(FileStamp(stats), FileStamp(stats + "-wal"), FileStamp(chats), FileStamp(chats + "-wal"),
+            FileStamp(Path.Combine(cacheDirectory, "models-dev.json")));
+    }
+
     public static string PurposeLabel(string key) => key switch
     {
         "chat" => Tr.Of("对话回复", "Chat replies"), "continue" => Tr.Of("继续回复", "Continued replies"),

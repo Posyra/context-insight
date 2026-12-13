@@ -1,0 +1,213 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Services;
+using Posyra.ContextInsight.Ui;
+using Posyra.ContextInsight.Ui.Charts;
+using Microsoft.Extensions.Logging;
+using Tabler.Avalonia;
+using static Posyra.ContextInsight.Ui.Kit;
+
+namespace Posyra.ContextInsight.Views;
+
+internal sealed partial class DashboardPage
+{
+    private readonly StackPanel _sessionSection = Col(12);
+    private readonly TextBlock _sessionCount = Text(null, 12, K.Muted);
+    private readonly TextBox _search = new()
+    {
+        PlaceholderText = Tr.Of("搜索标题、模型或工具", "Search chats, models or tools"),
+        FontSize = 12.5, Padding = new Thickness(11, 5), MinHeight = 32, MinWidth = 0
+    };
+    private readonly CheckBox _archived = new() { Content = Tr.Of("含归档", "Archived"), FontSize = 12 };
+    private readonly CheckBox _pinned = new() { Content = Tr.Of("已置顶", "Pinned"), FontSize = 12 };
+    private readonly CheckBox _failed = new() { Content = Tr.Of("有失败", "Failures"), FontSize = 12 };
+    private readonly Border _filterLabel = new() { IsVisible = false }, _sortSlot = new();
+    private readonly FlowGrid _sessions = new() { MinColumnWidth = 302, Gap = 12, MaxColumns = 5 };
+    private readonly Border _sessionTail = new();
+    private BucketFilter? _filter;
+    private bool? _sortAllowsCost, _archivedDefault;
+    private int _shown, _pageSize, _sortIndex;
+
+    private Control SessionSection()
+    {
+        _sessionSection.Named("Sessions");
+        _sessionSection.Margin = new Thickness(0, 6, 0, 0);
+        _search.Named("Search");
+        _search.TextChanged += (_, _) => Refine();
+        _archived.Named("Archived");
+        _pinned.Named("Pinned");
+        _failed.Named("Failures");
+        _archived.IsCheckedChanged += (_, _) => Refine();
+        _pinned.IsCheckedChanged += (_, _) => Refine();
+        _failed.IsCheckedChanged += (_, _) => Refine();
+        var flags = Wrap(13, _archived, _pinned, _failed);
+        var title = Row(9, Text(Tr.Of("会话", "Chats"), 18, K.Ink, FontWeight.SemiBold), _sessionCount);
+        var primary = new AdaptivePair(title, _search, 400, 0.32, 8);
+        var secondary = new AdaptivePair(flags, _sortSlot, 478, 0.49, 8);
+        _sessionSection.Children.AddRange([new AdaptivePair(primary, secondary, 920, 0.42), _filterLabel,
+            _sessions.Named("SessionGrid"), _sessionTail]);
+        return _sessionSection;
+    }
+
+    private void UpdateSessionOptions()
+    {
+        if (_pageSize != _settings.DashboardPageSize) _shown = _pageSize = _settings.DashboardPageSize;
+        if (_archivedDefault != _settings.IncludeArchived)
+        {
+            _archivedDefault = _settings.IncludeArchived;
+            _archived.IsChecked = _settings.IncludeArchived;
+        }
+        if (_sortAllowsCost == _settings.ShowCostEstimates) return;
+        _sortAllowsCost = _settings.ShowCostEstimates;
+        var choices = new List<string> { Tr.Of("最近", "Recent"), Tr.Of("用量", "Tokens"), Tr.Of("窗口", "Window") };
+        if (_settings.ShowCostEstimates) choices.Add(Tr.Of("费用", "Cost"));
+        if (_sortIndex >= choices.Count) _sortIndex = 0;
+        var sort = new Segmented(choices, _sortIndex, stretch: true, fontSize: 11.5).Named("ChatSort");
+        sort.Changed += i => { _sortIndex = i; Refine(); };
+        _sortSlot.Child = sort;
+    }
+
+    private void Refine()
+    {
+        _shown = _pageSize;
+        if (_hasResult && !_isDisposed && _settings.ShowSessions) RenderSessions(false);
+    }
+
+    private void ResetFilter()
+    {
+        _shown = _pageSize;
+        _filter = null;
+        _filterLabel.IsVisible = false;
+        _filterLabel.Child = null;
+    }
+
+    private void FilterBy(BucketFilter filter)
+    {
+        _filter = filter;
+        var clear = IconButton(TablerIconKind.X, Tr.Of("清除筛选", "Clear filter"), 14).Named("ClearFilter");
+        clear.Click += (_, _) => { ResetFilter(); Refine(); };
+        _filterLabel.Child = Cols("Auto,*,Auto", 7, Kit.Icon(TablerIconKind.Search, 15, K.Accent),
+            Text(Tr.Of($"关联会话 · {filter.Label}", $"Chats matching {filter.Label}"), 12, K.Ink, FontWeight.Medium).Tip(filter.Label), clear);
+        _filterLabel.IsVisible = true;
+        Refine();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isAttached || _isDisposed || !_sessionSection.IsVisible) return;
+            if (_sessionSection.TranslatePoint(default, _body) is { } at)
+                _scroll.Offset = new Vector(0, Math.Max(0, at.Y + _body.Margin.Top - 12));
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void RenderSessions(bool initial)
+    {
+        IEnumerable<GlobalChat> chats = _stats.Chats;
+        if (_archived.IsChecked != true) chats = chats.Where(c => !c.Archived);
+        if (_pinned.IsChecked == true) chats = chats.Where(c => c.Pinned);
+        if (_failed.IsChecked == true) chats = chats.Where(c => c.Failures > 0);
+        if (_filter is { } rule)
+            chats = chats.Where(c => rule.Group switch
+            {
+                Group.Model => c.Models.Contains(rule.Key), Group.Purpose => c.Purposes.Contains(rule.Key), _ => c.ToolNames.Contains(rule.Key)
+            });
+        if (_search.Text?.Trim() is { Length: > 0 } q)
+        {
+            bool Matches(string text) => text.Contains(q, StringComparison.OrdinalIgnoreCase);
+            chats = chats.Where(c => Matches(c.Title) || c.Models.Any(Matches) || c.ToolNames.Any(Matches));
+        }
+        chats = _sortIndex switch
+        {
+            1 => chats.OrderByDescending(c => c.Tokens), 2 => chats.OrderByDescending(c => c.LastWindow),
+            3 => chats.OrderByDescending(c => c.Priced > 0).ThenByDescending(c => c.Usd), _ => chats
+        };
+        var all = chats.ToArray();
+        _sessionCount.Text = $"{all.Length} / {_stats.Chats.Length}";
+        _sessionCount.Tip(Tr.Of("符合条件的会话 / 此时段内仍保留的会话", "Matching chats / retained chats active in the period"));
+        _sessions.Children.Clear();
+        _sessionTail.Child = null;
+        foreach (var chat in all.Take(_shown))
+        {
+            var card = SessionCard(chat);
+            var index = _sessions.Children.Count;
+            _sessions.Children.Add(initial && index < 5 ? card.Enter(4 + index) : card);
+        }
+        if (all.Length > _shown)
+        {
+            var more = Action(Tr.Of($"加载更多 · 剩余 {all.Length - _shown} 个会话", $"Show more · {all.Length - _shown} remaining"), "Secondary",
+                TablerIconKind.ChevronDown).Named("MoreChats");
+            more.HorizontalAlignment = HorizontalAlignment.Center;
+            more.Click += (_, _) => { _shown += _pageSize; RenderSessions(false); };
+            _sessionTail.Child = more;
+        }
+        else if (all.Length == 0)
+            _sessionTail.Child = Empty(TablerIconKind.MessageCircle, Tr.Of("未找到会话", "No matching chats"),
+                Tr.Of("更换日期范围、清除筛选或勾选含归档。", "Change the date range, clear filters or include archived chats."));
+        _sessionTail.IsVisible = _sessionTail.Child is not null;
+    }
+
+    private Button SessionCard(GlobalChat chat)
+    {
+        var ring = new DonutChart(72) { Thickness = 0.15, VerticalAlignment = VerticalAlignment.Center };
+        ring.Set(TokenSlices(chat.Input, chat.Cached, chat.Output, chat.Reasoning), Fmt.Tokens(chat.Tokens, true), Tr.Of("总用量", "tokens"));
+        var title = Text(chat.Title, 14, K.Ink, FontWeight.SemiBold);
+        var when = chat.LastAt > 0 ? Fmt.Ago(new DateTimeOffset(chat.LastAt, TimeSpan.Zero)) : Fmt.None;
+        var model = chat.Model ?? chat.Models.Order(StringComparer.Ordinal).FirstOrDefault();
+        var metadata = Wrap(4, chat.Pinned ? Chip(Tr.Of("置顶", "Pinned"), Palette.Amber) : null,
+            chat.Archived ? Chip(Tr.Of("归档", "Archived"), Palette.Slate) : null,
+            chat.SubagentCalls > 0 ? Chip(Tr.Of("子代理", "Agents"), Palette.Indigo) : null,
+            chat.Failures > 0 ? Chip($"{chat.Failures}", Palette.Red, TablerIconKind.AlertTriangle) : null);
+        var models = model is null ? Text(Fmt.None, 11.5, K.Muted) : Text(model + (chat.Models.Count > 1 ? $"  +{chat.Models.Count - 1}" : string.Empty), 11.5, K.Muted);
+        models.FontFamily = MonoFont;
+        models.Tip(string.Join("\n", chat.Models.Order(StringComparer.Ordinal)));
+        var facts = Col(0, Pair(Tr.Of("最近窗口", "Last window"), Fmt.Tokens(chat.LastWindow > 0 ? chat.LastWindow : null),
+            Tr.Of("此时段内最后一次成功的对话请求，上报的输入加输出。", "Reported input plus output of the last successful chat request in this period.")),
+            Pair(Tr.Of("轮次 / 请求", "Turns / calls"), $"{Fmt.Tokens(chat.Turns)} / {Fmt.Tokens(chat.Calls)}"));
+        if (_settings.ShowCache) facts.Children.Add(Pair(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Input > 0 && chat.Cached > 0 ? (double)chat.Cached / chat.Input : null)));
+        if (_settings.ShowCostEstimates) facts.Children.Add(Pair(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(chat.Priced > 0 ? chat.Usd : null), PriceCoverage(chat.Priced, chat.Calls)));
+        var body = Col(8, Cols("*,Auto", 8, title, Text(when, 11, K.Muted)), Cols("*,Auto", 6, models, metadata),
+            Cols("Auto,*", 14, ring, facts));
+        var note = Text(null, 11.5, K.Muted, wrap: true);
+        note.IsVisible = false;
+        body.Children.Add(note);
+        var card = new Button
+        {
+            Content = body, Padding = new Thickness(15), CornerRadius = new CornerRadius(14),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            BorderThickness = new Thickness(1), Cursor = new Cursor(StandardCursorType.Hand)
+        };
+        card.Classes.Add("Ghost");
+        card.Bind(Button.BackgroundProperty, K.Card).Bind(Button.BorderBrushProperty, K.Line60);
+        card.Named($"Chat.{chat.Id:N}");
+        AutomationProperties.SetName(card, Tr.Of($"打开会话 {chat.Title}", $"Open chat {chat.Title}"));
+        card.Click += async (_, _) =>
+        {
+            if (_isDisposed || !card.IsEnabled) return;
+            card.IsEnabled = false;
+            note.Text = Tr.Of("正在打开会话…", "Opening chat…");
+            note.IsVisible = true;
+            try
+            {
+                note.Text = await _navigator.OpenAsync(chat.Id) switch
+                {
+                    ChatOpenResult.Missing => Tr.Of("本机已没有这条会话，仅保留用量统计。", "Only usage records remain on this device."),
+                    ChatOpenResult.Failed => Tr.Of("加载会话失败，请重试。", "Could not load this chat. Try again."),
+                    _ => null
+                };
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                _logger?.LogWarning("Chat navigation failed ({ErrorType}).", error.GetType().Name);
+                note.Text = Tr.Of("无法打开会话，请刷新后重试。", "Could not open the chat. Refresh and try again.");
+            }
+            finally { card.IsEnabled = true; note.IsVisible = !string.IsNullOrEmpty(note.Text); }
+        };
+        return card.Tip(Tr.Of($"打开会话 · {chat.Title}", $"Open chat · {chat.Title}"));
+    }
+}

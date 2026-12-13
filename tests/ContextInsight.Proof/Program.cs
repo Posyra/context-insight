@@ -161,12 +161,7 @@ try
                 Check(sample.Notice is null && sample.Models.Sum(b => b.Tokens) == sample.Tokens && sample.Purposes.Sum(b => b.Calls) == sample.Calls,
                     $"read-only local cross-check: {sample.Calls} requests, {sample.Tokens} tokens, {sample.ToolCalls} tools, {sample.Chats.Length} retained chats");
             }
-            DashboardPage.DatabaseDirectoryOverride = Path.Combine(realData, "db");
-            DashboardPage.CacheDirectoryOverride = Path.Combine(realData, "cache");
-            Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
-            var page = new DashboardPage(settings, host.Services, CancellationToken.None) { Width = 1240, Height = 1040 };
-            await Shot(host, page, Path.Combine(output, "dashboard-light.png"), 1500);
-            page.Dispose();
+            await DashboardChecks.RunAsync(host, dashboardFixture, output, Check);
         }
 
         if (args.Contains("--integration"))

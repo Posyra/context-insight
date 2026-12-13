@@ -1,184 +1,143 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Input;
 using Avalonia.Media;
 using Posyra.ContextInsight.Core;
 
 namespace Posyra.ContextInsight.Ui.Charts;
 
-/// <summary>A week-by-weekday activity grid. Deeper colour means more activity; columns fade in from the oldest week.</summary>
+/// <summary>Seven rows, with each local day selectable by pointer or keyboard.</summary>
 internal sealed class HeatmapChart : ChartBase
 {
-    private Dictionary<DateOnly, double> _values = [];
-    private DateOnly _end = DateOnly.FromDateTime(DateTime.Today);
-    private int _weeks = 13;
-    private double _max;
-    private DateOnly? _hover, _picked;
     public Func<DateOnly, double, string>? TipOf { get; set; }
     public event Action<DateOnly?>? Picked;
+    private IReadOnlyDictionary<DateOnly, double> _values = new Dictionary<DateOnly, double>();
+    private DateOnly _end = DateOnly.FromDateTime(DateTime.Today);
+    private int _weeks = 18;
+    private double _max;
+    private DateOnly? _hover, _picked;
+    private const double Left = 29, Top = 23;
+    private DateOnly FirstMonday => _end.AddDays(-Weekday(_end) - 7 * (_weeks - 1));
+    private double PitchX => Math.Max(1, (Bounds.Width - Left - 3) / _weeks);
+    private double PitchY => Math.Max(1, (Bounds.Height - Top - 3) / 7);
 
-    public HeatmapChart() { MinHeight = 118; Cursor = new Cursor(StandardCursorType.Hand); }
-
-    public void Set(IReadOnlyDictionary<DateOnly, double> values, DateOnly end, int weeks)
+    public HeatmapChart()
     {
-        _values = new(values); _end = end; _weeks = Math.Clamp(weeks, 4, 53);
-        _max = _values.Count > 0 ? _values.Values.Max() : 0;
-        Play(Anim.Chart + 200);
+        Height = 166;
+        ClipToBounds = true;
+        Focusable = true;
+        Cursor = new Cursor(StandardCursorType.Hand);
+        LostFocus += (_, _) => SetHover(null);
+        AutomationProperties.SetName(this, Tr.Of("活跃日历，方向键选择日期，回车筛选", "Activity calendar. Use arrow keys and Enter to select a day."));
     }
 
-    public void ClearPick() { _picked = null; InvalidateVisual(); }
+    public void Set(IReadOnlyDictionary<DateOnly, double> values, DateOnly end, int weeks, DateOnly? picked = null)
+    {
+        _end = end;
+        _weeks = Math.Clamp(weeks, 4, 52);
+        _picked = picked;
+        _values = values;
+        _max = values.Where(p => p.Key >= FirstMonday && p.Key <= end).Select(p => p.Value).DefaultIfEmpty().Max();
+        Play(Anim.Chart + 120);
+    }
 
     private static int Weekday(DateOnly day) => ((int)day.DayOfWeek + 6) % 7;
-    private DateOnly FirstMonday => _end.AddDays(-Weekday(_end) - 7 * (_weeks - 1));
-
-    private (double Cell, double Gap, double Left, double Top) Layout()
-    {
-        const double left = 30, top = 16;
-        var gap = 3d;
-        var cell = Math.Clamp(Math.Min((Bounds.Width - left) / _weeks - gap, (Bounds.Height - top) / 7 - gap), 6, 18);
-        var used = _weeks * (cell + gap);
-        return (cell, gap, left + Math.Max(0, (Bounds.Width - left - used) / 2), top);
-    }
 
     public override void Render(DrawingContext context)
     {
+        if (Bounds.Width < 70 || Bounds.Height < 70) return;
         context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
-        if (Bounds.Width < 60) return;
-        var (cell, gap, left, top) = Layout();
+        var xStep = PitchX;
+        var yStep = PitchY;
+        var gap = Math.Min(3.8, Math.Min(xStep, yStep) * 0.21);
         var first = FirstMonday;
+        var accent = Palette.Accessible ? Palette.Blue : Palette.Teal;
         string[] names = Tr.Chinese ? ["一", "", "三", "", "五", "", "日"] : ["Mon", "", "Wed", "", "Fri", "", "Sun"];
         for (var r = 0; r < 7; r++)
-            if (names[r].Length > 0)
-            {
-                var text = Label(names[r], 9, Dim);
-                context.DrawText(text, new Point(left - text.Width - 6, top + r * (cell + gap) + (cell - text.Height) / 2));
-            }
-        var month = -1;
+        {
+            if (names[r].Length == 0) continue;
+            var text = Label(names[r], 10, Dim);
+            context.DrawText(text, new Point(Left - text.Width - 7, Top + r * yStep + (yStep - gap - text.Height) / 2));
+        }
+        var nextLabel = 0d;
         for (var w = 0; w < _weeks; w++)
         {
             var monday = first.AddDays(w * 7);
-            var alpha = Math.Clamp(T * 1.8 - 0.8 * w / Math.Max(1, _weeks - 1), 0, 1);
-            if (monday.Month != month && monday.Day <= 7)
+            var x = Left + w * xStep;
+            var alpha = Math.Clamp(T * 1.65 - 0.65 * w / Math.Max(1, _weeks - 1), 0, 1);
+            if ((w == 0 || monday.Day <= 7) && x >= nextLabel)
             {
-                month = monday.Month;
-                var text = Label(Tr.Chinese ? $"{month}月" : monday.ToString("MMM"), 9, Dim);
-                context.DrawText(text, new Point(left + w * (cell + gap), 1));
+                var label = Label(Tr.Chinese ? $"{monday.Month}月" : monday.ToString("MMM"), 10, Dim);
+                if (x + label.Width < Bounds.Width - 2) context.DrawText(label, new Point(x, 2));
+                nextLabel = x + label.Width + 9;
             }
             for (var r = 0; r < 7; r++)
             {
                 var day = monday.AddDays(r);
                 if (day > _end) break;
-                var rect = new Rect(left + w * (cell + gap), top + r * (cell + gap), cell, cell);
+                var rect = new Rect(x, Top + r * yStep, xStep - gap, yStep - gap);
                 var value = _values.GetValueOrDefault(day);
-                var level = value <= 0 || _max <= 0 ? 0 : Math.Clamp((int)Math.Ceiling(Math.Sqrt(value / _max) * 4), 1, 4);
-                var color = level == 0 ? Palette.Fade(Line, 0.55) : Palette.Fade(Accent, 0.22 + 0.195 * level);
-                context.FillRectangle(Palette.Solid(Palette.Fade(color, alpha)), rect, 3.5f);
-                if (day == _picked) context.DrawRectangle(null, new Pen(Palette.Solid(Ink), 1.5), rect.Inflate(1), 4, 4);
-                else if (day == _hover) context.DrawRectangle(null, new Pen(Palette.Solid(Palette.Fade(Ink, 0.5)), 1), rect.Inflate(0.5), 4, 4);
+                var fraction = value <= 0 || _max <= 0 ? 0 : Math.Sqrt(value / _max);
+                var color = fraction <= 0 ? Palette.Fade(Line, 0.5) : Palette.Fade(accent, 0.14 + 0.86 * fraction);
+                var radius = (float)Math.Min(4, Math.Min(rect.Width, rect.Height) * 0.26);
+                context.FillRectangle(Palette.Solid(Palette.Fade(color, alpha)), rect, radius);
+                if (day == _picked || day == _hover || day == _end)
+                {
+                    var stroke = day == _picked ? Ink : day == _hover ? Palette.Fade(Ink, 0.7) : Palette.Fade(accent, 0.85);
+                    context.DrawRectangle(null, new Pen(Palette.Solid(stroke), day == _picked ? 1.75 : 1), rect.Inflate(Math.Min(1, gap / 3)), radius, radius);
+                }
             }
         }
     }
 
     private DateOnly? DayAt(Point p)
     {
-        var (cell, gap, left, top) = Layout();
-        var w = (int)Math.Floor((p.X - left) / (cell + gap)); var r = (int)Math.Floor((p.Y - top) / (cell + gap));
+        var w = (int)Math.Floor((p.X - Left) / PitchX);
+        var r = (int)Math.Floor((p.Y - Top) / PitchY);
         if (w < 0 || w >= _weeks || r is < 0 or > 6) return null;
         var day = FirstMonday.AddDays(w * 7 + r);
         return day <= _end ? day : null;
     }
 
-    protected override void Hover(Point? at)
+    private void SetHover(DateOnly? day)
     {
-        var day = at is { } p ? DayAt(p) : null;
-        if (day != _hover) { _hover = day; InvalidateVisual(); }
+        if (day == _hover) return;
+        _hover = day;
+        InvalidateVisual();
         Tip(day is { } d ? TipOf?.Invoke(d, _values.GetValueOrDefault(d)) ?? d.ToString("yyyy-MM-dd") : null);
     }
+
+    private void Pick(DateOnly? day)
+    {
+        _picked = day == _picked ? null : day;
+        InvalidateVisual();
+        Picked?.Invoke(_picked);
+    }
+
+    protected override void Hover(Point? at) => SetHover(at is { } p ? DayAt(p) : null);
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (DayAt(e.GetPosition(this)) is not { } day) return;
-        _picked = _picked == day ? null : day;
-        InvalidateVisual();
-        Picked?.Invoke(_picked);
-    }
-}
-
-/// <summary>Paired bars per label on two independent axes, such as tokens and cost per day.</summary>
-internal sealed class BarsChart : ChartBase
-{
-    public readonly record struct Column(string Label, double A, double? B, string? Tip = null);
-    private Column[] _columns = [];
-    private int _hover = -1;
-    public Color ColorA { get; set; } = Palette.Blue;
-    public Color ColorB { get; set; } = Palette.Green;
-    public Func<double, string> FormatA { get; set; } = v => Fmt.Tokens((long)v, true);
-    public Func<double, string> FormatB { get; set; } = v => Fmt.Usd(v);
-
-    public BarsChart() { MinHeight = 120; }
-
-    public void Set(IReadOnlyList<Column> columns)
-    {
-        _columns = [.. columns];
-        Play(Anim.Chart + 120);
+        if (e.InitialPressMouseButton == MouseButton.Left && DayAt(e.GetPosition(this)) is { } day) Pick(day);
     }
 
-    public override void Render(DrawingContext context)
+    protected override void OnKeyDown(KeyEventArgs e)
     {
-        context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
-        if (_columns.Length == 0 || Bounds.Width < 60) return;
-        var hasB = _columns.Any(c => c.B is > 0);
-        var plot = new Rect(38, 14, Math.Max(1, Bounds.Width - 38 - (hasB ? 44 : 6)), Math.Max(1, Bounds.Height - 14 - 18));
-        var maxA = Math.Max(1e-9, _columns.Max(c => c.A)); var maxB = Math.Max(1e-9, _columns.Max(c => c.B ?? 0));
-        var grid = new Pen(Palette.Solid(Palette.Fade(Line, 0.7)), 1, new DashStyle([3, 3], 0));
-        for (var k = 0; k <= 4; k++)
+        base.OnKeyDown(e);
+        var day = _hover ?? _picked ?? _end;
+        switch (e.Key)
         {
-            var y = Math.Round(plot.Bottom - plot.Height * k / 4) + 0.5;
-            context.DrawLine(k == 0 ? new Pen(Palette.Solid(Line), 1) : grid, new Point(plot.X, y), new Point(plot.Right, y));
-            var a = Label(FormatA(maxA * k / 4), 9.5, Dim);
-            context.DrawText(a, new Point(plot.X - a.Width - 5, y - a.Height / 2));
-            if (!hasB) continue;
-            var b = Label(FormatB(maxB * k / 4), 9.5, Dim);
-            context.DrawText(b, new Point(plot.Right + 5, y - b.Height / 2));
+            case Key.Left: day = day.AddDays(-7); break;
+            case Key.Right: day = day.AddDays(7); break;
+            case Key.Up: day = day.AddDays(-1); break;
+            case Key.Down: day = day.AddDays(1); break;
+            case Key.Enter or Key.Space: Pick(day); e.Handled = true; return;
+            case Key.Escape: Pick(null); e.Handled = true; return;
+            default: return;
         }
-        var slot = plot.Width / _columns.Length;
-        var width = Math.Clamp(slot * (hasB ? 0.28 : 0.5), 3, 22);
-        for (var i = 0; i < _columns.Length; i++)
-        {
-            var column = _columns[i];
-            var t = Math.Clamp(T * 1.6 - 0.6 * i / Math.Max(1, _columns.Length - 1), 0, 1);
-            var cx = plot.X + slot * (i + 0.5);
-            if (i == _hover) context.FillRectangle(Palette.Solid(Palette.Fade(Accent, 0.08)), new Rect(plot.X + slot * i + 1, plot.Top, slot - 2, plot.Height), 4);
-            var ha = plot.Height * column.A / maxA * t;
-            var ax = hasB ? cx - width - 1 : cx - width / 2;
-            if (ha > 0.5) context.FillRectangle(Palette.Solid(ColorA), new Rect(ax, plot.Bottom - ha, width, ha), 2.5f);
-            if (hasB && column.B is > 0 and var bValue)
-            {
-                var hb = plot.Height * bValue / maxB * t;
-                context.FillRectangle(Palette.Solid(ColorB), new Rect(cx + 1, plot.Bottom - hb, width, hb), 2.5f);
-            }
-            if (column.A > 0 && slot > 30)
-            {
-                var value = Label(FormatA(column.A), 8.5, Dim);
-                context.DrawText(value, new Point(ax + width / 2 - value.Width / 2, Math.Max(0, plot.Bottom - ha - value.Height - 1)));
-            }
-            var label = Label(column.Label, 9.5, Dim);
-            if (slot >= label.Width + 2 || i % (int)Math.Ceiling((label.Width + 4) / slot) == 0)
-                context.DrawText(label, new Point(cx - label.Width / 2, plot.Bottom + 4));
-        }
-    }
-
-    protected override void Hover(Point? at)
-    {
-        var hit = -1;
-        if (at is { } p && _columns.Length > 0)
-        {
-            var hasB = _columns.Any(c => c.B is > 0);
-            var left = 38d; var width = Math.Max(1, Bounds.Width - 38 - (hasB ? 44 : 6));
-            var index = (int)Math.Floor((p.X - left) / (width / _columns.Length));
-            if (index >= 0 && index < _columns.Length) hit = index;
-        }
-        if (hit != _hover) { _hover = hit; InvalidateVisual(); }
-        Tip(hit >= 0 ? _columns[hit].Tip ?? $"{_columns[hit].Label} · {FormatA(_columns[hit].A)}" : null);
+        var next = DateOnly.FromDayNumber(Math.Clamp(day.DayNumber, FirstMonday.DayNumber, _end.DayNumber));
+        SetHover(next);
+        e.Handled = true;
     }
 }

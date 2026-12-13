@@ -65,7 +65,7 @@ internal sealed class DashboardMount(IServiceProvider services, CancellationToke
         _homeContent?.Dispose();
         _homeContent = null;
         try { if (navigation is not null) await navigation.DisposeAsync(); }
-        finally { page?.Dispose(); }
+        finally { if (page is not null) await page.DisposeAsync(); }
     }
 
     public ValueTask DisposeAsync() => new(ClearAsync());

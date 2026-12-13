@@ -1,6 +1,7 @@
-using Posyra.ContextInsight.Core;
-
 namespace Posyra.ContextInsight.Services;
+
+internal sealed record DashboardStamp((long, long) Statistics, (long, long) StatisticsWal, (long, long) Chats,
+    (long, long) ChatsWal, (long, long) Prices);
 
 /// <summary>Local-calendar boundaries are converted independently to honor DST and historical offsets.</summary>
 internal readonly record struct DashboardQuery(DashboardRange Range, DateOnly? Day, DateOnly Today, int Weeks)
@@ -27,6 +28,7 @@ internal sealed class DayTotals
     public long Tokens { get; set; }
     public int Calls { get; set; }
     public int Sessions => _owners.Count;
+    public bool IsActive => Calls > 0 || Sessions > 0;
     public int Priced { get; set; }
     public double Usd { get; set; }
     private readonly HashSet<Guid> _owners = [];
@@ -56,8 +58,8 @@ internal static class DashboardMetrics
     public static int Streak(IReadOnlyDictionary<DateOnly, DayTotals> calendar, DateOnly today)
     {
         var days = 0;
-        var end = calendar.ContainsKey(today) ? today : today.AddDays(-1);
-        while (calendar.TryGetValue(end.AddDays(-days), out var value) && value.Sessions > 0) days++;
+        var end = calendar.TryGetValue(today, out var current) && current.IsActive ? today : today.AddDays(-1);
+        while (calendar.TryGetValue(end.AddDays(-days), out var value) && value.IsActive) days++;
         return days;
     }
 }
