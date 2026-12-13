@@ -7,7 +7,6 @@ using Everywhere.Chat;
 using Everywhere.Common;
 using Everywhere.Harness;
 using Everywhere.Modding.Abstractions;
-using Everywhere.Statistics;
 using Everywhere.Views;
 using Posyra.ContextInsight.Core;
 
@@ -25,7 +24,8 @@ internal sealed record SessionSnapshot(Guid? ChatId, string Title, WindowInsight
     public static readonly WindowInsight NoWindow = new(null, "Unavailable", null, null, null, null, null, null, null, false, null);
     public static readonly SessionSnapshot Empty = new(null, string.Empty, NoWindow, SessionAnalysis.Empty(Guid.Empty), null, [], CostSummary.None,
         false, false, false, null, 0);
-    public double? Occupied => !Window.AwaitingMeasurement && Window.Used is >= 0 && Window.Capacity is > 0 ? (double)Window.Used.Value / Window.Capacity.Value : null;
+    public WindowReading Reading { get; init; } = WindowReading.Resolve(Analysis, Window);
+    public double? Occupied => Reading.Ratio;
 
     /// <summary>The steps of the turn that owns an assistant node.</summary>
     public (TurnInfo Turn, ImmutableArray<StepInfo> Steps)? TurnOf(Guid assistantNode)
@@ -264,60 +264,13 @@ internal sealed class SessionEngine
         var root = _root;
         var window = root is null ? SessionSnapshot.NoWindow : LiveWindow();
         var history = _history is { } h && h.ChatId == root?.Data.Metadata.Id ? h : null;
-        var analysis = Merge(_latest, history, out var cost);
+        var analysis = UsageReconciliation.Match(_latest, history, _rates, out var cost);
         _merged = true;
         var insights = analysis.Steps.Length > 0 || analysis.Current.Total > 0 ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent) : [];
         var title = root?.Data.Metadata.ActualTopic ?? string.Empty;
         Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, cost,
             _analysis is not null && analysis.Revision < 0 || _read is not null && history is null, root?.IsBusy == true, CanCompact, _notice, ++_version);
         Changed?.Invoke();
-    }
-
-    /// <summary>Attaches provider-reported usage to the steps reconstructed from messages.</summary>
-    private SessionAnalysis Merge(SessionAnalysis analysis, SessionHistory? history, out CostSummary cost)
-    {
-        cost = CostSummary.None;
-        if (history is null) return analysis;
-        var rates = _rates;
-        double usd = 0; int priced = 0;
-        foreach (var request in history.Requests)
-            if (rates?.Estimate(request) is { } amount) { usd += amount; priced++; }
-        cost = new(priced > 0 ? usd : null, priced, history.Requests.Count);
-        if (analysis.Steps.Length == 0) return analysis;
-
-        var calls = history.Timeline.Events.Where(e => e.Lane == TimelineLane.Model && e.NodeId.HasValue && e.RequestId.HasValue &&
-            e.Purpose is null or StatisticsModelInvocationPurpose.ChatResponse or StatisticsModelInvocationPurpose.ContinueResponse)
-            .GroupBy(e => e.NodeId!.Value).ToDictionary(g => g.Key, g => g.OrderBy(e => e.Started).ToArray());
-        var steps = analysis.Steps.ToBuilder();
-        var events = analysis.Events.ToBuilder();
-        string? lastModel = null;
-        foreach (var group in analysis.Steps.GroupBy(s => s.NodeId))
-        {
-            if (!calls.TryGetValue(group.Key, out var list)) continue;
-            var cursor = 0; var retries = 0;
-            foreach (var step in group)
-            {
-                // Failed attempts precede the request that produced this step's output.
-                while (cursor < list.Length && list[cursor].Outcome is TimelineOutcome.Failed or TimelineOutcome.Canceled &&
-                       (cursor + 1 < list.Length || list[cursor].Tokens?.Output is null)) { cursor++; retries++; }
-                if (cursor >= list.Length) break;
-                var call = list[cursor++];
-                var u = call.Tokens;
-                var actual = new StepActual(call.RequestId!.Value, call.Name ?? string.Empty, u?.Input, u?.Cached, u?.Output, u?.Reasoning,
-                    call.DurationSeconds, u?.GenerationSeconds, retries);
-                retries = 0;
-                double? price = u is not null && rates?.Estimate(new RequestInsight(step.NodeId, actual.Model, call.Started, u)) is { } p ? p : null;
-                steps[step.Index] = step with { Actual = actual, UsdCost = price };
-                if (lastModel is not null && actual.Model.Length > 0 && actual.Model != lastModel)
-                {
-                    events.Add(new(EventKind.ModelSwitch, call.Started, step.Index, step.Turn, $"{lastModel} → {actual.Model}",
-                        Tr.Of("切换模型会使之前的前缀缓存失效。", "Switching models invalidates the earlier prefix cache."), null, step.NodeId));
-                    steps[step.Index] = steps[step.Index] with { Flags = steps[step.Index].Flags.Add(EventKind.ModelSwitch) };
-                }
-                if (actual.Model.Length > 0) lastModel = actual.Model;
-            }
-        }
-        return analysis with { Steps = steps.ToImmutable(), Events = [.. events.OrderBy(e => e.Time)] };
     }
 
     public void Refresh() => OnUi(() =>

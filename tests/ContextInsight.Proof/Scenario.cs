@@ -143,7 +143,7 @@ internal static class Scenario
             steps[i] = s with { Actual = actual, UsdCost = (input - cached) * 3e-6 + cached * 3e-7 + output * 15e-6, Flags = flags };
         }
         var events = a.Events.Add(new(EventKind.ModelSwitch, a.Steps[Math.Min(9, a.Steps.Length - 1)].Started, Math.Min(9, a.Steps.Length - 1), 1, $"{Model} → {Other}", "切换模型会使之前的前缀缓存失效。", null, null));
-        return a with { Steps = steps.ToImmutable(), Events = [.. events.OrderBy(e => e.Time)] };
+        return UsageReconciliation.Reconcile(a with { Steps = steps.ToImmutable(), Events = [.. events.OrderBy(e => e.Time)] }, []);
     }
 
     public static SessionSnapshot Snapshot(SessionAnalysis analysis)

@@ -112,14 +112,14 @@ internal sealed class DiagnosticsPage : IPage
     public void Update(SessionSnapshot s)
     {
         var a = s.Analysis; var w = s.Window; var h = s.History;
-        var key = (w, a.Coverage, a.Prefix, h?.Calls, h?.Failures, s.Cost, a.Steps.Length);
+        var key = (w, s.Reading, a.Coverage, a.Prefix, h?.Calls, h?.Failures, s.Cost, a.Steps.Length);
         if (key.Equals(_key)) return;
         _key = key;
-        var source = w.Source switch { "ProviderReported" => Tr.Of("服务商上报", "Provider reported"), "Estimated" => Tr.Of("宿主估算（已切换模型）", "Host estimate (model changed)"), _ => Tr.Of("暂无测量", "Not measured") };
+        var source = Shared.ReadingSource(s.Reading);
         _measure.Child = Card(Col(6, Header(TablerIconKind.Ruler2, Tr.Of("窗口测量", "Window measurement"), null, Palette.Blue),
-            Pair(Tr.Of("模型", "Model"), w.Model ?? Fmt.None), Pair(Tr.Of("数据来源", "Source"), source), Pair(Tr.Of("测量时间", "Measured at"), Fmt.Clock(w.MeasuredAt)),
-            Pair(Tr.Of("已用 / 容量", "Used / limit"), $"{Fmt.Exact(w.Used)} / {Fmt.Exact(w.Capacity)}"),
-            Pair(Tr.Of("输入（其中缓存）", "Input (cached)"), $"{Fmt.Exact(w.Input)} ({Fmt.Exact(w.Cached)})"), Pair(Tr.Of("输出（其中推理）", "Output (reasoning)"), $"{Fmt.Exact(w.Output)} ({Fmt.Exact(w.Reasoning)})"),
+            Pair(Tr.Of("模型", "Model"), w.Model ?? Fmt.None), Pair(Tr.Of("数据来源", "Source"), source), Pair(Tr.Of("测量时间", "Measured at"), Fmt.Clock(w.MeasuredAt ?? a.Steps.LastOrDefault()?.Actual?.Finished)),
+            Pair(Tr.Of("已用 / 容量", "Used / limit"), $"{Fmt.Exact(s.Reading.Used)} / {Fmt.Exact(w.Capacity)}"),
+            Pair(Tr.Of("输入（其中缓存）", "Input (cached)"), $"{Fmt.Exact(s.Reading.LastInput)} ({Fmt.Exact(w.Cached)})"), Pair(Tr.Of("输出（其中推理）", "Output (reasoning)"), $"{Fmt.Exact(s.Reading.LastOutput)} ({Fmt.Exact(w.Reasoning)})"),
             Pair(Tr.Of("自动压缩线", "Compaction threshold"), w.CompressionPercent is { } p ? $"{p}%" : Fmt.None), Pair(Tr.Of("占用预警线", "Warning threshold"), $"{_engine.Settings.WarningPercent}%")));
 
         var matched = a.Steps.Count(x => x.Actual is not null);
@@ -130,7 +130,20 @@ internal sealed class DiagnosticsPage : IPage
             Pair(Tr.Of("未计量条目（图像等）", "Unmeasured items (images…)"), $"{a.Coverage.Unmeasured} ({a.Coverage.Images})"),
             Pair(Tr.Of("步骤与请求记录匹配", "Steps matched to requests"), $"{matched} / {a.Steps.Length}"));
         if (last is not null) body.Children.Add(Pair(Tr.Of("最近一步 估算 / 实际", "Last step est. / actual"), $"{Fmt.Exact(last.Context.Total)} / {Fmt.Exact(last.Actual!.Input)}",
-            Tr.Of("估算使用宿主同款分词器（o200k_base），不含图像像素与请求封装；不同厂商的分词会有差异。", "Estimates use the host tokenizer (o200k_base) and exclude image pixels and request framing. Vendor tokenizers differ.")));
+            Tr.Of("估算使用宿主同款分词器（o200k_base），有尺寸且已匹配模型的图像按预览尺寸估算；不同厂商的分词会有差异。", "Estimates use the host tokenizer (o200k_base) and known image dimensions. Vendor tokenizers and framing differ.")));
+        body.Children.Add(Pair(Tr.Of("保护片段 / 未回传", "Protected / skipped"), $"{a.Coverage.ProtectedBlocks} / {a.Coverage.OmittedReasoning}"));
+        body.Children.Add(Pair(Tr.Of("图像块 / 已卸载", "Images / offloaded"), $"{a.Coverage.Images} / {a.Coverage.OffloadedImages}"));
+        body.Children.Add(Pair(Tr.Of("下次输入预估", "Projected input"), Fmt.Approx(s.Reading.NextEstimate)));
+        if (last is not null)
+        {
+            var replay = Math.Max(0, last.InputMix[Cat.Reasoning] - last.Context[Cat.Reasoning]);
+            if (replay > 0) body.Children.Add(Pair(Tr.Of("推理回传估算", "Possible reasoning replay"), Fmt.Approx(replay)));
+            body.Children.Add(Pair(Tr.Of("最近请求差额", "Last residual"), Fmt.Exact(last.InputMix[Cat.Residual])));
+            var drift = a.Steps.Where(step => step.Actual?.Input > 0).TakeLast(20)
+                .Select(step => Math.Abs((double)step.Context.Total / step.Actual!.Input!.Value - 1)).Order().ToArray();
+            if (drift.Length > 0) body.Children.Add(Pair(Tr.Of("近 20 步原始偏差中位数", "Median raw error (20 steps)"),
+                Fmt.Percent((drift[(drift.Length - 1) / 2] + drift[drift.Length / 2]) / 2)));
+        }
         if (a.Prefix.Note is { } note) body.Children.Add(Text(note, 11, K.Muted, wrap: true));
         if (a.Coverage.RoundLimited) body.Children.Add(Text(Tr.Of("助手设置了历史轮数上限，较早的轮次不会进入下一次请求。", "The assistant limits history rounds; older turns are not sent."), 11, K.Muted, wrap: true));
         if (a.Coverage.Unloaded > 0)
@@ -194,12 +207,19 @@ internal static class SessionReport
         var a = s.Analysis; var w = s.Window; var sb = new StringBuilder();
         sb.AppendLine($"# Context Insight · {s.Title}").AppendLine();
         sb.AppendLine($"- Chat: `{s.ChatId}`").AppendLine($"- Exported: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}").AppendLine($"- Model: {w.Model ?? "—"}");
-        sb.AppendLine($"- Window: {Fmt.Exact(w.Used)} / {Fmt.Exact(w.Capacity)} tokens ({Fmt.Percent(s.Occupied)})");
+        sb.AppendLine($"- Window: {Fmt.Exact(s.Reading.Used)} / {Fmt.Exact(w.Capacity)} tokens ({Fmt.Percent(s.Occupied)})");
         sb.AppendLine($"- Turns: {a.Turns.Length} · Steps: {a.Steps.Length} · Tool calls: {a.ToolCalls} ({a.FailedTools} failed) · Subagents: {a.Agents.Length}");
         sb.AppendLine($"- Estimated cost: {Fmt.Usd(s.Cost.Usd)} (priced {s.Cost.Priced}/{s.Cost.Requests} requests)").AppendLine();
         sb.AppendLine("## Current context (estimated)").AppendLine().AppendLine("| Category | Tokens | Share |").AppendLine("| --- | ---: | ---: |");
         foreach (var c in Cats.All) sb.AppendLine($"| {Tr.Name(c)} | {Fmt.Exact(a.Current[c])} | {Fmt.Percent(a.Current.Share(c))} |");
         sb.AppendLine($"| **Total** | **{Fmt.Exact(a.Current.Total)}** | |").AppendLine();
+        sb.AppendLine($"Window source: {s.Reading.Source}. Projected input: ≈{s.Reading.NextEstimate:N0}. Protected blocks: {a.Coverage.ProtectedBlocks}. Unloaded nodes: {a.Coverage.Unloaded}.").AppendLine();
+        if (a.Billed.Total > 0)
+        {
+            sb.AppendLine("## Attributed usage").AppendLine();
+            foreach (var cat in Cats.All.Where(c => a.Billed[c] > 0)) sb.AppendLine($"- {Tr.Name(cat)} · {Fmt.Exact(a.Billed[cat])}");
+            sb.AppendLine($"- Total · {Fmt.Exact(a.Billed.Total)}").AppendLine();
+        }
         sb.AppendLine("## Timing").AppendLine();
         var t = a.Timing;
         sb.AppendLine($"Waiting {Fmt.Duration(t.Waiting)} · Thinking {Fmt.Duration(t.Thinking)} · Answering {Fmt.Duration(t.Answering)} · Tool args {Fmt.Duration(t.ToolArgs)} · Tool runs {Fmt.Duration(t.ToolRuns)} · Other {Fmt.Duration(t.Other)}").AppendLine();
@@ -226,7 +246,8 @@ internal static class SessionReport
     internal static string Csv(SessionAnalysis a)
     {
         var sb = new StringBuilder("Step,Turn,StepInTurn,StartedAt,Model,EstimatedContext,Delta," + string.Join(',', Cats.All.Select(c => "Est" + c)) +
-            ",ActualInput,ActualCached,ActualOutput,ActualReasoning,Seconds,GenerationSeconds,ToolCount,ToolSeconds,UsdCost\n");
+            ",ActualInput,ActualCached,ActualOutput,ActualReasoning,Seconds,GenerationSeconds,ToolCount,ToolSeconds,UsdCost,AttributedInput,AttributedDelta,Retries," +
+            string.Join(',', Cats.All.Select(c => "Attributed" + c)) + "\n");
         var inv = CultureInfo.InvariantCulture;
         foreach (var s in a.Steps)
         {
@@ -235,7 +256,10 @@ internal static class SessionReport
             foreach (var c in Cats.All) sb.Append(',').Append(s.Context[c]);
             sb.Append(',').Append(s.Actual?.Input).Append(',').Append(s.Actual?.Cached).Append(',').Append(s.Actual?.Output).Append(',').Append(s.Actual?.Reasoning)
                 .Append(',').Append(s.Seconds?.ToString("0.###", inv)).Append(',').Append(s.Actual?.GenerationSeconds?.ToString("0.###", inv))
-                .Append(',').Append(s.ToolCount).Append(',').Append(s.ToolSeconds.ToString("0.###", inv)).Append(',').Append(s.UsdCost?.ToString("0.######", inv)).Append('\n');
+                .Append(',').Append(s.ToolCount).Append(',').Append(s.ToolSeconds.ToString("0.###", inv)).Append(',').Append(s.UsdCost?.ToString("0.######", inv))
+                .Append(',').Append(s.InputMix.Total).Append(',').Append(s.InputDelta.Total).Append(',').Append(s.Actual?.Retries);
+            foreach (var c in Cats.All) sb.Append(',').Append(s.InputMix[c]);
+            sb.Append('\n');
         }
         return sb.ToString();
 

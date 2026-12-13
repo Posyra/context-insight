@@ -68,6 +68,7 @@ try
         Check(Fmt.Tokens(12_345, true) == "12.3k" && Fmt.Tokens(1_234_567, true) == "1.23M" && Fmt.Percent(0.0004) == "<0.1%" && Fmt.Duration(75) == "1m15s" && Fmt.Usd(0.0123) == "$0.012", "number formats");
 
         ProjectionChecks.Run(counter, Check);
+        UsageChecks.Run(raw, Check);
         var analysis = Scenario.WithActuals(raw);
         var snapshot = Scenario.Snapshot(analysis);
         Check(snapshot.Insights.Length > 0, $"insights produced ({snapshot.Insights.Length})");

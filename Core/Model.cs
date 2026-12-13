@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace Posyra.ContextInsight.Core;
 
 /// <summary>Fine-grained context categories. Reasoning, Answer and ToolCalls together form the assistant group.</summary>
-internal enum Cat { System = 0, Tools = 1, User = 2, Injected = 3, Skills = 4, Reasoning = 5, Answer = 6, ToolCalls = 7, ToolResults = 8, Media = 9, Residual = 10 }
+internal enum Cat { System = 0, Tools = 1, User = 2, Injected = 3, Skills = 4, Reasoning = 5, Answer = 6, ToolCalls = 7, ToolResults = 8, Media = 9, Residual = 10, Auxiliary = 11 }
 
 internal enum ItemKind
 {
@@ -13,7 +13,7 @@ internal enum ItemKind
 
 internal static class Cats
 {
-    public const int Count = (int)Cat.Residual + 1;
+    public const int Count = (int)Cat.Auxiliary + 1;
     public static readonly Cat[] All = Enum.GetValues<Cat>();
     public static bool IsAssistant(Cat c) => c is Cat.Reasoning or Cat.Answer or Cat.ToolCalls;
 }
@@ -61,6 +61,8 @@ internal sealed record ContextItem(string Key, Cat Cat, ItemKind Kind, string Ti
 internal sealed record StepActual(Guid InvocationId, string Model, long? Input, long? Cached, long? Output, long? Reasoning,
     double? Seconds, double? GenerationSeconds, int Retries)
 {
+    public DateTimeOffset? Finished { get; init; }
+    public bool IsSuccess { get; init; } = true;
     public double? TimeToFirstToken => Seconds is { } s && GenerationSeconds is { } g && s >= g ? s - g : null;
     public double? Throughput => Output is > 0 && GenerationSeconds is > 0.05 ? Output.Value / GenerationSeconds.Value : null;
     public double? CacheRatio => Input is > 0 && Cached is >= 0 && Cached <= Input ? (double)Cached.Value / Input.Value : null;
@@ -75,6 +77,11 @@ internal sealed record StepInfo(int Index, int Turn, int IndexInTurn, Guid NodeI
     Mix Context, Mix Delta, int OutReasoning, int OutAnswer, int OutToolCalls, int ToolCount, double ToolSeconds,
     string InBrief, string ResponseBrief, ImmutableArray<EventKind> Flags)
 {
+    public Mix? Attributed { get; init; }
+    public Mix? AttributedDelta { get; init; }
+    public Mix? Generated { get; init; }
+    public Mix InputMix => Attributed ?? Context;
+    public Mix InputDelta => AttributedDelta ?? Delta;
     public StepActual? Actual { get; init; }
     public double? UsdCost { get; init; }
     public int OutputEstimate => OutReasoning + OutAnswer + OutToolCalls;
@@ -149,6 +156,7 @@ internal sealed record SessionAnalysis(Guid ChatId, string Title, DateTimeOffset
     ImmutableArray<WebAccess> Web, ImmutableArray<ToolStat> Tools, ImmutableArray<AgentInfo> Agents,
     Mix Current, TimingMix Timing, PrefixInfo Prefix, AnalysisCoverage Coverage, int SkillLoads)
 {
+    public Mix Billed { get; init; }
     public static SessionAnalysis Empty(Guid id) => new(id, string.Empty, DateTimeOffset.UtcNow, -1, [], [], [], [], [], [], [], [], [],
         Mix.Zero, TimingMix.Empty, PrefixInfo.None, new(0, 0, 0, 0, false), 0);
     /// <summary>The virtual request index that represents the next prompt.</summary>

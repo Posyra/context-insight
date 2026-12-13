@@ -59,6 +59,15 @@ internal static class Shared
         return (Tr.Of("余量充足", "Healthy"), Palette.Green);
     }
 
+    public static string ReadingSource(WindowReading reading) => reading.Source switch
+    {
+        "ProviderReported" => Tr.Of("服务商上报", "Provider"),
+        "Ledger" => Tr.Of("上次请求记录", "Last request"),
+        "Estimated" => Tr.Of("宿主估算", "Host estimate"),
+        "AfterReset" => Tr.Of("压缩后重估", "Recalculated"),
+        _ => Tr.Of("本地估算", "Local estimate")
+    };
+
     public static string Source(PrefixSource source) => source switch
     {
         PrefixSource.Live => Tr.Of("本轮生成快照", "Live request"), PrefixSource.Observed => Tr.Of("最近一次生成快照", "Last observed request"),

@@ -43,7 +43,7 @@ internal sealed class InspectContextPlugin : ModChatPlugin
         {
             var a = new ConversationAnalyzer(_counter).Analyze(chatContext.Data, prefix, cancellationToken);
             var h = new SessionStatisticsStore(Path.Combine(RuntimeConstants.WritableFolderPath, "db")).Read(id, cancellationToken);
-            return (a, h);
+            return (UsageReconciliation.Match(a, h, null, out _), h);
         }, cancellationToken).ConfigureAwait(false);
         return Describe(analysis, history, window, Math.Clamp(lookback, 1, 40), root.Data.Metadata.ActualTopic);
     }
@@ -63,7 +63,11 @@ internal sealed class InspectContextPlugin : ModChatPlugin
         sb.AppendLine("## Estimated composition of the next prompt");
         foreach (var c in Cats.All)
             if (mix[c] > 0) sb.AppendLine($"- {English(c)}: ≈{mix[c]:N0} ({mix.Share(c):P0})");
-        sb.AppendLine($"- Total: ≈{mix.Total:N0} (local estimate with the o200k tokenizer; images and request framing excluded)");
+        sb.AppendLine($"- Total: ≈{mix.Total:N0} (local reconstruction using the host tokenizer and supported image dimensions)");
+        if (a.Coverage.ProtectedBlocks > 0)
+            sb.AppendLine($"- Protected reasoning: {a.Coverage.ProtectedBlocks} blocks. Only visible summaries are tokenized. Generated reasoning is part of output.");
+        if (a.Steps.LastOrDefault() is { Actual.Input: > 0 } last)
+            sb.AppendLine($"- Last request: {last.Actual.Input:N0} input, {Fmt.Exact(last.Actual.Output)} output, {Fmt.Exact(last.Actual.Reasoning)} reasoning within output. Unattributed input: {last.InputMix[Cat.Residual]:N0}.");
         if (a.Tools.Length > 0)
         {
             sb.AppendLine().AppendLine("## Tools by context cost");
@@ -96,6 +100,6 @@ internal sealed class InspectContextPlugin : ModChatPlugin
     {
         Cat.System => "System prompt", Cat.Tools => "Tool schemas", Cat.User => "User messages", Cat.Injected => "Injected context", Cat.Skills => "Skill injections",
         Cat.Reasoning => "Reasoning", Cat.Answer => "Answers", Cat.ToolCalls => "Tool calls", Cat.ToolResults => "Tool results",
-        Cat.Media => "Image input", Cat.Residual => "Request difference", _ => c.ToString()
+        Cat.Media => "Image input", Cat.Residual => "Request difference", Cat.Auxiliary => "Other requests", _ => c.ToString()
     };
 }

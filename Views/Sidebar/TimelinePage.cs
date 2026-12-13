@@ -95,18 +95,18 @@ internal sealed class TimelinePage : IPage
     private TimelineBar[] Bars(SessionAnalysis a)
     {
         var delta = _mode.Selected == 1;
-        if (!ByTurn) return [.. a.Steps.Select(s => new TimelineBar(Shared.StepName(a, s.Index), delta ? s.Delta : s.Context, Metric(s), s.Flags, s.Turn))];
+        if (!ByTurn) return [.. a.Steps.Select(s => new TimelineBar(Shared.StepName(a, s.Index), delta ? s.InputDelta : s.InputMix, Metric(s), s.Flags, s.Turn))];
         var list = new List<TimelineBar>();
         var previous = Mix.Zero;
         foreach (var turn in a.Turns)
         {
-            var steps = a.Steps.Where(s => s.Turn == turn.Index).ToArray();
-            if (steps.Length == 0) continue;
+            if (turn.StepCount == 0) continue;
+            var steps = a.Steps.Slice(turn.FirstStep, turn.StepCount);
             var last = steps[^1];
             double? curve = _curve.Selected == 0 ? steps.Sum(s => s.Seconds ?? 0) : Metric(last);
-            list.Add(new(Tr.Of($"第 {turn.Index + 1} 轮", $"Turn {turn.Index + 1}"), delta ? last.Context.Minus(previous) : last.Context, curve,
+            list.Add(new(Tr.Of($"第 {turn.Index + 1} 轮", $"Turn {turn.Index + 1}"), delta ? last.InputMix.Minus(previous) : last.InputMix, curve,
                 [.. steps.SelectMany(s => s.Flags).Distinct()], turn.Index));
-            previous = last.Context;
+            previous = last.InputMix;
         }
         return [.. list];
     }
@@ -115,14 +115,14 @@ internal sealed class TimelinePage : IPage
     {
         if (ByTurn)
         {
-            var turns = a.Turns.Where(t => a.Steps.Any(s => s.Turn == t.Index)).ToArray();
+            var turns = a.Turns.Where(t => t.StepCount > 0).ToArray();
             if (index >= turns.Length) return string.Empty;
-            var last = a.Steps.Last(s => s.Turn == turns[index].Index);
-            return Tr.Of($"第 {turns[index].Index + 1} 轮 · {turns[index].StepCount} 步\n≈{Fmt.Exact(last.Context.Total)} 词元\n{turns[index].UserBrief}",
-                $"Turn {turns[index].Index + 1} · {turns[index].StepCount} steps\n≈{Fmt.Exact(last.Context.Total)} tokens\n{turns[index].UserBrief}");
+            var last = a.Steps[turns[index].FirstStep + turns[index].StepCount - 1];
+            return Tr.Of($"第 {turns[index].Index + 1} 轮 · {turns[index].StepCount} 步\n≈{Fmt.Exact(last.InputMix.Total)} 词元\n{turns[index].UserBrief}",
+                $"Turn {turns[index].Index + 1} · {turns[index].StepCount} steps\n≈{Fmt.Exact(last.InputMix.Total)} tokens\n{turns[index].UserBrief}");
         }
         var s = a.Steps[index];
-        var lines = new List<string> { Shared.StepName(a, index) + " · " + Fmt.Clock(s.Started), $"≈{Fmt.Exact(s.Context.Total)}  (Δ {Fmt.Signed(s.Delta.Total, false)})" };
+        var lines = new List<string> { Shared.StepName(a, index) + " · " + Fmt.Clock(s.Started), $"≈{Fmt.Exact(s.InputMix.Total)}  (Δ {Fmt.Signed(s.InputDelta.Total, false)})" };
         if (s.Actual is { } actual) lines.Add(Tr.Of($"实际输入 {Fmt.Exact(actual.Input)} · 输出 {Fmt.Exact(actual.Output)}", $"Actual in {Fmt.Exact(actual.Input)} · out {Fmt.Exact(actual.Output)}"));
         foreach (var flag in s.Flags) lines.Add("⚑ " + Tr.Name(flag));
         return string.Join('\n', lines);
@@ -138,7 +138,8 @@ internal sealed class TimelinePage : IPage
         {
             Add(Tr.Of($"实际输入 {Fmt.Tokens(u.Input)}", $"Actual in {Fmt.Tokens(u.Input)}"), Palette.Blue, Tr.Of("服务商上报的本次请求输入词元，含缓存命中。", "Provider-reported input tokens of this request, cached tokens included."));
             Add(Tr.Of($"输出 {Fmt.Tokens(u.Output)}", $"Out {Fmt.Tokens(u.Output)}"), Palette.Pink);
-            if (u.CacheRatio is { } hit) Add(Tr.Of($"缓存 {Fmt.Percent(hit)}", $"Cache {Fmt.Percent(hit)}"), Palette.Teal, Tr.Of("缓存读取 ÷ 本次输入。", "Cache reads ÷ this request's input."));
+            if (u.Reasoning is > 0 && _engine.Settings.ShowReasoning) Add(Tr.Of($"其中推理 {Fmt.Tokens(u.Reasoning)}", $"Reasoning {Fmt.Tokens(u.Reasoning)}"), Palette.Violet);
+            if (_engine.Settings.ShowCache && u.CacheRatio is { } hit) Add(Tr.Of($"缓存 {Fmt.Percent(hit)}", $"Cache {Fmt.Percent(hit)}"), Palette.Teal, Tr.Of("缓存读取 ÷ 本次输入。", "Cache reads ÷ this request's input."));
             if (u.Throughput is { } speed) Add(Fmt.Rate(speed), Palette.Violet, Tr.Of("输出词元 ÷ 生成时间（首个输出到完成）。", "Output tokens ÷ generation time (first output to completion)."));
             if (u.TimeToFirstToken is { } wait) Add(Tr.Of($"首字 {Fmt.Duration(wait)}", $"TTFT {Fmt.Duration(wait)}"), Palette.Slate);
             if (u.Retries > 0) Add(Tr.Of($"重试 {u.Retries} 次", $"{u.Retries} retries"), Palette.Amber);
@@ -149,19 +150,22 @@ internal sealed class TimelinePage : IPage
         if (s.UsdCost is { } cost && _engine.Settings.ShowCostEstimates) Add(Fmt.Usd(cost), Palette.Green);
         foreach (var flag in s.Flags) Add(Tr.Name(flag), Palette.Of(flag));
 
-        var previous = index > 0 ? a.Steps[index - 1].Context : (Mix?)null;
+        var previous = index > 0 ? a.Steps[index - 1].InputMix : (Mix?)null;
         var bar = new StackBar(10);
-        bar.Set(Shared.Parts(s.Context));
+        bar.Set(Shared.Parts(s.InputMix));
         var browse = Action(Tr.Of("浏览此步上下文", "Browse this request"), "Secondary", TablerIconKind.ListDetails);
         browse.Click += (_, _) => _engine.Navigate($"browser:{index}");
         var title = Cols("*,Auto", 8, Col(1, Text(Shared.StepName(a, index), 13, K.Ink, FontWeight.SemiBold), Text(s.Actual?.Model ?? string.Empty, 11, K.Muted)),
-            Row(6, Chip($"Δ {Fmt.Signed(s.Delta.Total)}", s.Delta.Total >= 0 ? Palette.Green : Palette.Red, strong: true), Text(Fmt.Clock(s.Started), 11, K.Muted)));
+            Row(6, Chip($"Δ {Fmt.Signed(s.InputDelta.Total)}", s.InputDelta.Total >= 0 ? Palette.Green : Palette.Red, strong: true), Text(Fmt.Clock(s.Started), 11, K.Muted)));
         var body = Col(9, title, chips);
         if (turn is { UserBrief.Length: > 0 }) body.Children.Add(Brief(Tr.Of("用户", "User"), turn.UserBrief));
         if (s.InBrief.Length > 0) body.Children.Add(Brief(Tr.Of("输入", "In"), s.InBrief));
         if (s.ResponseBrief.Length > 0) body.Children.Add(Brief(Tr.Of("回复", "Response"), s.ResponseBrief));
         body.Children.Add(bar);
-        body.Children.Add(Shared.Legend(s.Context, previous));
+        body.Children.Add(Shared.Legend(s.InputMix, previous));
+        if (s.Actual?.Input is { } input)
+            body.Children.Add(Text(Tr.Of($"本地重放 {Fmt.Exact(s.Context.Total)} · 输入差值 {Fmt.Signed(input - s.Context.Total)}。分类已按上报输入校准。",
+                $"Local replay {Fmt.Exact(s.Context.Total)} · difference {Fmt.Signed(input - s.Context.Total)}. Categories are aligned to reported input."), 11, K.Muted, wrap: true));
         body.Children.Add(browse);
         browse.HorizontalAlignment = HorizontalAlignment.Left;
         return Card(body);
@@ -169,12 +173,12 @@ internal sealed class TimelinePage : IPage
 
     private Control TurnDetail(SessionAnalysis a, int index)
     {
-        var turns = a.Turns.Where(t => a.Steps.Any(s => s.Turn == t.Index)).ToArray();
+        var turns = a.Turns.Where(t => t.StepCount > 0).ToArray();
         if (index >= turns.Length) return new Panel();
         var turn = turns[index];
         var steps = a.Steps.Where(s => s.Turn == turn.Index).ToArray();
         var last = steps[^1];
-        var before = steps[0].Index > 0 ? a.Steps[steps[0].Index - 1].Context : (Mix?)null;
+        var before = steps[0].Index > 0 ? a.Steps[steps[0].Index - 1].InputMix : (Mix?)null;
         var chips = Wrap(5,
             Chip(Tr.Of($"{steps.Length} 步", $"{steps.Length} steps"), Palette.Teal),
             Chip(Tr.Of($"输入 {Fmt.Tokens(steps.Sum(s => s.Actual?.Input ?? 0))}", $"In {Fmt.Tokens(steps.Sum(s => s.Actual?.Input ?? 0))}"), Palette.Blue).Tip(Tr.Of("轮内各次请求的输入之和；同一段上下文每步都会重新发送。", "Sum over the turn's requests; the same context is re-sent on every step.")),
@@ -184,9 +188,9 @@ internal sealed class TimelinePage : IPage
         if (_engine.Settings.ShowCostEstimates && steps.Any(s => s.UsdCost.HasValue)) chips.Children.Add(Chip(Fmt.Usd(steps.Sum(s => s.UsdCost ?? 0)), Palette.Green));
         if (turn.Steered) chips.Children.Add(Chip(Tr.Of("含轮内追加", "Steered"), Palette.Blue));
         var bar = new StackBar(10);
-        bar.Set(Shared.Parts(last.Context));
+        bar.Set(Shared.Parts(last.InputMix));
         var title = Cols("*,Auto", 8, Text(Tr.Of($"第 {turn.Index + 1} 轮", $"Turn {turn.Index + 1}"), 13, K.Ink, FontWeight.SemiBold), Text(Fmt.Stamp(turn.Started), 11, K.Muted));
-        return Card(Col(9, title, chips, turn.UserBrief.Length > 0 ? Brief(Tr.Of("用户", "User"), turn.UserBrief) : null, bar, Shared.Legend(last.Context, before)));
+        return Card(Col(9, title, chips, turn.UserBrief.Length > 0 ? Brief(Tr.Of("用户", "User"), turn.UserBrief) : null, bar, Shared.Legend(last.InputMix, before)));
     }
 
     private static Grid Brief(string label, string text)
