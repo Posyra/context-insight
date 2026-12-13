@@ -35,6 +35,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Keep the neutral resource name stable across source roots and symlinked build folders. -->
+    <EmbeddedResource Update="I18N/Strings.resx" LogicalName="$(EverywhereI18NNamespace).Strings.resources" />
     <EmbeddedResource Include="Assets/Icon.svg" LogicalName="Posyra.ContextInsight.Icon.svg" />
     <Content Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="README.md" />

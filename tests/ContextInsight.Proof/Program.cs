@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Everywhere.Harness;
+using Everywhere.I18N;
 using Everywhere.Modding.Testing;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Proof;
@@ -255,10 +256,30 @@ try
                 Check(consistentOwners == sample.Chats.Length, $"read-only local session ownership and token totals agree for {consistentOwners}/{sample.Chats.Length} chats");
             }
             await DashboardChecks.RunAsync(host, dashboardFixture, output, Check);
+            var originalLocale = LocaleManager.CurrentLocale;
+            try
+            {
+                LocaleManager.CurrentLocale = LocaleName.En;
+                Tr.Chinese = false;
+                var englishFixture = new DashboardFixture(Path.Combine(profile, "english"));
+                await Task.Run(() => englishFixture.Create());
+                await using var englishPage = new DashboardPage(new() { DashboardRefreshSeconds = 0 }, host.Services, default, englishFixture.Store);
+                englishPage.Width = 1240;
+                englishPage.Height = 887;
+                await Shot(host, englishPage, Path.Combine(output, "dashboard-en.png"), extraMs: 320, inspect: () =>
+                {
+                    var texts = englishPage.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+                    Check(texts.Contains("Context Insight") && texts.Contains("Usage trend") && texts.Contains("Active chats") &&
+                        !texts.Contains("上下文洞察"), "English dashboard renders localized controls and analysis titles");
+                });
+            }
+            finally { LocaleManager.CurrentLocale = originalLocale; Tr.Chinese = true; }
         }
 
         var version = typeof(ConversationAnalyzer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
-        var zip = Path.GetFullPath($"bin/Release/net11.0/posyra.context-insight-{version}.zip");
+        var zip = Path.GetFullPath(Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_PROOF_PACKAGE") ??
+            $"bin/Release/net11.0/posyra.context-insight-{version}.zip");
+        if (args.Contains("--bundle") || args.Contains("--integration")) PackageChecks.Run(zip, version, Check);
         if (args.Contains("--bundle")) await BundleChecks.RunAsync(zip, Check);
         if (args.Contains("--integration"))
         {

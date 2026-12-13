@@ -334,7 +334,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         SetStatus(_stats.Notice);
         _date.Text = query.Length switch
         {
-            1 => query.End.ToString(Tr.Chinese ? "yyyy 年 M 月 d 日" : "MMM d, yyyy"),
+            1 => query.End.ToString(Tr.Chinese ? "yyyy 年 M 月 d 日" : "MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture),
             null => Tr.Of("全部历史记录", "All recorded activity"),
             _ => $"{query.Start:yyyy.MM.dd}  —  {query.End:yyyy.MM.dd}"
         };

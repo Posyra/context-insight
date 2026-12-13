@@ -67,7 +67,7 @@ internal sealed class HeatmapChart : ChartBase
             var alpha = Math.Clamp(T * 1.65 - 0.65 * w / Math.Max(1, _weeks - 1), 0, 1);
             if ((w == 0 || monday.Day <= 7) && x >= nextLabel)
             {
-                var label = Label(Tr.Chinese ? $"{monday.Month}月" : monday.ToString("MMM"), 10, Dim);
+                var label = Label(Tr.Chinese ? $"{monday.Month}月" : monday.ToString("MMM", System.Globalization.CultureInfo.InvariantCulture), 10, Dim);
                 if (x + label.Width < Bounds.Width - 2) context.DrawText(label, new Point(x, 2));
                 nextLabel = x + label.Width + 9;
             }
