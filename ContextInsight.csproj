@@ -40,7 +40,8 @@
     <EmbeddedResource Update="I18N/Strings.resx" LogicalName="$(EverywhereI18NNamespace).Strings.resources" />
     <EmbeddedResource Include="Assets/Icon.svg" LogicalName="Posyra.ContextInsight.Icon.svg" />
     <Content Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The host's mod details renderer blocks local images. Ship self-contained, offline guides. -->
+    <!-- The native gallery reads only these files from InstallationDirectory. The Markdown stays local-link free. -->
+    <Content Include="docs/images/intro.png;docs/images/intro-dark.png;docs/images/home*.png;docs/images/chat*.png;docs/images/requests*.png;docs/images/activity*.png" />
     <Content Include="docs/mod/README*.md" TargetPath="%(Filename)%(Extension)" />
   </ItemGroup>
 

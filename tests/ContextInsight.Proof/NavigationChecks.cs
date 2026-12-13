@@ -107,34 +107,41 @@ internal static class NavigationChecks
                 for (var n = 0; n < count; n++) { await host.DrainUIAsync(); await Task.Delay(30); }
                 parent.UpdateLayout();
             }
-            await Drain(20);
-            for (var i = 0; i < 100 && Card() is null; i++) await Drain(1);
-            var card = Card();
-            check(card is not null && home.IsEffectivelyVisible, "packaged Home lists the saved chat while host history is filtered");
-            if (card is null)
+            // The unload check must run after the async state machine holding the package's
+            // controls has returned. Locals in Debug builds can otherwise pin the collectible assembly.
+            async Task ClickHomeCardAsync()
             {
-                foreach (var item in parent.GetVisualDescendants().OfType<TextBlock>().Where(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.DashboardStatus"))
-                    Console.WriteLine("      Dashboard status: " + item.Text);
-                return;
+                await Drain(20);
+                for (var i = 0; i < 100 && Card() is null; i++) await Drain(1);
+                var card = Card();
+                check(card is not null && home.IsEffectivelyVisible, "packaged Home lists the saved chat while host history is filtered");
+                if (card is null)
+                {
+                    foreach (var item in parent.GetVisualDescendants().OfType<TextBlock>().Where(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.DashboardStatus"))
+                        Console.WriteLine("      Dashboard status: " + item.Text);
+                    return;
+                }
+                var scroll = parent.GetVisualDescendants().OfType<ScrollViewer>().Single(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.DashboardScroll");
+                scroll.ScrollToEnd();
+                await Drain(18);
+                var point = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), parent);
+                var dashboard = (Control)home.Content!;
+                var edge = dashboard.TranslatePoint(new Point(dashboard.Bounds.Width, 0), parent);
+                check(point.HasValue && parent.Bounds.Contains(point.Value) && edge is not null && edge.Value.X <= parent.ClientSize.Width + 1 &&
+                    scroll.Extent.Width <= scroll.Viewport.Width + 1, "host main view keeps the full dashboard inside the right edge");
+                using var bitmap = new RenderTargetBitmap(new PixelSize((int)parent.ClientSize.Width, (int)parent.ClientSize.Height), new Vector(96, 96));
+                bitmap.Render(parent);
+                bitmap.Save(Path.Combine(output, "main-window.png"), PngBitmapEncoderOptions.Default);
+                if (point is not { } position) return;
+                parent.MouseMove(position);
+                parent.MouseDown(position, MouseButton.Left);
+                parent.MouseUp(position, MouseButton.Left);
+                for (var n = 0; n < 120 && (!chat.IsVisible || chat.ViewModel.ChatContextManager.CurrentMetadata?.Id != id); n++) await Drain(1);
+                check(chat.IsVisible && chat.ViewModel.ChatContextManager.CurrentMetadata?.Id == id,
+                    "a pointer click on the packaged Home card opens the selected chat without creating a new one");
             }
-            var scroll = parent.GetVisualDescendants().OfType<ScrollViewer>().Single(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.DashboardScroll");
-            scroll.ScrollToEnd();
-            await Drain(18);
-            var point = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), parent);
-            var dashboard = (Control)home.Content!;
-            var edge = dashboard.TranslatePoint(new Point(dashboard.Bounds.Width, 0), parent);
-            check(point.HasValue && parent.Bounds.Contains(point.Value) && edge is not null && edge.Value.X <= parent.ClientSize.Width + 1 &&
-                scroll.Extent.Width <= scroll.Viewport.Width + 1, "host main view keeps the full dashboard inside the right edge");
-            using var bitmap = new RenderTargetBitmap(new PixelSize((int)parent.ClientSize.Width, (int)parent.ClientSize.Height), new Vector(96, 96));
-            bitmap.Render(parent);
-            bitmap.Save(Path.Combine(output, "main-window.png"), PngBitmapEncoderOptions.Default);
-            if (point is not { } position) return;
-            parent.MouseMove(position);
-            parent.MouseDown(position, MouseButton.Left);
-            parent.MouseUp(position, MouseButton.Left);
-            for (var n = 0; n < 120 && (!chat.IsVisible || chat.ViewModel.ChatContextManager.CurrentMetadata?.Id != id); n++) await Drain(1);
-            check(chat.IsVisible && chat.ViewModel.ChatContextManager.CurrentMetadata?.Id == id,
-                "a pointer click on the packaged Home card opens the selected chat without creating a new one");
+            await ClickHomeCardAsync();
+            await ShowcaseChecks.RunAsync(host, main, parent, output, Drain, check);
         }
         finally { parent.Close(); parent.Content = null; }
     }

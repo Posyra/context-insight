@@ -2,6 +2,8 @@
 
 A context inspector for EveryWhere. Find a busy day, open a conversation and trace a large turn back to individual requests, tool results and attachments.
 
+Once enabled, select a screenshot above to enlarge it. Use left and right arrows to browse and `Esc` to return. All four examples use sample data and work offline.
+
 ## Get started
 
 1. **Home** shows usage trends, an activity calendar, models and tools. Pick a date, search for a chat and select its card to open it.

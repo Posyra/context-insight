@@ -11,7 +11,7 @@ English　/　[简体中文](README.zh-Hans.md)
 
 ## See it in action
 
-**Follow a usage spike down to the items that caused it.** Open any screenshot for a closer look. The examples use synthetic chats and usage records.
+Open a screenshot to follow a usage spike back to its source. After enabling the mod, browse the same examples offline in **Mods → Context Insight → Overview**. The screenshots use synthetic chats and usage records.
 
 | [![Home with usage trends, an activity calendar and request health](docs/images/home.png)](docs/images/home.png) | [![Expanded reply and context breakdown in the chat window](docs/images/chat.png)](docs/images/chat.png) |
 | --- | --- |
@@ -78,6 +78,6 @@ Use .NET 11 SDK and a compatible EveryWhere desktop build. The manifest targets 
 dotnet build ContextInsight.csproj -c Release -t:EverywherePack -warnaserror -p:EverywhereHost="/path/to/Everywhere"
 ```
 
-With a local path configured, `./build.sh Release -t:EverywherePack -warnaserror` also works on macOS and Linux. The ZIP is written to `bin/Release/net11.0/`. Run `./proof.sh --dashboard --integration --bundle` to exercise synthetic conversations, rendering, mounting, unloading and the native app in an isolated profile. Screenshots go to `proof-out/`. Add `PROOF_ANIM=1` to exercise motion.
+With a local path configured, `./build.sh Release -t:EverywherePack -warnaserror` also works on macOS and Linux. The ZIP is written to `bin/Release/net11.0/`. Run `./proof.sh --dashboard --integration --bundle` to exercise synthetic conversations, rendering, mounting, unloading and the native app in an isolated profile. Screenshots go to `proof-out/`. Add `PROOF_ANIM=1` to exercise motion. Use `--examples` for bilingual drawer examples and `--integration --english` for the English chat window.
 
 [Contributing](AGENTS.md)　/　[Apache-2.0 license](LICENSE)

@@ -11,7 +11,7 @@
 
 ## 界面预览
 
-**从一个用量高峰，找到具体增加了哪些内容。** 点开下方任一截图可查看大图。示例使用合成会话和统计数据。
+点开截图，看看一次用量高峰是怎么产生的。启用后，也可以在 **模组 → 上下文洞察 → 概览** 离线浏览这些示例。截图使用合成会话和统计数据。
 
 | [![主页上的用量曲线、活跃日历和请求状态](docs/images/home.zh-Hans.png)](docs/images/home.zh-Hans.png) | [![展开回复下的逐步统计，右侧打开上下文侧栏](docs/images/chat.zh-Hans.png)](docs/images/chat.zh-Hans.png) |
 | --- | --- |
@@ -78,6 +78,6 @@
 dotnet build ContextInsight.csproj -c Release -t:EverywherePack -warnaserror -p:EverywhereHost="/path/to/Everywhere"
 ```
 
-配置好本地路径后，在 macOS 或 Linux 运行 `./build.sh Release -t:EverywherePack -warnaserror`。安装包输出到 `bin/Release/net11.0/`。`./proof.sh --dashboard --integration --bundle` 会运行合成数据、界面渲染、装卸和本机应用验证，截图写入 `proof-out/`。加上 `PROOF_ANIM=1` 检查动画。
+配置好本地路径后，在 macOS 或 Linux 运行 `./build.sh Release -t:EverywherePack -warnaserror`。安装包输出到 `bin/Release/net11.0/`。`./proof.sh --dashboard --integration --bundle` 会运行合成数据、界面渲染、装卸和本机应用验证，截图写入 `proof-out/`。加上 `PROOF_ANIM=1` 检查动画。`--examples` 生成中英文侧栏示例，`--integration --english` 渲染英文聊天窗口。
 
 [协作规范](AGENTS.md)　/　[Apache-2.0 许可证](LICENSE)

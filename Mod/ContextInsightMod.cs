@@ -34,6 +34,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     private InspectContextPlugin? _tool;
     private IAsyncDisposable? _toolHandle;
     private DashboardMount? _dashboard;
+    private ShowcaseMount? _showcase;
     private Task _configuration = Task.CompletedTask;
     private bool _isStopping;
 
@@ -56,6 +57,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             // host assemblies through the application's default context.
             using var frameworkContext = AssemblyLoadContext.EnterContextualReflection(null);
             cancellationToken.ThrowIfCancellationRequested();
+            _showcase = new ShowcaseMount(context, _logger);
             // The host prewarms and hides its chat window; Show() raises WindowOpened even when the
             // preloaded tree does not raise Loaded again. Subscribe before enumerating open windows.
             _onWindowOpened = Window.WindowOpenedEvent.AddClassHandler<ChatWindow>((w, _) => Attach(w), RoutingStrategies.Direct, true);
@@ -85,6 +87,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             if (_isStopping || _preferences is null) return;
             var settings = _preferences.Settings;
             ApplySettings(settings);
+            _showcase?.Relocalize();
             foreach (var (engine, surfaces) in _windows.Values)
             {
                 surfaces.Rebuild();
@@ -182,6 +185,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
                     using var frameworkContext = AssemblyLoadContext.EnterContextualReflection(null);
+                    if (_showcase is not null) await _showcase.DisposeAsync();
                     _onWindowOpened?.Dispose(); _onWindowOpened = null;
                     _onInputLoaded?.Dispose(); _onInputLoaded = null;
                     _onWindowActive?.Dispose(); _onWindowActive = null;
@@ -202,7 +206,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             if (_preferences is not null) await _preferences.DisposeAsync().ConfigureAwait(false);
             _activity.Clear();
             _context = null; _preferences = null; _prefix = null; _windows.Clear(); _closing.Clear();
-            _toolHandle = null; _dashboard = null; _tool = null; _logger = null;
+            _toolHandle = null; _dashboard = null; _showcase = null; _tool = null; _logger = null;
         }
     }
 }

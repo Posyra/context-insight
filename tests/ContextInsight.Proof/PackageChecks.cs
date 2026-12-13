@@ -31,6 +31,10 @@ internal static class PackageChecks
         }
         check(files.Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).ToHashSet().SetEquals(
             ["ContextInsight.dll", "zh-Hans/ContextInsight.resources.dll"]), "package includes no host, platform or third-party DLLs");
+        var examples = new[] { "home", "chat", "requests", "activity" }
+            .SelectMany(name => new[] { name + ".png", name + ".zh-Hans.png" }).Append("intro.png").Append("intro-dark.png");
+        check(examples.All(name => zip.GetEntry("docs/images/" + name) is { Length: > 1024 }),
+            "offline package contains both theme headers and all four examples in both languages");
         var resources = Names("ContextInsight.dll");
         check(resources.Contains("Posyra.ContextInsight.I18N.Strings.resources") && resources.Contains("Posyra.ContextInsight.Icon.svg") &&
             Names("zh-Hans/ContextInsight.resources.dll").Contains("Posyra.ContextInsight.I18N.Strings.zh-Hans.resources"),
