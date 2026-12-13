@@ -96,7 +96,7 @@ internal sealed partial class DashboardPage
         var clear = IconButton(TablerIconKind.X, Tr.Of("清除筛选", "Clear filter"), 14).Named("ClearFilter");
         clear.Click += (_, _) => { ResetFilter(); Refine(); };
         _filterLabel.Child = Cols("Auto,*,Auto", 7, Kit.Icon(TablerIconKind.Search, 15, K.Accent),
-            Text(Tr.Of($"关联会话 · {filter.Label}", $"Chats matching {filter.Label}"), 12, K.Ink, FontWeight.Medium).Tip(filter.Label), clear);
+            Text(Tr.Of($"与「{filter.Label}」相关的会话", $"Chats matching {filter.Label}"), 12, K.Ink, FontWeight.Medium).Tip(filter.Label), clear);
         _filterLabel.IsVisible = true;
         Refine();
         Dispatcher.UIThread.Post(() =>
@@ -141,7 +141,7 @@ internal sealed partial class DashboardPage
         }
         if (all.Length > _shown)
         {
-            var more = Action(Tr.Of($"加载更多 · 剩余 {all.Length - _shown} 个会话", $"Show more · {all.Length - _shown} remaining"), "Secondary",
+            var more = Action(Tr.Of($"加载更多（剩余 {all.Length - _shown} 个会话）", $"Show more ({all.Length - _shown} remaining)"), "Secondary",
                 TablerIconKind.ChevronDown).Named("MoreChats");
             more.HorizontalAlignment = HorizontalAlignment.Center;
             more.Click += (_, _) => { _shown += _pageSize; RenderSessions(false); };
@@ -189,7 +189,7 @@ internal sealed partial class DashboardPage
         card.Named($"Chat.{chat.Id:N}");
         AutomationProperties.SetName(card, Tr.Of($"打开会话 {chat.Title}", $"Open chat {chat.Title}"));
         card.Tag = (chat.Id, note);
-        return card.Tip(Tr.Of($"打开会话 · {chat.Title}", $"Open chat · {chat.Title}"));
+        return card.Tip(Tr.Of($"打开「{chat.Title}」", $"Open “{chat.Title}”"));
     }
 
     private async void OpenSession(object? sender, RoutedEventArgs args)

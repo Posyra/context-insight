@@ -121,7 +121,8 @@ try
         }
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
-        var edgeCases = new StackPanel { Spacing = 12 };
+        var edgeCases = Kit.Row(12);
+        var turns = Kit.Row(12);
         var samples = new List<(RingView Ring, FooterView Footer, double Width)>();
         var measured = snapshot.Window with { Used = 71_215, Capacity = 1_000_000, Input = 69_803, Output = 1412 };
         foreach (var width in new double[] { 220, 254, 360, 792 })
@@ -134,20 +135,30 @@ try
             flyout.Root.Width = w;
             details.Root.Width = width;
             details.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => Expand(details.Root));
-            edgeCases.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Frame(flyout.Root), Frame(details.Root) } });
+            edgeCases.Children.Add(Frame(flyout.Root));
+            turns.Children.Add(Frame(details.Root));
             samples.Add((flyout, details, width));
         }
         await Shot(host, edgeCases, Path.Combine(output, "widths.png"), inspect: () =>
         {
-            foreach (var (ring, footer, width) in samples)
+            foreach (var (ring, _, _) in samples)
             {
-                var panel = footer.Root.GetVisualDescendants().OfType<Border>().SingleOrDefault(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.TurnDetail");
-                Check(panel is { IsEffectivelyVisible: true } && Math.Abs(panel.Bounds.Width - width) <= 1, $"expanded detail fills the {width}px message column");
                 var numbers = ring.Root.GetVisualDescendants().OfType<TextBlock>().Where(c => AutomationProperties.GetAutomationId(c)?.StartsWith("ContextInsight.Window") == true).ToArray();
                 var labels = numbers.Select(n => n.Text).ToArray();
                 Check(labels.Contains("71.2k") && labels.Contains("7.1%") && numbers.All(n => n.Padding.Right >= 3 &&
                     n.TranslatePoint(new Point(n.Bounds.Width, 0), ring.Root) is { } point && point.X < ring.Root.Bounds.Width - 4),
                     $"headline and percent retain complete text with trailing ink clearance at {ring.Root.Width}px");
+            }
+        });
+        await Shot(host, turns, Path.Combine(output, "turn-widths.png"), inspect: () =>
+        {
+            foreach (var (_, footer, width) in samples)
+            {
+                var panel = footer.Root.GetVisualDescendants().OfType<Border>().SingleOrDefault(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.TurnDetail");
+                Check(panel is { IsEffectivelyVisible: true } && Math.Abs(panel.Bounds.Width - width) <= 1, $"expanded detail fills the {width}px message column");
+                var strip = footer.Root.GetVisualDescendants().OfType<MetricStrip>().Single();
+                Check(strip.Items.All(item => item.Bounds.Right <= strip.Bounds.Width + 1) &&
+                    (width > 254 || strip.Items[^1].Bounds.Top > 0), $"metric groups wrap without overflowing the {width}px footer");
             }
         });
         foreach (var (ring, footer, _) in samples) { ring.Dispose(); footer.Dispose(); }

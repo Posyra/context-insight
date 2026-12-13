@@ -118,12 +118,12 @@ internal sealed class TimelinePage : IPage
             var turns = a.Turns.Where(t => t.StepCount > 0).ToArray();
             if (index >= turns.Length) return string.Empty;
             var last = a.Steps[turns[index].FirstStep + turns[index].StepCount - 1];
-            return Tr.Of($"第 {turns[index].Index + 1} 轮 · {turns[index].StepCount} 步\n≈{Fmt.Exact(last.InputMix.Total)} 词元\n{turns[index].UserBrief}",
-                $"Turn {turns[index].Index + 1} · {turns[index].StepCount} steps\n≈{Fmt.Exact(last.InputMix.Total)} tokens\n{turns[index].UserBrief}");
+            return Tr.Of($"第 {turns[index].Index + 1} 轮（{turns[index].StepCount} 步）\n≈{Fmt.Exact(last.InputMix.Total)} 词元\n{turns[index].UserBrief}",
+                $"Turn {turns[index].Index + 1} ({turns[index].StepCount} steps)\n≈{Fmt.Exact(last.InputMix.Total)} tokens\n{turns[index].UserBrief}");
         }
         var s = a.Steps[index];
-        var lines = new List<string> { Shared.StepName(a, index) + " · " + Fmt.Clock(s.Started), $"≈{Fmt.Exact(s.InputMix.Total)}  (Δ {Fmt.Signed(s.InputDelta.Total, false)})" };
-        if (s.Actual is { } actual) lines.Add(Tr.Of($"实际输入 {Fmt.Exact(actual.Input)} · 输出 {Fmt.Exact(actual.Output)}", $"Actual in {Fmt.Exact(actual.Input)} · out {Fmt.Exact(actual.Output)}"));
+        var lines = new List<string> { Shared.StepName(a, index) + "   " + Fmt.Clock(s.Started), $"≈{Fmt.Exact(s.InputMix.Total)}  (Δ {Fmt.Signed(s.InputDelta.Total, false)})" };
+        if (s.Actual is { } actual) lines.Add(Tr.Of($"实际输入 {Fmt.Exact(actual.Input)}，输出 {Fmt.Exact(actual.Output)}", $"Actual in {Fmt.Exact(actual.Input)}, out {Fmt.Exact(actual.Output)}"));
         foreach (var flag in s.Flags) lines.Add("⚑ " + Tr.Name(flag));
         return string.Join('\n', lines);
     }
@@ -146,7 +146,7 @@ internal sealed class TimelinePage : IPage
         }
         else Add(Tr.Of($"估算输出 ≈{Fmt.Tokens(s.OutputEstimate)}", $"Est. out ≈{Fmt.Tokens(s.OutputEstimate)}"), Palette.Pink, Tr.Of("统计库中没有与此步匹配的请求记录。", "No request record matched this step."));
         if (_engine.Settings.ShowPerformance && s.Seconds is { } seconds) Add(Tr.Of($"耗时 {Fmt.Duration(seconds)}", $"{Fmt.Duration(seconds)}"), Palette.Slate, Tr.Of("模型活跃时间，不含工具执行与等待确认。", "Model-active time, excluding tool runs and approvals."));
-        if (_engine.Settings.ShowTools && s.ToolCount > 0) Add(Tr.Of($"工具 {s.ToolCount} · {Fmt.Duration(s.ToolSeconds)}", $"{s.ToolCount} tools · {Fmt.Duration(s.ToolSeconds)}"), Palette.Teal);
+        if (_engine.Settings.ShowTools && s.ToolCount > 0) Add(Tr.Of($"工具 {s.ToolCount}   {Fmt.Duration(s.ToolSeconds)}", $"{s.ToolCount} tools   {Fmt.Duration(s.ToolSeconds)}"), Palette.Teal);
         if (s.UsdCost is { } cost && _engine.Settings.ShowCostEstimates) Add(Fmt.Usd(cost), Palette.Green);
         foreach (var flag in s.Flags) Add(Tr.Name(flag), Palette.Of(flag));
 
@@ -165,8 +165,8 @@ internal sealed class TimelinePage : IPage
         body.Children.Add(bar);
         body.Children.Add(Shared.Legend(s.InputMix, previous));
         if (s.Actual?.Input is { } input)
-            body.Children.Add(Text(Tr.Of($"本地重放 {Fmt.Exact(s.Context.Total)} · 输入差值 {Fmt.Signed(input - s.Context.Total)}。分类已按上报输入校准。",
-                $"Local replay {Fmt.Exact(s.Context.Total)} · difference {Fmt.Signed(input - s.Context.Total)}. Categories are aligned to reported input."), 11, K.Muted, wrap: true));
+            body.Children.Add(Text(Tr.Of($"本地重放 {Fmt.Exact(s.Context.Total)}，输入差值 {Fmt.Signed(input - s.Context.Total)}。分类已按上报输入校准。",
+                $"Local replay {Fmt.Exact(s.Context.Total)}, difference {Fmt.Signed(input - s.Context.Total)}. Categories are aligned to reported input."), 11, K.Muted, wrap: true));
         body.Children.Add(browse);
         browse.HorizontalAlignment = HorizontalAlignment.Left;
         return Card(body);
@@ -236,8 +236,8 @@ internal sealed class TimelinePage : IPage
         var color = Palette.Of(e.Kind);
         var icon = new TablerIcon { Kind = Shared.Icon(e.Kind), Size = 13, Width = 13, Height = 13, Foreground = Palette.Solid(color), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
         var text = Col(1, Text(e.Title, 12, K.Ink, FontWeight.Medium));
-        var meta = Tr.Of($"第 {e.Turn + 1} 轮 · 第 {e.Step + 1} 步 · {Fmt.Clock(e.Time)}", $"Turn {e.Turn + 1} · step {e.Step + 1} · {Fmt.Clock(e.Time)}");
-        text.Children.Add(Text(e.Detail is { Length: > 0 } ? $"{e.Detail} · {meta}" : meta, 10.5, K.Muted, wrap: true));
+        var meta = Tr.Of($"第 {e.Turn + 1} 轮   第 {e.Step + 1} 步   {Fmt.Clock(e.Time)}", $"Turn {e.Turn + 1}, step {e.Step + 1}   {Fmt.Clock(e.Time)}");
+        text.Children.Add(Text(e.Detail is { Length: > 0 } ? $"{e.Detail}\n{meta}" : meta, 10.5, K.Muted, wrap: true));
         var grid = Cols("Auto,Auto,*,Auto", 7, icon, Chip(Tr.Name(e.Kind), color), text);
         ((Control)grid.Children[1]).VerticalAlignment = VerticalAlignment.Top;
         if (e.TokenDelta is { } delta && delta != 0) grid.Children.Add(Colored(Fmt.Signed(delta), delta > 0 ? Palette.Amber : Palette.Green, 11.5, FontWeight.SemiBold).At(3));

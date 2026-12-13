@@ -37,16 +37,16 @@ internal sealed class FleetPage(SessionEngine engine) : IPage
         tiles.Children.Add(StatTile(Tr.Of("子代理词元", "Sub tokens"), Fmt.Tokens(agents.Sum(x => x.Input + x.Output)), null, Palette.Violet,
             Tr.Of("子代理各次请求的输入与输出之和（服务商上报）。", "Sum of provider-reported input and output over all subagent requests.")).At(3));
         var list = Col(8, tiles, AgentCard(Tr.Of("主智能体", "Main agent"), s.Title, s.Busy, false, a.Current, s.Window.Used, s.Window.Capacity,
-            Tr.Of($"{a.Steps.Length} 步 · {a.ToolCalls} 次工具", $"{a.Steps.Length} steps · {a.ToolCalls} tools"), s.Window.Model, null, null, 0, null));
+            Tr.Of($"{a.Steps.Length} 步   {a.ToolCalls} 次工具", $"{a.Steps.Length} steps   {a.ToolCalls} tools"), s.Window.Model, null, null, 0, null));
         if (agents.Length == 0)
             list.Children.Add(Empty(TablerIconKind.Robot, Tr.Of("本会话没有子代理", "No subagents in this chat"),
                 Tr.Of("助手调用 run_subagent 后，每个子代理的上下文、用量与回报会显示在这里。", "When the assistant calls run_subagent, each subagent's context, usage and report appears here.")));
         var index = 0;
         foreach (var agent in agents.OrderBy(x => x.Started))
         {
-            var meta = Tr.Of($"{agent.Steps} 步 · {agent.Tools} 次工具 · {Fmt.Duration(agent.Seconds)}", $"{agent.Steps} steps · {agent.Tools} tools · {Fmt.Duration(agent.Seconds)}");
-            var usage = agent.Input + agent.Output > 0 ? Tr.Of($"输入 {Fmt.Tokens(agent.Input)} · 输出 {Fmt.Tokens(agent.Output)}" + (agent.Input > 0 ? $" · 缓存 {Fmt.Percent((double)agent.Cached / agent.Input, 0)}" : string.Empty),
-                $"in {Fmt.Tokens(agent.Input)} · out {Fmt.Tokens(agent.Output)}" + (agent.Input > 0 ? $" · cache {Fmt.Percent((double)agent.Cached / agent.Input, 0)}" : string.Empty)) : null;
+            var meta = Tr.Of($"{agent.Steps} 步   {agent.Tools} 次工具   {Fmt.Duration(agent.Seconds)}", $"{agent.Steps} steps   {agent.Tools} tools   {Fmt.Duration(agent.Seconds)}");
+            var usage = agent.Input + agent.Output > 0 ? Tr.Of($"输入 {Fmt.Tokens(agent.Input)}   输出 {Fmt.Tokens(agent.Output)}" + (agent.Input > 0 ? $"   缓存 {Fmt.Percent((double)agent.Cached / agent.Input, 0)}" : string.Empty),
+                $"in {Fmt.Tokens(agent.Input)}   out {Fmt.Tokens(agent.Output)}" + (agent.Input > 0 ? $"   cache {Fmt.Percent((double)agent.Cached / agent.Input, 0)}" : string.Empty)) : null;
             var card = AgentCard(agent.Title, agent.Brief, agent.Running, agent.Failed, agent.Context, agent.LastInput, agent.ContextLimit, meta, agent.Model, usage,
                 agent.Report, agent.Depth, () => engine.InspectStep(agent.ParentStep));
             list.Children.Add(first ? card.Enter(++index) : card);
@@ -69,7 +69,7 @@ internal sealed class FleetPage(SessionEngine engine) : IPage
         var bar = new StackBar(8);
         bar.Set(Shared.Parts(context, context.Total > 0 && used is > 0 ? (double)used.Value / context.Total : 1), limit ?? 0);
         body.Children.Add(bar);
-        var size = (used is null ? "≈" : string.Empty) + Fmt.Tokens(total) + (limit is > 0 ? $" / {Fmt.Tokens(limit)} · {Fmt.Percent((double)total / limit.Value)}" : string.Empty);
+        var size = (used is null ? "≈" : string.Empty) + Fmt.Tokens(total) + (limit is > 0 ? $" / {Fmt.Tokens(limit)}  ({Fmt.Percent((double)total / limit.Value)})" : string.Empty);
         body.Children.Add(Cols("*,Auto", 8, Text(meta, 11, K.Muted), Num(size, 11.5, FontWeight.Medium)));
         if (usage is not null) body.Children.Add(Text(usage, 11, K.Muted));
         if (report is { Length: > 0 })
@@ -206,10 +206,10 @@ internal static class SessionReport
     internal static string Markdown(SessionSnapshot s)
     {
         var a = s.Analysis; var w = s.Window; var sb = new StringBuilder();
-        sb.AppendLine($"# Context Insight · {s.Title}").AppendLine();
+        sb.AppendLine($"# Context Insight — {s.Title}").AppendLine();
         sb.AppendLine($"- Chat: `{s.ChatId}`").AppendLine($"- Exported: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}").AppendLine($"- Model: {w.Model ?? "—"}");
         sb.AppendLine($"- Window: {Fmt.Exact(s.Reading.Used)} / {Fmt.Exact(w.Capacity)} tokens ({Fmt.Percent(s.Occupied)})");
-        sb.AppendLine($"- Turns: {a.Turns.Length} · Steps: {a.Steps.Length} · Tool calls: {a.ToolCalls} ({a.FailedTools} failed) · Subagents: {a.Agents.Length}");
+        sb.AppendLine($"- Turns: {a.Turns.Length}\n- Steps: {a.Steps.Length}\n- Tool calls: {a.ToolCalls} ({a.FailedTools} failed)\n- Subagents: {a.Agents.Length}");
         sb.AppendLine($"- Estimated cost: {Fmt.Usd(s.Cost.Usd)} (priced {s.Cost.Priced}/{s.Cost.Requests} requests)").AppendLine();
         sb.AppendLine("## Current context (estimated)").AppendLine().AppendLine("| Category | Tokens | Share |").AppendLine("| --- | ---: | ---: |");
         foreach (var c in Cats.All) sb.AppendLine($"| {Tr.Name(c)} | {Fmt.Exact(a.Current[c])} | {Fmt.Percent(a.Current.Share(c))} |");
@@ -218,12 +218,12 @@ internal static class SessionReport
         if (a.Billed.Total > 0)
         {
             sb.AppendLine("## Attributed usage").AppendLine();
-            foreach (var cat in Cats.All.Where(c => a.Billed[c] > 0)) sb.AppendLine($"- {Tr.Name(cat)} · {Fmt.Exact(a.Billed[cat])}");
-            sb.AppendLine($"- Total · {Fmt.Exact(a.Billed.Total)}").AppendLine();
+            foreach (var cat in Cats.All.Where(c => a.Billed[c] > 0)) sb.AppendLine($"- {Tr.Name(cat)}  {Fmt.Exact(a.Billed[cat])}");
+            sb.AppendLine($"- Total  {Fmt.Exact(a.Billed.Total)}").AppendLine();
         }
         sb.AppendLine("## Timing").AppendLine();
         var t = a.Timing;
-        sb.AppendLine($"Waiting {Fmt.Duration(t.Waiting)} · Thinking {Fmt.Duration(t.Thinking)} · Answering {Fmt.Duration(t.Answering)} · Tool args {Fmt.Duration(t.ToolArgs)} · Tool runs {Fmt.Duration(t.ToolRuns)} · Other {Fmt.Duration(t.Other)}").AppendLine();
+        sb.AppendLine($"- Waiting {Fmt.Duration(t.Waiting)}\n- Thinking {Fmt.Duration(t.Thinking)}\n- Answering {Fmt.Duration(t.Answering)}\n- Tool args {Fmt.Duration(t.ToolArgs)}\n- Tool runs {Fmt.Duration(t.ToolRuns)}\n- Other {Fmt.Duration(t.Other)}").AppendLine();
         if (a.Tools.Length > 0)
         {
             sb.AppendLine("## Tools").AppendLine().AppendLine("| Tool | Calls | Failed | Context tokens | Seconds |").AppendLine("| --- | ---: | ---: | ---: | ---: |");
@@ -233,7 +233,7 @@ internal static class SessionReport
         if (a.Events.Length > 0)
         {
             sb.AppendLine("## Events").AppendLine();
-            foreach (var e in a.Events) sb.AppendLine($"- {e.Time.ToLocalTime():HH:mm:ss} · {Tr.Name(e.Kind)} · {e.Title}" + (e.TokenDelta is { } d ? $" ({Fmt.Signed(d, false)})" : string.Empty));
+            foreach (var e in a.Events) sb.AppendLine($"- {e.Time.ToLocalTime():HH:mm:ss}  **{Tr.Name(e.Kind)}**  {e.Title}" + (e.TokenDelta is { } d ? $" ({Fmt.Signed(d, false)})" : string.Empty));
             sb.AppendLine();
         }
         if (s.Insights.Length > 0)

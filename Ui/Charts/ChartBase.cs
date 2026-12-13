@@ -173,7 +173,7 @@ internal sealed class DonutChart : ChartBase
             }
         }
         if (hit != _hover) { _hover = hit; InvalidateVisual(); }
-        Tip(hit >= 0 ? _slices[hit].Tip ?? $"{_slices[hit].Label} · {Fmt.Percent(_to[hit] / _to.Sum())}" : null);
+        Tip(hit >= 0 ? _slices[hit].Tip ?? $"{_slices[hit].Label}\n{Fmt.Percent(_to[hit] / _to.Sum())}" : null);
     }
 }
 
@@ -261,7 +261,7 @@ internal sealed class StackBar : ChartBase
             }
         }
         if (hit != _hover) { _hover = hit; InvalidateVisual(); }
-        Tip(hit >= 0 ? _parts[hit].Tip ?? $"{_parts[hit].Label} · {Fmt.Tokens((long)_to[hit], false)} · {Fmt.Percent(_to[hit] / _capacity)}" : null);
+        Tip(hit >= 0 ? _parts[hit].Tip ?? $"{_parts[hit].Label}\n{Fmt.Tokens((long)_to[hit], false)}  ({Fmt.Percent(_to[hit] / _capacity)})" : null);
     }
 }
 

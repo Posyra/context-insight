@@ -54,13 +54,13 @@ internal sealed class InspectContextPlugin : ModChatPlugin
     {
         var sb = new StringBuilder();
         var mix = a.Current;
-        sb.AppendLine($"# Context report{(string.IsNullOrWhiteSpace(title) ? string.Empty : " · " + title)}");
+        sb.AppendLine($"# Context report{(string.IsNullOrWhiteSpace(title) ? string.Empty : " — " + title)}");
         sb.AppendLine();
         var used = window.TotalTokenCount; var limit = window.ContextLimit;
         sb.AppendLine(used is { } u
             ? $"Window: {u:N0} / {(limit is > 0 ? limit.Value.ToString("N0") : "unknown")} tokens" + (limit is > 0 ? $" ({(double)u / limit.Value:P1} used, {window.Kind})" : $" ({window.Kind})")
             : $"Window: not measured yet (limit {(limit is > 0 ? limit.Value.ToString("N0") : "unknown")}); estimated next prompt ≈{mix.Total:N0} tokens");
-        sb.AppendLine($"Model: {window.ModelId ?? a.Prefix.Model ?? "unknown"} · turns {a.Turns.Length} · model requests {a.Steps.Length} · tool calls {a.ToolCalls} ({a.FailedTools} failed) · subagents {a.Agents.Length}");
+        sb.AppendLine($"Model: {window.ModelId ?? a.Prefix.Model ?? "unknown"}\n- turns {a.Turns.Length}\n- model requests {a.Steps.Length}\n- tool calls {a.ToolCalls} ({a.FailedTools} failed)\n- subagents {a.Agents.Length}");
         sb.AppendLine();
         sb.AppendLine("## Estimated composition of the next prompt");
         foreach (var c in Cats.All)

@@ -60,6 +60,13 @@ internal static class UsageChecks
             matched.Steps[1].InputMix[Cat.Reasoning] == Math.Max(first.OutReasoning, 350) &&
             matched.Steps.Take(2).Sum(x => x.InputDelta.Total) == secondUsage.Input,
             "visible summaries are not double counted and calibrated deltas accumulate exactly");
+        var mixedTurn = TurnMetrics.From([matched.Steps[0], second]);
+        check(mixedTurn.EstimatedInput && mixedTurn.EstimatedOutput && mixedTurn.Input == firstUsage.Input + second.Context.Total &&
+            mixedTurn.Output == firstUsage.Output + second.OutputEstimate && mixedTurn.CacheReports == 1 && mixedTurn.CacheRatio == 0,
+            "turn rollups keep available counts and explicitly estimate missing steps");
+        var unmeasured = TurnMetrics.From([first, second]);
+        check(unmeasured.CacheRatio is null && unmeasured.Throughput is null && unmeasured.Usd is null,
+            "missing cache, speed and cost readings stay unavailable");
         var sample = matched with { Steps = [.. matched.Steps.Take(2)], Events = [], Current = second.Context.Add(Cat.Answer, 100) };
         var window = SessionSnapshot.NoWindow with { Model = Scenario.Model, Capacity = 200000 };
         var reading = WindowReading.Resolve(sample, window);

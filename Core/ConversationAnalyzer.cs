@@ -490,7 +490,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 bool? ok = result is null ? group.IsBusy ? null : false : !failed;
                 var brief = ToolBrief(name, args);
                 step.Calls += argTokens; step.Tools++;
-                step.Response.Add(brief.Length > 0 ? $"{name} · {brief}" : name);
+                step.Response.Add(brief.Length > 0 ? $"{name}  {brief}" : name);
                 var callKey = $"{key}.c{c}";
                 Add(new() { Key = callKey, Cat = Cat.ToolCalls, Kind = ItemKind.ToolCall, Title = name, Detail = brief, Tag = call.PluginName, Tokens = argTokens,
                     OutputOf = step.Index, Time = group.CreatedAt, NodeId = node.Id, Pos = pos, Ok = ok, Load = () => new(TokenCounter.Json(args), Fields(args)) });
@@ -741,7 +741,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 {
                     var info = Subagent(child, Arg(args, "title") ?? string.Empty, Arg(args, "prompt") ?? string.Empty, step, ok, depth + 1);
                     _agents.Add(info);
-                    Event(EventKind.Subagent, at, info.Title, Tr.Of($"{info.Steps} 步 · {info.Tools} 次工具", $"{info.Steps} steps · {info.Tools} tools"), resultTokens, null);
+                    Event(EventKind.Subagent, at, info.Title, Tr.Of($"{info.Steps} 步，{info.Tools} 次工具", $"{info.Steps} steps, {info.Tools} tools"), resultTokens, null);
                     break;
                 }
             }
@@ -922,7 +922,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             {
                 var s = _steps[i];
                 var entering = inputs[s.Index].Select(x => x.Title).Distinct().ToArray();
-                var inBrief = entering.Length == 0 ? string.Empty : string.Join(" · ", entering.Take(3)) + (entering.Length > 3 ? $" +{entering.Length - 3}" : string.Empty);
+                var inBrief = entering.Length == 0 ? string.Empty : string.Join(Tr.Of("、", ", "), entering.Take(3)) + (entering.Length > 3 ? $" +{entering.Length - 3}" : string.Empty);
                 var response = s.Response.Count == 0 ? string.Empty : s.Response[0] + (s.Response.Count > 1 ? $" +{s.Response.Count - 1}" : string.Empty);
                 var inTurn = i - (_turns.Count > s.Turn ? _turns[s.Turn].FirstStep : 0);
                 steps.Add(new(s.Index, s.Turn, inTurn, s.NodeId, s.Started, s.Finished, s.Context, s.Context.Minus(previous), s.Reasoning, s.Answer, s.Calls,

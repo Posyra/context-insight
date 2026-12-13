@@ -38,7 +38,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private readonly StackPanel _body = Col(16);
     private readonly TextBlock _status = Text(null, 12, K.Muted, wrap: true);
     private readonly TextBlock _date = Text(null, 12, K.Muted, wrap: true);
-    private readonly TextBlock _updated = Text(null, 11, K.Muted, wrap: true);
+    private readonly MetricStrip _updated = new();
     private readonly Segmented _range;
     private readonly Button _resetDay, _refresh;
     private readonly Border _notice = new();
@@ -317,7 +317,9 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         if (_settings.ShowRankings) RenderRanks();
         if (_settings.ShowSessions) RenderSessions(initial);
         var at = DateTime.Now;
-        _updated.Text = Tr.Of($"本机统计 · {at:HH:mm:ss} 更新 · {_stats.Quality.Devices} 台设备的记录", $"Local statistics · Updated {at:HH:mm:ss} · {_stats.Quality.Devices} recorded devices");
+        _updated.Items.Clear();
+        _updated.Add(Tr.Of("本机统计更新于", "Last local update"), at.ToString("HH:mm:ss"), TablerIconKind.Clock);
+        if (_stats.Quality.Devices > 0) _updated.Add(Tr.Of("记录设备", "Recorded devices"), _stats.Quality.Devices.ToString());
         if (!_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible && !_sessionSection.IsVisible)
             SetStatus(Tr.Of("已隐藏所有统计组件。可在模组设置中重新开启。", "All dashboard sections are hidden. Show them in mod settings."));
     }

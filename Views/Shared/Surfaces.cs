@@ -133,7 +133,7 @@ internal sealed class RingView : LiveSurface
 internal sealed class FooterView : LiveSurface
 {
     private readonly Guid _node;
-    private readonly TextBlock _summary = Text(null, 11.5, K.Ink, wrap: true);
+    private readonly MetricStrip _summary = new(15);
     private readonly TablerIcon _chevron = Icon(TablerIconKind.ChevronDown, 12);
     private readonly Border _detail = new() { IsVisible = false, Margin = new Thickness(0, 6, 0, 2) };
     private readonly Border _pill;
@@ -170,7 +170,8 @@ internal sealed class FooterView : LiveSurface
         var settings = Engine.Settings;
         if (s.TurnOf(_node) is not var (_, steps) || steps.Length == 0)
         {
-            _summary.Text = Tr.Of("本轮统计待记录", "Turn statistics pending");
+            _summary.Items.Clear();
+            _summary.Items.Add(Text(Tr.Of("本轮统计待记录", "Turn statistics pending"), 11.5, K.Muted));
             _pill.IsEnabled = false; _chevron.IsVisible = false;
             _detail.IsVisible = _open = false; _detail.Child = null; _key = _detailKey = null;
             return;
@@ -183,62 +184,72 @@ internal sealed class FooterView : LiveSurface
             _detail.IsVisible = _open;
             if (_open) _chevron.RenderTransform = TransformOperations.Parse("rotate(180deg)");
         }
-        var key = (steps[^1], steps.Length, settings.ShowCache, settings.ShowCostEstimates, settings.ShowPerformance, settings.ShowTools, settings.ShowReasoning, settings.ShowSidebar, settings.ShowTimeline, settings.ShowBrowser, settings.ShowFooterChart, Fmt.Compact, Palette.Accessible);
+        var metrics = TurnMetrics.From(steps);
+        var key = (steps[^1], steps.Length, metrics, settings.ShowCache, settings.ShowCostEstimates, settings.ShowPerformance,
+            settings.ShowTools, settings.ShowReasoning, settings.ShowSidebar, settings.ShowTimeline, settings.ShowBrowser,
+            settings.ShowFooterChart, settings.AllowContentPreview, Fmt.Compact, Palette.Accessible);
         if (!key.Equals(_key))
         {
             _key = key;
-            long input = steps.Sum(x => x.Actual?.Input ?? 0), cached = steps.Sum(x => x.Actual?.Cached ?? 0), output = steps.Sum(x => x.Actual?.Output ?? x.OutputEstimate);
-            var parts = new List<string>();
-            if (input > 0) parts.Add($"↑ {Fmt.Tokens(input)}");
-            parts.Add((steps.Any(x => x.Actual?.Output is not null) ? "↓ " : "↓ ≈") + Fmt.Tokens(output));
-            if (settings.ShowCache && input > 0) parts.Add(Tr.Of($"缓存 {Fmt.Percent((double)cached / input, 0)}", $"cache {Fmt.Percent((double)cached / input, 0)}"));
-            parts.Add(Tr.Of($"{steps.Length} 步", $"{steps.Length} steps"));
-            var tools = steps.Sum(x => x.ToolCount);
-            if (settings.ShowTools && tools > 0) parts.Add(Tr.Of($"{tools} 次工具", $"{tools} tools"));
+            _summary.Items.Clear();
+            _summary.Add(string.Empty, Input(metrics), TablerIconKind.ArrowUp, Tr.Of("输入词元", "Input tokens"));
+            _summary.Add(string.Empty, Output(metrics), TablerIconKind.ArrowDown, Tr.Of("输出词元", "Output tokens"));
+            if (settings.ShowCache && metrics.CacheRatio is { } ratio)
+                _summary.Add(Tr.Of("缓存", "Cache"), Fmt.Percent(ratio, 0), tip: CacheNote(metrics, steps.Length));
+            _summary.Add(string.Empty, Tr.Of($"{steps.Length} 步", $"{steps.Length} steps"), TablerIconKind.Stack2);
+            if (settings.ShowTools && metrics.Tools > 0)
+                _summary.Add(string.Empty, Tr.Of($"{metrics.Tools} 次工具", $"{metrics.Tools} tools"), TablerIconKind.Tool);
             if (settings.ShowPerformance)
             {
-                parts.Add(Fmt.Duration(steps.Sum(x => (x.Seconds ?? 0) + x.ToolSeconds)));
-                var timed = steps.Where(x => x.Actual is { Output: > 0, GenerationSeconds: > 0.05 }).ToArray();
-                if (timed.Length > 0)
-                {
-                    var rate = timed.Sum(x => (double)x.Actual!.Output!.Value) / timed.Sum(x => x.Actual!.GenerationSeconds!.Value);
-                    if (rate <= 1000) parts.Add(Fmt.Rate(rate));
-                }
+                if (metrics.Elapsed is { } elapsed) _summary.Add(string.Empty, Fmt.Duration(elapsed), TablerIconKind.Clock);
+                if (metrics.Throughput is { } rate) _summary.Add(string.Empty, Fmt.Rate(rate), TablerIconKind.Bolt);
             }
-            if (settings.ShowCostEstimates && steps.Any(x => x.UsdCost.HasValue)) parts.Add(Fmt.Usd(steps.Sum(x => x.UsdCost ?? 0)));
-            _summary.Text = string.Join("  ·  ", parts);
+            if (settings.ShowCostEstimates && metrics.Usd is { } usd)
+                _summary.Add(string.Empty, Fmt.Usd(usd), TablerIconKind.Coins, CostNote(metrics, steps.Length));
         }
         if (!_open || key.Equals(_detailKey)) return;
         _detailKey = key;
-        _detail.Child = Detail(s.Analysis, steps);
+        _detail.Child = Detail(s.Analysis, steps, metrics);
     }
 
-    private Control Detail(SessionAnalysis a, System.Collections.Immutable.ImmutableArray<StepInfo> steps)
+    private static string Input(TurnMetrics m) => m.EstimatedInput ? Fmt.Approx(m.Input) : Fmt.Tokens(m.Input);
+    private static string Output(TurnMetrics m) => m.EstimatedOutput ? Fmt.Approx(m.Output) : Fmt.Tokens(m.Output);
+    private static string CacheNote(TurnMetrics m, int count) => Tr.Of($"{m.CacheReports} / {count} 步有缓存读数", $"Cache counts for {m.CacheReports} of {count} steps");
+    private static string CostNote(TurnMetrics m, int count) => Tr.Of($"已计价 {m.Priced} / {count} 步", $"{m.Priced} of {count} priced");
+
+    private Control Detail(SessionAnalysis a, System.Collections.Immutable.ImmutableArray<StepInfo> steps, TurnMetrics metrics)
     {
         var settings = Engine.Settings;
-        long input = steps.Sum(x => x.Actual?.Input ?? 0), cached = steps.Sum(x => x.Actual?.Cached ?? 0), output = steps.Sum(x => x.Actual?.Output ?? x.OutputEstimate),
-            reasoning = steps.Sum(x => x.Actual?.Reasoning ?? x.OutReasoning);
         var last = steps[^1];
         var tiles = new FlowGrid { MinColumnWidth = 102, MaxColumns = 5, Gap = 7, BalanceRows = true };
         void Tile(string caption, string value, string? note, Color color, string? tip = null) =>
             tiles.Children.Add(StatTile(caption, value, note, color, tip));
-        Tile(Tr.Of("输入", "Input"), Fmt.Tokens(input), settings.ShowCache && input > 0 ? Tr.Of($"缓存 {Fmt.Percent((double)cached / input, 0)}", $"cache {Fmt.Percent((double)cached / input, 0)}") : null, Palette.Blue,
-            Tr.Of("本轮各次请求的输入之和。每一步都会重新发送此前的上下文，因此会大于窗口占用。", "Sum over this turn's requests. Every step re-sends the earlier context, so this exceeds the window size."));
-        Tile(Tr.Of("输出", "Output"), Fmt.Tokens(output), settings.ShowReasoning && output > 0 ? Tr.Of($"思考 {Fmt.Percent((double)reasoning / output, 0)}", $"reasoning {Fmt.Percent((double)reasoning / output, 0)}") : null, Palette.Pink);
-        Tile(Tr.Of("上下文", "Context"), last.Actual?.Input is { } actual ? Fmt.Tokens(actual) : Fmt.Approx(last.InputMix.Total), $"Δ {Fmt.Signed(last.InputMix.Total - (steps[0].Index > 0 ? a.Steps[steps[0].Index - 1].InputMix.Total : 0))}", Palette.Indigo,
-            Tr.Of("本轮最后一次请求的输入，以及相对上一轮结束时的变化。", "Input of the turn's last request and its change since the previous turn."));
+        Tile(Tr.Of("输入", "Input"), Input(metrics), settings.ShowCache && metrics.CacheRatio is { } ratio
+            ? Tr.Of($"缓存 {Fmt.Percent(ratio, 0)}", $"Cache {Fmt.Percent(ratio, 0)}") : null, Palette.Blue,
+            Tr.Of("各步输入之和，含重复传入的上下文。缺少上报的步骤使用本地估算。", "Sum of inputs including repeated context. Unreported steps use local estimates.") +
+            (settings.ShowCache ? "\n" + CacheNote(metrics, steps.Length) : ""));
+        Tile(Tr.Of("输出", "Output"), Output(metrics), settings.ShowReasoning && metrics.Output > 0 && metrics.Reasoning > 0
+            ? Tr.Of($"推理 {Fmt.Percent((double)metrics.Reasoning / metrics.Output, 0)}", $"Reasoning {Fmt.Percent((double)metrics.Reasoning / metrics.Output, 0)}") : null, Palette.Pink);
+        static long WindowSize(StepInfo step) => step.InputMix.Total + (step.Actual?.Output ?? step.OutputEstimate);
+        var window = WindowSize(last);
+        var change = window - (steps[0].Index > 0 ? WindowSize(a.Steps[steps[0].Index - 1]) : 0);
+        Tile(Tr.Of("最近窗口", "Last window"), last.Actual is { Input: not null, Output: not null } ? Fmt.Tokens(window) : Fmt.Approx(window),
+            $"Δ {Fmt.Signed(change)}", Palette.Indigo, Tr.Of("末步的输入加输出，以及相对上一轮结束时的变化。", "Last input plus output, compared with the previous turn's last request."));
         if (settings.ShowPerformance)
-            Tile(Tr.Of("耗时", "Time"), Fmt.Duration(steps.Sum(x => (x.Seconds ?? 0) + x.ToolSeconds)), Tr.Of($"工具 {Fmt.Duration(steps.Sum(x => x.ToolSeconds))}", $"tools {Fmt.Duration(steps.Sum(x => x.ToolSeconds))}"), Palette.Violet);
-        if (settings.ShowCostEstimates && steps.Any(x => x.UsdCost.HasValue)) Tile(Tr.Of("费用", "Cost"), Fmt.Usd(steps.Sum(x => x.UsdCost ?? 0)), Tr.Of("估算", "estimated"), Palette.Green);
+            Tile(Tr.Of("耗时", "Time"), Fmt.Duration(metrics.Elapsed), settings.ShowTools && metrics.Tools > 0
+                ? Tr.Of($"工具 {Fmt.Duration(metrics.ToolSeconds)}", $"Tools {Fmt.Duration(metrics.ToolSeconds)}") : null, Palette.Violet);
+        if (settings.ShowCostEstimates && metrics.Usd is { } usd)
+            Tile(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(usd), CostNote(metrics, steps.Length), Palette.Green);
 
         var body = Col(8, tiles);
         if (settings.ShowFooterChart && steps.Length > 1)
         {
             var chart = new TimelineChart { Compact = true, Height = 48, IsHitTestVisible = Engine.CanNavigate("timeline") };
-            chart.TipOf = i => $"{Shared.StepName(a, steps[i].Index)}\nΔ {Fmt.Signed(steps[i].InputDelta.Total, false)} · {steps[i].ResponseBrief}";
+            chart.TipOf = i => $"{Shared.StepName(a, steps[i].Index)}\nΔ {Fmt.Signed(steps[i].InputDelta.Total, false)}" +
+                (settings.AllowContentPreview ? $"\n{steps[i].ResponseBrief}" : string.Empty);
             chart.Picked += i => Engine.InspectStep(steps[i].Index);
             chart.Set([.. steps.Select(x => new TimelineBar(string.Empty, x.InputDelta, null, [], x.Turn))], true);
-            body.Children.Add(Col(3, Text(Engine.CanNavigate("timeline") ? Tr.Of("逐步增量 · 点击查看请求", "Growth · select a request") : Tr.Of("逐步增量", "Growth"), 11, K.Muted, wrap: true), chart));
+            body.Children.Add(Col(3, Text(Engine.CanNavigate("timeline") ? Tr.Of("逐步增量（点击查看请求）", "Growth per step (select a request)") : Tr.Of("逐步增量", "Growth"), 11, K.Muted, wrap: true), chart));
         }
         var bar = new StackBar(8);
         bar.Set(Shared.Parts(last.InputMix));

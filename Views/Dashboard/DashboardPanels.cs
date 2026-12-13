@@ -38,7 +38,7 @@ internal sealed partial class DashboardPage
                 Tr.Of($"{s.Quality.CacheReports} 次请求报告了正缓存量。比率按全部输入加权。", $"{s.Quality.CacheReports} requests with positive cache counts. Share of all input tokens."));
         if (_settings.ShowTools)
             Add(TablerIconKind.Tool, Tr.Of("工具调用", "Tool calls"), Palette.Amber, Fmt.Exact(s.ToolCalls),
-                Tr.Of($"{s.Tools.Length} 种工具 · {s.ToolFailures} 次失败", $"{s.Tools.Length} tools · {s.ToolFailures} failed"));
+                Tr.Of($"{s.Tools.Length} 种工具，{s.ToolFailures} 次失败", $"{s.Tools.Length} tools, {s.ToolFailures} failed"));
         if (_settings.ShowPerformance)
             Add(TablerIconKind.Clock, Tr.Of("活跃时长", "Active time"), Palette.Violet, Fmt.Duration(s.Quality.ActiveSeconds),
                 Tr.Of("已合并重叠时段", "Overlaps merged"), Tr.Of("合并已完成的模型请求与工具执行区间，排除间隔。", "Union of finished model and tool intervals, excluding idle gaps."));
@@ -52,7 +52,7 @@ internal sealed partial class DashboardPage
     private DonutChart.Slice[] TokenSlices(long input, long cached, long output, long reasoning)
     {
         var slices = new List<DonutChart.Slice>();
-        void Add(string name, long tokens, Color color) => slices.Add(new(name, tokens, color, $"{name} · {Fmt.Exact(tokens)}"));
+        void Add(string name, long tokens, Color color) => slices.Add(new(name, tokens, color, $"{name}\n{Fmt.Exact(tokens)}"));
         if (_settings.ShowCache && cached > 0)
         {
             Add(Tr.Of("缓存输入", "Cached"), cached, Palette.Of(Cat.ToolResults));
@@ -97,8 +97,8 @@ internal sealed partial class DashboardPage
             var bar = new StackBar(8);
             bar.Set([new(Tr.Of("成功", "Succeeded"), quality.Succeeded, Palette.Teal), new(Tr.Of("失败", "Failed"), s.Failures, Palette.Red),
                 new(Tr.Of("取消", "Canceled"), quality.Canceled, Palette.Amber), new(Tr.Of("未完成", "Unfinished"), quality.Unfinished, Palette.Slate)]);
-            var coverage = Text(Tr.Of($"视觉采集 {quality.VisualCaptures:N0} 次 · {quality.Screenshots:N0} 张截图 · {quality.Images:N0} 张图像",
-                $"{quality.VisualCaptures:N0} captures · {quality.Screenshots:N0} screenshots · {quality.Images:N0} images"), 11, K.Muted, wrap: true);
+            var coverage = Text(Tr.Of($"视觉采集 {quality.VisualCaptures:N0} 次，{quality.Screenshots:N0} 张截图，{quality.Images:N0} 张图像",
+                $"{quality.VisualCaptures:N0} captures, {quality.Screenshots:N0} screenshots, {quality.Images:N0} images"), 11, K.Muted, wrap: true);
             coverage.Tip(Tr.Of($"识别 {quality.Elements:N0} 个界面元素。{quality.UnlinkedRequests:N0} 次请求无可打开的本机会话。",
                 $"{quality.Elements:N0} interface elements. {quality.UnlinkedRequests:N0} requests have no local chat to open."));
             var status = Col(8, Header(TablerIconKind.Checklist, Tr.Of("请求状态", "Request health"), tint: Palette.Teal),
@@ -146,9 +146,9 @@ internal sealed partial class DashboardPage
             var label = group == Group.Purpose ? GlobalStatisticsStore.PurposeLabel(bucket.Name) : bucket.Name;
             var amount = byCalls ? bucket.Calls : bucket.Tokens;
             var share = total == 0 ? 0d : (double)amount / total;
-            var details = Tr.Of($"{bucket.Calls:N0} 次调用 · 失败 {bucket.Failures:N0} 次", $"{bucket.Calls:N0} calls · {bucket.Failures:N0} failed");
-            if (_settings.ShowPerformance) details += $" · {Fmt.Duration(bucket.Seconds)}";
-            if (group != Group.Tool && _settings.ShowCostEstimates) details += $"\n{Fmt.Usd(bucket.Priced > 0 ? bucket.Usd : null)} · {PriceCoverage(bucket.Priced, bucket.Calls)}";
+            var details = Tr.Of($"{bucket.Calls:N0} 次调用，失败 {bucket.Failures:N0} 次", $"{bucket.Calls:N0} calls, {bucket.Failures:N0} failed");
+            if (_settings.ShowPerformance) details += $"  ({Fmt.Duration(bucket.Seconds)})";
+            if (group != Group.Tool && _settings.ShowCostEstimates) details += $"\n{Fmt.Usd(bucket.Priced > 0 ? bucket.Usd : null)}  ({PriceCoverage(bucket.Priced, bucket.Calls)})";
             var item = Text(label, 12.5, K.Ink, FontWeight.Medium);
             var measure = Num(byCalls ? $"×{Fmt.Tokens(amount)}" : Fmt.Tokens(amount), 12.5);
             var fraction = Num(Fmt.Percent(share), 11, FontWeight.Normal, K.Muted);

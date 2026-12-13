@@ -68,7 +68,7 @@ internal sealed class BrowserPage : IPage
             if (previous.ChatId != _analysis.ChatId) { _request = -1; _openItems.Clear(); _sections.Clear(); _list.Children.Clear(); Array.Clear(_queries); Array.Fill(_limits, PageSize); }
             _syncing = true;
             var names = new List<string> { Shared.StepName(_analysis, _analysis.Head) };
-            for (var i = _analysis.Head - 1; i >= 0; i--) names.Add($"{Shared.StepName(_analysis, i)} · {Fmt.Clock(_analysis.Steps[i].Started)}");
+            for (var i = _analysis.Head - 1; i >= 0; i--) names.Add($"{Shared.StepName(_analysis, i)}   {Fmt.Clock(_analysis.Steps[i].Started)}");
             _picker.ItemsSource = names;
             _picker.SelectedIndex = _request < 0 ? 0 : Math.Clamp(_analysis.Head - _request, 0, names.Count - 1);
             _syncing = false;
@@ -86,8 +86,8 @@ internal sealed class BrowserPage : IPage
         if (key.Equals(_key)) return;
         _key = key;
         var actual = request < a.Head ? a.Steps[request].Actual?.Input : null;
-        _summary.Text = Tr.Of($"估算合计 ≈{Fmt.Tokens(mix.Total)}", $"Estimated ≈{Fmt.Tokens(mix.Total)}") + (actual is { } n ? Tr.Of($" · 实际 {Fmt.Tokens(n)}", $" · actual {Fmt.Tokens(n)}") : string.Empty) +
-            (a.Prefix.Source is PrefixSource.Configured or PrefixSource.Stored or PrefixSource.Unavailable ? " · " + Shared.Source(a.Prefix.Source) : string.Empty);
+        _summary.Text = Tr.Of($"估算合计 ≈{Fmt.Tokens(mix.Total)}", $"Estimated ≈{Fmt.Tokens(mix.Total)}") + (actual is { } n ? Tr.Of($"   实际 {Fmt.Tokens(n)}", $"   actual {Fmt.Tokens(n)}") : string.Empty) +
+            (a.Prefix.Source is PrefixSource.Configured or PrefixSource.Stored or PrefixSource.Unavailable ? "\n" + Shared.Source(a.Prefix.Source) : string.Empty);
         _summary.Tip(a.Prefix.Note);
         _bar.Set(Shared.Parts(mix));
         var present = a.Items.Where(i => i.PresentAt(request)).ToArray();
@@ -250,7 +250,7 @@ internal sealed class BrowserPage : IPage
         viewer.Bind(TextBlock.ForegroundProperty, K.Ink);
         var copy = IconButton(TablerIconKind.Copy, Tr.Of("复制全文", "Copy all"), 13);
         copy.Click += async (_, _) => { if (_engine.Settings.AllowContentPreview && TopLevel.GetTopLevel(copy)?.Clipboard is { } clipboard) try { await clipboard.SetTextAsync(full); } catch (InvalidOperationException) { } };
-        var meta = Row(8, Text(Tr.Of($"{lines:N0} 行 · {full.Length:N0} 字符", $"{lines:N0} lines · {full.Length:N0} chars"), 10.5, K.Muted));
+        var meta = Row(8, Text(Tr.Of($"{lines:N0} 行，{full.Length:N0} 字符", $"{lines:N0} lines, {full.Length:N0} chars"), 10.5, K.Muted));
         var bar = Cols("*,Auto", 6, meta, copy);
         var scroller = new ScrollViewer { Content = viewer, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var box = Col(4, bar, scroller);

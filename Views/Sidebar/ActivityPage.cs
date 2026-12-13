@@ -148,7 +148,7 @@ internal sealed class ActivityPage : IPage
             if (file.Images > 0) right.Children.Add(Chip($"{file.Images}", Palette.Pink, TablerIconKind.Photo));
             if (file.Added > 0) right.Children.Add(Colored($"+{file.Added}", Palette.Green, 11, FontWeight.SemiBold));
             if (file.Removed > 0) right.Children.Add(Colored($"−{file.Removed}", Palette.Red, 11, FontWeight.SemiBold));
-            var header = Cols("Auto,*,Auto", 6, Tag(ext.Length is > 0 and <= 5 ? ext : "·"), name, right);
+            var header = Cols("Auto,*,Auto", 6, ext.Length is > 0 and <= 5 ? Tag(ext) : Icon(TablerIconKind.File, 13), name, right);
             var f = file;
             rows.Children.Add(new Disclosure(header.Tip(file.Path), () =>
             {
@@ -158,7 +158,7 @@ internal sealed class ActivityPage : IPage
                     var use = op.Use switch { FileUse.Read => Tr.Of("读取", "read"), FileUse.Write => Tr.Of("写入", "write"), FileUse.Search => Tr.Of("搜索", "search"), _ => Tr.Of("图像", "image") };
                     var line = Cols("Auto,Auto,*,Auto", 7, op.Ok == false ? Dot(Palette.Red, 7, 4) : Dot(Palette.Green, 7, 4), Tag(op.Tool),
                         Text(use + (op.Added + op.Removed > 0 ? $"  +{op.Added} −{op.Removed}" : string.Empty), 11.5),
-                        Text(Tr.Of($"第 {op.Turn + 1} 轮·第 {op.Step + 1} 步 · {Fmt.Clock(op.Time)}", $"T{op.Turn + 1} S{op.Step + 1} · {Fmt.Clock(op.Time)}"), 10.5, K.Muted));
+                        Text(Tr.Of($"第 {op.Turn + 1} 轮 第 {op.Step + 1} 步   {Fmt.Clock(op.Time)}", $"T{op.Turn + 1} S{op.Step + 1}   {Fmt.Clock(op.Time)}"), 10.5, K.Muted));
                     log.Children.Add(Clickable(line, () => _engine.InspectStep(op.Step), 4, Tr.Of("在时间线中定位这一步", "Locate this step in the timeline")));
                 }
                 return log;
@@ -204,7 +204,7 @@ internal sealed class ActivityPage : IPage
         if (programs.Length > 0)
         {
             var total = programs.Sum(p => p.Count);
-            body.Children.Add(Text(Tr.Of($"程序分布 · {programs.Length}", $"Programs · {programs.Length}"), 11.5, K.Muted, FontWeight.Medium));
+            body.Children.Add(Text(Tr.Of($"程序分布（{programs.Length}）", $"Programs ({programs.Length})"), 11.5, K.Muted, FontWeight.Medium));
             var list = Col(0);
             for (var i = 0; i < Math.Min(8, programs.Length); i++)
             {
@@ -252,7 +252,7 @@ internal sealed class ActivityPage : IPage
         {
             var status = run.Running ? Icon(TablerIconKind.Loader2, 13, K.Muted) : run.Ok == false ? Icon(TablerIconKind.X, 13, K.Error) : Icon(TablerIconKind.Check, 13, K.Success);
             var right = Row(7, Colored(Fmt.Duration(run.Seconds), run.Seconds > 10 ? Palette.Amber : Palette.Slate, 11, FontWeight.Medium),
-                Text($"T{run.Turn + 1} S{run.Step + 1} · {Fmt.Clock(run.Time)}", 10.5, K.Muted));
+                Text($"T{run.Turn + 1} S{run.Step + 1}   {Fmt.Clock(run.Time)}", 10.5, K.Muted));
             var r = run;
             rows.Children.Add(new Disclosure(Cols("Auto,*,Auto", 6, status, MonoText(run.Command), right), () =>
             {
@@ -285,12 +285,12 @@ internal sealed class ActivityPage : IPage
             var t = tools[i];
             var cost = t.ResultTokens + t.ArgTokens;
             var right = _toolSort == 1 ? $"≈{Fmt.Tokens(cost)}  ×{t.Calls}" : $"×{t.Calls}  ≈{Fmt.Tokens(cost)}";
-            var tip = Tr.Of($"{t.Name}\n调用 {t.Calls} 次，失败 {t.Failures} 次\n参数 ≈{Fmt.Exact(t.ArgTokens)} · 结果 ≈{Fmt.Exact(t.ResultTokens)} 词元\n累计耗时 {Fmt.Duration(t.Seconds)}",
-                $"{t.Name}\n{t.Calls} calls, {t.Failures} failed\nargs ≈{Fmt.Exact(t.ArgTokens)} · results ≈{Fmt.Exact(t.ResultTokens)} tokens\n{Fmt.Duration(t.Seconds)} total");
+            var tip = Tr.Of($"{t.Name}\n调用 {t.Calls} 次，失败 {t.Failures} 次\n参数 ≈{Fmt.Exact(t.ArgTokens)}，结果 ≈{Fmt.Exact(t.ResultTokens)} 词元\n累计耗时 {Fmt.Duration(t.Seconds)}",
+                $"{t.Name}\n{t.Calls} calls, {t.Failures} failed\nargs ≈{Fmt.Exact(t.ArgTokens)}, results ≈{Fmt.Exact(t.ResultTokens)} tokens\n{Fmt.Duration(t.Seconds)} total");
             var row = Rank(t.Failures > 0 ? Palette.Red : Wheel[i % Wheel.Length], t.Name, right, (double)(_toolSort == 1 ? cost : t.Calls) / top, tip);
             list.Children.Add(row);
         }
-        var head = Text(Tr.Of($"{_a.Tools.Length} 种 · {_a.ToolCalls} 次", $"{_a.Tools.Length} tools · {_a.ToolCalls} calls"), 11.5, K.Muted);
+        var head = Text(Tr.Of($"{_a.Tools.Length} 种，共 {_a.ToolCalls} 次", $"{_a.Tools.Length} tools, {_a.ToolCalls} calls"), 11.5, K.Muted);
         return Card(Col(8, Header(TablerIconKind.Tool, Tr.Of("工具调用", "Tool calls"), head, Palette.Amber), sort,
             Text(Tr.Of("“上下文占用”是每种工具的参数与返回结果留在上下文中的估算词元。", "“Context” is the estimated tokens each tool's arguments and results leave in the window."), 10.5, K.Muted, wrap: true), list));
     }
@@ -302,10 +302,10 @@ internal sealed class ActivityPage : IPage
         foreach (var w in _a.Web.Reverse().Take(100))
         {
             var row = Cols("Auto,*,Auto", 7, Chip(w.IsSearch ? Tr.Of("搜索", "Search") : Tr.Of("抓取", "Fetch"), w.IsSearch ? Palette.Blue : Palette.Teal, w.IsSearch ? TablerIconKind.Search : TablerIconKind.Link),
-                Text(w.Target, 11.5), Row(6, w.Ok == false ? Dot(Palette.Red, 7, 4) : null, Text($"≈{Fmt.Tokens(w.ResultTokens)} · {Fmt.Clock(w.Time)}", 10.5, K.Muted)));
+                Text(w.Target, 11.5), Row(6, w.Ok == false ? Dot(Palette.Red, 7, 4) : null, Text($"≈{Fmt.Tokens(w.ResultTokens)}   {Fmt.Clock(w.Time)}", 10.5, K.Muted)));
             list.Children.Add(Clickable(row, () => _engine.InspectStep(w.Step), 5, w.Target));
         }
-        var head = Text(Tr.Of($"{_a.Web.Count(w => w.IsSearch)} 次搜索 · {_a.Web.Count(w => !w.IsSearch)} 个页面", $"{_a.Web.Count(w => w.IsSearch)} searches · {_a.Web.Count(w => !w.IsSearch)} pages"), 11.5, K.Muted);
+        var head = Text(Tr.Of($"{_a.Web.Count(w => w.IsSearch)} 次搜索，{_a.Web.Count(w => !w.IsSearch)} 个页面", $"{_a.Web.Count(w => w.IsSearch)} searches, {_a.Web.Count(w => !w.IsSearch)} pages"), 11.5, K.Muted);
         return Card(Col(8, Header(TablerIconKind.World, Tr.Of("网络访问", "Web access"), head, Palette.Blue), list));
     }
 }

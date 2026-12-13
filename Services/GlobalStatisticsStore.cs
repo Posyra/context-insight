@@ -101,7 +101,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         "chat" => Tr.Of("对话回复", "Chat replies"), "continue" => Tr.Of("继续回复", "Continued replies"),
         "title" => Tr.Of("标题生成", "Title generation"), "subagent" => Tr.Of("子代理", "Subagents"),
         "backfill" => Tr.Of("历史回填", "Backfill"), "compaction" => Tr.Of("上下文压缩", "Compaction"),
-        "approval" => Tr.Of("工具审批", "Tool approval"), _ => Tr.Of($"其他用途 · {key}", $"Other purpose · {key}")
+        "approval" => Tr.Of("工具审批", "Tool approval"), _ => Tr.Of($"其他用途（{key}）", $"Other purpose ({key})")
     };
 
     private static string Purpose(StatisticsModelInvocationPurpose purpose) => purpose switch

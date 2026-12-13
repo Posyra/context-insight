@@ -21,7 +21,7 @@ internal static class Shared
 {
     public static StackBar.Part[] Parts(Mix mix, double scale = 1) =>
         [.. Cats.All.Where(c => mix[c] > 0).Select(c => new StackBar.Part(Tr.Name(c), mix[c] * scale, Palette.Of(c),
-            $"{Tr.Name(c)} · ≈{Fmt.Exact(mix[c])} · {Fmt.Percent(mix.Share(c))}"))];
+            $"{Tr.Name(c)}\n≈{Fmt.Exact(mix[c])}  ({Fmt.Percent(mix.Share(c))})"))];
 
     /// <summary>One legend line per category. With a baseline each line also shows what changed.</summary>
     public static StackPanel Legend(Mix mix, Mix? baseline = null, bool hideEmpty = true)
@@ -77,10 +77,10 @@ internal static class Shared
 
     public static string StepName(SessionAnalysis a, int index)
     {
-        if (index >= a.Head) return Tr.Of("当前 · 下一次请求", "Current · next request");
+        if (index >= a.Head) return Tr.Of("当前（下次请求）", "Current (next request)");
         var s = a.Steps[index];
         var count = a.Turns.Length > s.Turn ? a.Turns[s.Turn].StepCount : 0;
-        return Tr.Of($"第 {s.Turn + 1} 轮 · 第 {s.IndexInTurn + 1}/{count} 步", $"Turn {s.Turn + 1} · step {s.IndexInTurn + 1}/{count}");
+        return Tr.Of($"第 {s.Turn + 1} 轮  第 {s.IndexInTurn + 1}/{count} 步", $"Turn {s.Turn + 1}, step {s.IndexInTurn + 1}/{count}");
     }
 }
 
@@ -90,7 +90,7 @@ internal sealed class ContextCard
     private readonly TextBlock _used = Num(Fmt.None, 24).Named("WindowUsed");
     private readonly TextBlock _percent = Num(Fmt.None, 23).Named("WindowPercent");
     private readonly TextBlock _limit = Text(null, 11, K.Muted, wrap: true);
-    private readonly TextBlock _foot = Text(null, 11, K.Muted, wrap: true);
+    private readonly MetricStrip _foot = new(13);
     private readonly TextBlock _source = Text(null, 11, K.Muted, wrap: true);
     private readonly Border _badge = new();
     private readonly StackBar _bar = new(12);
@@ -135,17 +135,17 @@ internal sealed class ContextCard
         var threshold = w.CompressionPercent is { } p && reading.Capacity is > 0 ? p / 100d : -1;
         _bar.Set(Shared.Parts(reading.Parts), reading.Capacity ?? 0, threshold, threshold);
         _legend.Child = Shared.Legend(reading.Parts);
-        var parts = new List<string>();
+        _foot.Items.Clear();
         if (reading.IsReported)
-            parts.Add(Tr.Of($"下次输入 ≈{Fmt.Tokens(reading.NextEstimate)}", $"Next input ≈{Fmt.Tokens(reading.NextEstimate)}"));
+            _foot.Add(Tr.Of("下次输入", "Next input"), Fmt.Approx(reading.NextEstimate));
         if (threshold > 0 && reading.Capacity is { } cap)
         {
             var margin = (long)Math.Floor(cap * threshold) - used;
-            parts.Add(margin > 0 ? Tr.Of($"距压缩线 {Fmt.Tokens(margin)}", $"{Fmt.Tokens(margin)} to compaction") :
-                Tr.Of($"达到 {w.CompressionPercent}% 压缩线", $"At {w.CompressionPercent}% threshold"));
+            if (margin > 0) _foot.Add(Tr.Of("距压缩线", "To threshold"), Fmt.Tokens(margin));
+            else _foot.Add(Tr.Of("已达压缩线", "Threshold reached"), $"{w.CompressionPercent}%");
         }
-        if (parts.Count == 0) parts.Add(Tr.Of("尚无模型窗口读数，按本地可见内容估算。", "Estimated from the visible prompt until usage is available."));
-        _foot.Text = string.Join(" · ", parts);
+        if (_foot.Items.Count == 0)
+            _foot.Items.Add(Text(Tr.Of("尚无模型窗口读数，按本地可见内容估算。", "Estimated from the visible prompt until usage is available."), 11, K.Muted, wrap: true));
         _foot.Tip(Tr.Of("上次请求的输入与输出合计决定窗口占用。分类为估算，差额含请求封装、分词差异或无法直接测量的内容。下次输入会随新增内容变化。",
             "The last input plus output sets occupancy. The split is estimated. Residuals can include framing, tokenizer differences and opaque content. The next input can change."));
         _used.Tip($"{Fmt.Exact(used)} / {Fmt.Exact(reading.Capacity)} tokens");

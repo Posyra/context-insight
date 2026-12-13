@@ -42,7 +42,7 @@ internal sealed class DashboardFixture(string directory)
         string[] titles = ["桌面助手交互优化", "数据看板设计与评审", "分析长会话的输入变化", "整理周报与发布计划", "模型响应性能对比", "跨平台打包与回归测试", "阅读项目文档", "工作区文件整理", "检查图表的显示效果", "测试文件处理流程", "优化图片资源加载", "会议记录与待办事项"];
         for (var i = 0; i < ids.Length; i++)
         {
-            Execute(metadata, "INSERT INTO Chats VALUES ($p0,$p1,$p2,$p3,$p4,$p5)", ids[i], titles[i % titles.Length] + (i >= titles.Length ? $" · {i + 1}" : ""),
+            Execute(metadata, "INSERT INTO Chats VALUES ($p0,$p1,$p2,$p3,$p4,$p5)", ids[i], titles[i % titles.Length] + (i >= titles.Length ? $" ({i + 1})" : ""),
                 Local(0, 0), i == 1 || i % 11 == 9 ? Local(0, 0) : null, i % 9 == 0, i == ids.Length - 1);
         }
         if (small)

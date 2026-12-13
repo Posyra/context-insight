@@ -266,7 +266,7 @@ internal sealed class OverviewPage : IPage
             (string, double, Color)[] rows = [(Tr.Of("缓存输入", "Cached input"), cached, Palette.Teal), (settings.ShowCache ? Tr.Of("其余输入", "Other input") : Tr.Of("输入", "Input"), fresh, Palette.Blue),
                 (Tr.Of("模型思考", "Reasoning"), thinking, Palette.Violet), (settings.ShowReasoning ? Tr.Of("其余输出", "Other output") : Tr.Of("输出", "Output"), answer, Palette.Pink)];
             rows = [.. rows.Where(r => r.Item2 > 0)];
-            _tokens.Set([.. rows.Select(r => new Ui.Charts.DonutChart.Slice(r.Item1, r.Item2, r.Item3, $"{r.Item1} · {Fmt.Exact((long)r.Item2)} · {Fmt.Percent(total > 0 ? r.Item2 / total : null)}"))],
+            _tokens.Set([.. rows.Select(r => new Ui.Charts.DonutChart.Slice(r.Item1, r.Item2, r.Item3, $"{r.Item1}\n{Fmt.Exact((long)r.Item2)}   {Fmt.Percent(total > 0 ? r.Item2 / total : null)}"))],
                 total > 0 ? Fmt.Tokens((long)total) : Fmt.None, Tr.Of("累计用量", "billed"));
             _tokenLegend.Child = Col(0, [.. rows.Select(r => (Control)Kit.Legend(r.Item3, r.Item1, Fmt.Tokens((long)r.Item2), Fmt.Percent(total > 0 ? r.Item2 / total : null, 0)))]);
             _tokenNote.Child = coverage?.Cache.FirstShare is { } hit && settings.ShowCache ? Chip(Tr.Of($"缓存命中 {Fmt.Percent(hit)}", $"Cache hit {Fmt.Percent(hit)}"), Palette.Teal) : null;
@@ -282,7 +282,7 @@ internal sealed class OverviewPage : IPage
             (string, double, Color)[] rows = [(Tr.Of("模型等待", "Waiting"), timing.Waiting, Palette.Blue), (Tr.Of("模型思考", "Thinking"), timing.Thinking, Palette.Violet),
                 (Tr.Of("模型回复", "Answering"), timing.Answering, Palette.Pink), (Tr.Of("工具参数", "Tool args"), timing.ToolArgs, Palette.Amber),
                 (Tr.Of("工具执行", "Tool runs"), timing.ToolRuns, Palette.Teal), (Tr.Of("其他开销", "Other"), timing.Other, Palette.Slate)];
-            _time.Set([.. rows.Select(r => new Ui.Charts.DonutChart.Slice(r.Item1, r.Item2, r.Item3, $"{r.Item1} · {Fmt.Duration(r.Item2)} · {Fmt.Percent(timing.Total > 0 ? r.Item2 / timing.Total : null)}"))],
+            _time.Set([.. rows.Select(r => new Ui.Charts.DonutChart.Slice(r.Item1, r.Item2, r.Item3, $"{r.Item1}\n{Fmt.Duration(r.Item2)}   {Fmt.Percent(timing.Total > 0 ? r.Item2 / timing.Total : null)}"))],
                 Fmt.Duration(timing.Total), Tr.Of("活跃时长", "active"));
             _timeLegend.Child = Col(0, [.. rows.Where(r => r.Item2 > 0 || r.Item1 == rows[0].Item1).Select(r => (Control)Kit.Legend(r.Item3, r.Item1, Fmt.Duration(r.Item2), Fmt.Percent(timing.Total > 0 ? r.Item2 / timing.Total : null, 0)))]);
             _timeNote.Child = tps is { } v && settings.ShowPerformance ? Chip(Tr.Of($"输出速度 {Fmt.Rate(v)}", $"Output {Fmt.Rate(v)}"), Palette.Violet) : null;

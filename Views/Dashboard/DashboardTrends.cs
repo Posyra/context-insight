@@ -19,7 +19,7 @@ internal sealed partial class DashboardPage
     private readonly Segmented _heatMetric = new([Tr.Of("用量", "Tokens"), Tr.Of("会话", "Chats"), Tr.Of("请求", "Calls")],
         stretch: true, fontSize: 11) { MinWidth = 150, MaxWidth = 180, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly TextBlock _total = Num(null, 34);
-    private readonly TextBlock _trendDetail = Text(null, 11.5, K.Muted, wrap: true);
+    private readonly MetricStrip _trendDetail = new(18);
     private readonly TextBlock _activeDays = Num(null, 34);
     private readonly TextBlock _streak = Text(null, 11.5, K.Muted, wrap: true);
     private readonly Border _delta = new();
@@ -52,8 +52,8 @@ internal sealed partial class DashboardPage
         _heat.TipOf = (day, _) =>
         {
             var d = _stats.Calendar.GetValueOrDefault(day);
-            return $"{day:yyyy-MM-dd}\n" + Tr.Of($"{Fmt.Exact(d?.Tokens ?? 0)} 词元 · {d?.Calls ?? 0} 次请求 · {d?.Sessions ?? 0} 个会话",
-                $"{Fmt.Exact(d?.Tokens ?? 0)} tokens · {d?.Calls ?? 0} requests · {d?.Sessions ?? 0} chats");
+            return $"{day:yyyy-MM-dd}\n" + Tr.Of($"{Fmt.Exact(d?.Tokens ?? 0)} 词元\n{d?.Calls ?? 0} 次请求，{d?.Sessions ?? 0} 个会话",
+                $"{Fmt.Exact(d?.Tokens ?? 0)} tokens\n{d?.Calls ?? 0} requests, {d?.Sessions ?? 0} chats");
         };
         var subheading = Text(Tr.Of("个活跃日", "active days"), 13, K.Muted, FontWeight.Medium);
         subheading.VerticalAlignment = VerticalAlignment.Bottom;
@@ -112,14 +112,23 @@ internal sealed partial class DashboardPage
                 $"上一个等长日历区间  {Display(prior.Value)}\n今天只统计到当前时间。",
                 $"Previous calendar period  {Display(prior.Value)}\nToday is still in progress."));
         }
-        _trendDetail.Text = metric switch
+        _trendDetail.Items.Clear();
+        switch (metric)
         {
-            0 => Tr.Of($"输入 {Fmt.Tokens(s.Input)}    输出 {Fmt.Tokens(s.Output)}    共 {Fmt.Tokens(s.Calls)} 次请求",
-                $"{Fmt.Tokens(s.Input)} input    {Fmt.Tokens(s.Output)} output    {Fmt.Tokens(s.Calls)} requests"),
-            1 => Tr.Of($"{s.Models.Length} 个模型    {s.Purposes.Length} 种用途    {Fmt.Tokens(s.Turns)} 个轮次",
-                $"{s.Models.Length} models    {s.Purposes.Length} purposes    {Fmt.Tokens(s.Turns)} turns"),
-            _ => PriceCoverage(s.Priced, s.Calls)
-        };
+            case 0:
+                _trendDetail.Add(Tr.Of("输入", "Input"), Fmt.Tokens(s.Input), TablerIconKind.ArrowUp);
+                _trendDetail.Add(Tr.Of("输出", "Output"), Fmt.Tokens(s.Output), TablerIconKind.ArrowDown);
+                _trendDetail.Add(Tr.Of("请求", "Calls"), Fmt.Tokens(s.Calls));
+                break;
+            case 1:
+                _trendDetail.Add(Tr.Of("模型", "Models"), s.Models.Length.ToString(), TablerIconKind.Cpu);
+                _trendDetail.Add(Tr.Of("用途", "Purposes"), s.Purposes.Length.ToString());
+                _trendDetail.Add(Tr.Of("轮次", "Turns"), Fmt.Tokens(s.Turns));
+                break;
+            default:
+                _trendDetail.Items.Add(Text(PriceCoverage(s.Priced, s.Calls), 11.5, K.Muted, wrap: true));
+                break;
+        }
         var samples = TrendSamples(s, metric);
         _trend.Set(samples, color, v => metric == 2 ? Fmt.Usd(v) : Fmt.Tokens((long)Math.Round(v), true));
     }
@@ -133,8 +142,8 @@ internal sealed partial class DashboardPage
         UsageTrend.Sample Point(string caption, string period, long tokens, int calls, int priced, double cost, DateOnly? day = null)
         {
             double? value = metric switch { 0 => tokens, 1 => calls, _ => calls > 0 && priced == 0 ? null : cost };
-            var tip = $"{period}\n" + Tr.Of($"{Fmt.Exact(tokens)} 词元 · {Fmt.Exact(calls)} 次请求", $"{Fmt.Exact(tokens)} tokens · {Fmt.Exact(calls)} requests");
-            if (metric == 2) tip += $"\n{Fmt.Usd(value)} · {PriceCoverage(priced, calls)}";
+            var tip = $"{period}\n" + Tr.Of($"{Fmt.Exact(tokens)} 词元，{Fmt.Exact(calls)} 次请求", $"{Fmt.Exact(tokens)} tokens, {Fmt.Exact(calls)} requests");
+            if (metric == 2) tip += $"\n{Fmt.Usd(value)}  ({PriceCoverage(priced, calls)})";
             return new(caption, value, tip, day);
         }
         if (query.Length == 1)
@@ -191,7 +200,7 @@ internal sealed partial class DashboardPage
         var clipped = streak > 0 && (days.TryGetValue(today, out var current) && current.IsActive ? today : today.AddDays(-1)).AddDays(1 - streak) == s.Query.CalendarStart;
         var marker = clipped ? "+" : string.Empty;
         _activeDays.Text = active.ToString();
-        _streak.Text = Tr.Of($"近 {s.Query.Weeks} 周 · 连续活跃 {streak}{marker} 天", $"{s.Query.Weeks} weeks · {streak}{marker}-day streak");
+        _streak.Text = Tr.Of($"近 {s.Query.Weeks} 周，连续活跃 {streak}{marker} 天", $"{s.Query.Weeks} weeks, {streak}{marker}-day streak");
         _streak.Tip(Tr.Of("日历独立展示近期活动，选择日期可查看当日数据。", "The calendar shows recent activity independently of the selected range. Choose a day to inspect it."));
     }
 
