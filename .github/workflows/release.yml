@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the tested version on main after a failed release'
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -27,6 +33,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
       digest: ${{ steps.package.outputs.digest }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -36,9 +43,9 @@ jobs:
           fetch-depth: 0
       - name: Test release tooling
         run: python3 -m unittest discover -s tests/automation -v
-      - name: Read package version
+      - name: Check version and release eligibility
         id: version
-        run: python3 -c 'from build.package import read_version; print("version=" + read_version())' >> "$GITHUB_OUTPUT"
+        run: python3 -m build.version plan
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '11.0.101'
@@ -98,3 +105,64 @@ jobs:
           else
             python3 -m build.ci --verify "$EXPECTED_DIGEST"
           fi
+
+  publish:
+    name: Publish verified universal ZIP
+    needs: [build, verify]
+    if: >-
+      github.repository == 'Posyra/context-insight' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) &&
+      needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: context-insight-production
+      queue: max
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      EXPECTED_DIGEST: ${{ needs.build.outputs.digest }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: artifacts/release/${{ needs.build.outputs.version }}
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Verify candidate and render release notes
+        run: python3 -m build.publish > "$RUNNER_TEMP/release-notes.md"
+      - name: Attest the tested ZIP
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: artifacts/release/${{ needs.build.outputs.version }}/*.zip
+          create-storage-record: false
+      - name: Check provenance against this workflow and commit
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "artifacts/release/$VERSION/posyra.context-insight-$VERSION.zip" \
+            --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+      - name: Publish the verified draft and tag
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -m build.publish --publish
+      - name: Confirm the public downloads match the tested bytes
+        shell: bash
+        run: |
+          for name in "posyra.context-insight-$VERSION.zip" "posyra.context-insight-$VERSION.zip.sha256"; do
+            curl --fail --location --silent --show-error --proto '=https' --retry 5 --retry-all-errors \
+              --connect-timeout 10 --max-time 60 --output "$RUNNER_TEMP/$name" \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VERSION/$name"
+            cmp "$RUNNER_TEMP/$name" "artifacts/release/$VERSION/$name"
+          done
