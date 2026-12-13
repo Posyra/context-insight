@@ -301,6 +301,18 @@
   <data name="ContextInsight_AllowReportExport_Help" xml:space="preserve">
     <value>Write Markdown and CSV files only on explicit export.</value>
   </data>
+  <data name="ContextInsight_IncludeReportLabels" xml:space="preserve">
+    <value>Include titles and event labels in reports</value>
+  </data>
+  <data name="ContextInsight_IncludeReportLabels_Help" xml:space="preserve">
+    <value>May include task and skill names. Requires previews. Messages, arguments and tool output are excluded.</value>
+  </data>
+  <data name="ContextInsight_AllowAssistantFileNames" xml:space="preserve">
+    <value>Report frequently read file names to the assistant</value>
+  </data>
+  <data name="ContextInsight_AllowAssistantFileNames_Help" xml:space="preserve">
+    <value>Allow describe_context to return base names without directory paths. Requires previews.</value>
+  </data>
   <data name="ContextInsight_AllowContentPreview" xml:space="preserve">
     <value>Show chat titles and content previews</value>
   </data>

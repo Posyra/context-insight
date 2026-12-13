@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -182,93 +180,5 @@ internal sealed class DiagnosticsPage : IPage
         };
         return Col(6, Text(Tr.Of("自动压缩阈值（%）", "Automatic compaction threshold (%)"), 11.5, K.Muted), threshold, Text(Tr.Of("视觉上下文详略", "Visual context detail"), 11.5, K.Muted), modes,
             Pair(Tr.Of("历史轮数上限", "History round limit"), initial.MaxRounds < 0 ? Tr.Of("不限", "Unlimited") : initial.MaxRounds.ToString()), apply, note).Margin(6, 4, 6, 8);
-    }
-}
-
-/// <summary>Writes a Markdown report and a per-step CSV of the current session into the mod data directory.</summary>
-internal static class SessionReport
-{
-    public static async Task<string?> WriteAsync(string directory, SessionSnapshot s)
-    {
-        if (s.ChatId is not { } id || s.Analysis.Steps.Length == 0 && s.Analysis.Current.Total == 0) return null;
-        try
-        {
-            var folder = Path.Combine(directory, "exports");
-            Directory.CreateDirectory(folder);
-            var stem = Path.Combine(folder, $"context-{id:N}");
-            await File.WriteAllTextAsync(stem + "-report.md", Markdown(s), new UTF8Encoding(false)).ConfigureAwait(false);
-            await File.WriteAllTextAsync(stem + "-steps.csv", Csv(s.Analysis), new UTF8Encoding(true)).ConfigureAwait(false);
-            return stem + "-report.md";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-    }
-
-    internal static string Markdown(SessionSnapshot s)
-    {
-        var a = s.Analysis; var w = s.Window; var sb = new StringBuilder();
-        sb.AppendLine($"# Context Insight — {s.Title}").AppendLine();
-        sb.AppendLine($"- Chat: `{s.ChatId}`").AppendLine($"- Exported: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}").AppendLine($"- Model: {w.Model ?? "—"}");
-        sb.AppendLine($"- Window: {Fmt.Exact(s.Reading.Used)} / {Fmt.Exact(w.Capacity)} tokens ({Fmt.Percent(s.Occupied)})");
-        sb.AppendLine($"- Turns: {a.Turns.Length}\n- Steps: {a.Steps.Length}\n- Tool calls: {a.ToolCalls} ({a.FailedTools} failed)\n- Subagents: {a.Agents.Length}");
-        sb.AppendLine($"- Estimated cost: {Fmt.Usd(s.Cost.Usd)} (priced {s.Cost.Priced}/{s.Cost.Requests} requests)").AppendLine();
-        sb.AppendLine("## Current context (estimated)").AppendLine().AppendLine("| Category | Tokens | Share |").AppendLine("| --- | ---: | ---: |");
-        foreach (var c in Cats.All) sb.AppendLine($"| {Tr.Name(c)} | {Fmt.Exact(a.Current[c])} | {Fmt.Percent(a.Current.Share(c))} |");
-        sb.AppendLine($"| **Total** | **{Fmt.Exact(a.Current.Total)}** | |").AppendLine();
-        sb.AppendLine($"Window source: {s.Reading.Source}. Projected input: ≈{s.Reading.NextEstimate:N0}. Protected blocks: {a.Coverage.ProtectedBlocks}. Unloaded nodes: {a.Coverage.Unloaded}.").AppendLine();
-        if (a.Billed.Total > 0)
-        {
-            sb.AppendLine("## Attributed usage").AppendLine();
-            foreach (var cat in Cats.All.Where(c => a.Billed[c] > 0)) sb.AppendLine($"- {Tr.Name(cat)}  {Fmt.Exact(a.Billed[cat])}");
-            sb.AppendLine($"- Total  {Fmt.Exact(a.Billed.Total)}").AppendLine();
-        }
-        sb.AppendLine("## Timing").AppendLine();
-        var t = a.Timing;
-        sb.AppendLine($"- Waiting {Fmt.Duration(t.Waiting)}\n- Thinking {Fmt.Duration(t.Thinking)}\n- Answering {Fmt.Duration(t.Answering)}\n- Tool args {Fmt.Duration(t.ToolArgs)}\n- Tool runs {Fmt.Duration(t.ToolRuns)}\n- Other {Fmt.Duration(t.Other)}").AppendLine();
-        if (a.Tools.Length > 0)
-        {
-            sb.AppendLine("## Tools").AppendLine().AppendLine("| Tool | Calls | Failed | Context tokens | Seconds |").AppendLine("| --- | ---: | ---: | ---: | ---: |");
-            foreach (var tool in a.Tools) sb.AppendLine($"| {tool.Name} | {tool.Calls} | {tool.Failures} | {Fmt.Exact(tool.ResultTokens + tool.ArgTokens)} | {tool.Seconds.ToString("0.#", CultureInfo.InvariantCulture)} |");
-            sb.AppendLine();
-        }
-        if (a.Events.Length > 0)
-        {
-            sb.AppendLine("## Events").AppendLine();
-            foreach (var e in a.Events) sb.AppendLine($"- {e.Time.ToLocalTime():HH:mm:ss}  **{Tr.Name(e.Kind)}**  {e.Title}" + (e.TokenDelta is { } d ? $" ({Fmt.Signed(d, false)})" : string.Empty));
-            sb.AppendLine();
-        }
-        if (s.Insights.Length > 0)
-        {
-            sb.AppendLine("## Insights").AppendLine();
-            foreach (var i in s.Insights) sb.AppendLine($"- **{i.Title}** — {i.Detail}");
-        }
-        return sb.ToString();
-    }
-
-    internal static string Csv(SessionAnalysis a)
-    {
-        var sb = new StringBuilder("Step,Turn,StepInTurn,StartedAt,Model,EstimatedContext,Delta," + string.Join(',', Cats.All.Select(c => "Est" + c)) +
-            ",ActualInput,ActualCached,ActualOutput,ActualReasoning,Seconds,GenerationSeconds,ToolCount,ToolSeconds,UsdCost,AttributedInput,AttributedDelta,Retries," +
-            string.Join(',', Cats.All.Select(c => "Attributed" + c)) + "\n");
-        var inv = CultureInfo.InvariantCulture;
-        foreach (var s in a.Steps)
-        {
-            sb.Append(s.Index + 1).Append(',').Append(s.Turn + 1).Append(',').Append(s.IndexInTurn + 1).Append(',').Append(s.Started.ToString("O", inv)).Append(',')
-                .Append(Cell(s.Actual?.Model)).Append(',').Append(s.Context.Total).Append(',').Append(s.Delta.Total);
-            foreach (var c in Cats.All) sb.Append(',').Append(s.Context[c]);
-            sb.Append(',').Append(s.Actual?.Input).Append(',').Append(s.Actual?.Cached).Append(',').Append(s.Actual?.Output).Append(',').Append(s.Actual?.Reasoning)
-                .Append(',').Append(s.Seconds?.ToString("0.###", inv)).Append(',').Append(s.Actual?.GenerationSeconds?.ToString("0.###", inv))
-                .Append(',').Append(s.ToolCount).Append(',').Append(s.ToolSeconds.ToString("0.###", inv)).Append(',').Append(s.UsdCost?.ToString("0.######", inv))
-                .Append(',').Append(s.InputMix.Total).Append(',').Append(s.InputDelta.Total).Append(',').Append(s.Actual?.Retries);
-            foreach (var c in Cats.All) sb.Append(',').Append(s.InputMix[c]);
-            sb.Append('\n');
-        }
-        return sb.ToString();
-
-        static string Cell(string? text)
-        {
-            if (string.IsNullOrEmpty(text)) return string.Empty;
-            if (text[0] is '=' or '+' or '-' or '@') text = "'" + text; // keep spreadsheets from evaluating it
-            return text.IndexOfAny([',', '"', '\n', '\r']) < 0 ? text : "\"" + text.Replace("\"", "\"\"") + "\"";
-        }
     }
 }

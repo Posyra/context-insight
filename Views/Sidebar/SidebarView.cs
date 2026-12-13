@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -28,6 +28,8 @@ internal sealed class SidebarView : IDisposable
     private readonly TextBlock _subtitle = Text(null, 11, K.Muted), _status = Text(null, 11, K.Muted, wrap: true);
     private readonly Border _busy = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Background = Palette.Solid(Palette.Green) };
     private readonly Button _compact;
+    private readonly Border _exportNotice = new() { IsVisible = false };
+    private Guid? _exportChat;
     private int _tab;
     private bool _disposed;
     public Border Root { get; } = new() { ClipToBounds = true };
@@ -49,7 +51,7 @@ internal sealed class SidebarView : IDisposable
         var export = IconButton(TablerIconKind.Download, Tr.Of("导出会话报告", "Export session report"));
         export.IsVisible = settings.AllowReportExport;
         _compact.IsVisible = settings.ShowCompactAction;
-        export.Click += async (_, _) => await ExportAsync();
+        export.Click += async (_, _) => await ExportAsync(export);
         var tile = Brand.Mark(33);
         var header = Cols("Auto,*,Auto", 9, tile, Col(0, title, Cols("Auto,*", 4, _busy, _subtitle)), Row(1, _compact, export, refresh));
         header.Margin = new Thickness(14, 12, 10, 8);
@@ -64,8 +66,9 @@ internal sealed class SidebarView : IDisposable
 
         var foot = new Border { Padding = new Thickness(14, 6), BorderThickness = new Thickness(0, 1, 0, 0), Child = _status, IsVisible = false };
         foot.Bind(Border.BorderBrushProperty, K.Line60);
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto") };
         layout.Children.Add(header.At(0, 0)); layout.Children.Add(_tabs.At(0, 1)); layout.Children.Add(_host.At(0, 2)); layout.Children.Add(foot.At(0, 3));
+        layout.Children.Add(_exportNotice.At(0, 4));
         Root.Child = layout;
 
         _engine.Changed += Changed;
@@ -108,6 +111,7 @@ internal sealed class SidebarView : IDisposable
     {
         if (_disposed || !Root.IsEffectivelyVisible) return;
         var s = _engine.Snapshot;
+        if (s.ChatId != _exportChat) { _exportNotice.IsVisible = false; _exportNotice.Child = null; }
         _subtitle.Text = s.ChatId is null ? Tr.Of("暂无活动会话", "No active chat") : s.Window.Model ?? s.Title;
         _subtitle.Tip(s.Title);
         _busy.IsVisible = s.Busy;
@@ -141,15 +145,40 @@ internal sealed class SidebarView : IDisposable
         else if (parts.Length > 1 && Page(index) is ActivityPage activity) activity.ShowSection(parts[1]);
     }
 
-    private async Task ExportAsync()
+    private async Task ExportAsync(Button button)
     {
         if (!_engine.Settings.AllowReportExport) return;
-        var path = await SessionReport.WriteAsync(_engine.DataDirectory, _engine.Snapshot);
-        if (_disposed) return;
-        _status.Text = path is null ? Tr.Of("当前没有可导出的会话。", "Nothing to export yet.") : Tr.Of($"已导出到 {path}", $"Exported to {path}");
-        ((Border)_status.Parent!).IsVisible = true;
-        if (path is not null && TopLevel.GetTopLevel(Root)?.Clipboard is { } clipboard)
-            try { await clipboard.SetTextAsync(path); } catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { }
+        button.IsEnabled = false;
+        var id = _engine.Snapshot.ChatId;
+        string? folder = null;
+        string status;
+        try
+        {
+            folder = await _engine.ExportAsync();
+            status = folder is null ? Tr.Of("当前没有可导出的内容。", "Nothing to export yet.") : Tr.Of("已保存 Markdown 和 CSV", "Saved Markdown and CSV");
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            status = Tr.Of("无法写入导出目录，请检查权限和剩余空间。", "Could not save reports. Check permissions and available space.");
+        }
+        finally { button.IsEnabled = true; }
+        if (_disposed || id != _engine.Snapshot.ChatId || !_engine.Settings.AllowReportExport) return;
+        _exportChat = id;
+        var text = Text(status, 11.5, K.Ink, wrap: true);
+        var open = IconButton(TablerIconKind.Folder, Tr.Of("打开导出目录", "Open export folder")).Named("OpenExport");
+        open.IsVisible = folder is not null;
+        open.Click += async (_, _) =>
+        {
+            if (folder is null || TopLevel.GetTopLevel(open) is not { } top) return;
+            try { if (await top.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder))) return; }
+            catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException) { }
+            text.Text = folder;
+        };
+        var dismiss = IconButton(TablerIconKind.X, Tr.Of("关闭提示", "Dismiss"));
+        dismiss.Click += (_, _) => { _exportNotice.IsVisible = false; _exportNotice.Child = null; };
+        _exportNotice.Child = Inset(Cols("*,Auto,Auto", 4, text, open, dismiss), 8).Margin(10, 3, 10, 8);
+        _exportNotice.IsVisible = true;
     }
 
     public void Dispose()

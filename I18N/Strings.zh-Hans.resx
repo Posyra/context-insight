@@ -301,6 +301,18 @@
   <data name="ContextInsight_AllowReportExport_Help" xml:space="preserve">
     <value>仅在点击导出时写入 Markdown 和 CSV 文件。</value>
   </data>
+  <data name="ContextInsight_IncludeReportLabels" xml:space="preserve">
+    <value>在报告中附带标题和事件名称</value>
+  </data>
+  <data name="ContextInsight_IncludeReportLabels_Help" xml:space="preserve">
+    <value>可能包含任务或技能名称。需要开启内容预览。不会导出消息、参数和工具返回正文。</value>
+  </data>
+  <data name="ContextInsight_AllowAssistantFileNames" xml:space="preserve">
+    <value>向助手报告重复读取的文件名</value>
+  </data>
+  <data name="ContextInsight_AllowAssistantFileNames_Help" xml:space="preserve">
+    <value>允许 describe_context 返回文件基本名，不含完整路径。需要开启内容预览。</value>
+  </data>
   <data name="ContextInsight_AllowContentPreview" xml:space="preserve">
     <value>显示会话标题与内容预览</value>
   </data>

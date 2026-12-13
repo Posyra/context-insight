@@ -296,6 +296,14 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Privacy)]
     public bool AllowReportExport { get; set => SetProperty(ref field, value); } = true;
 
+    [DynamicLocaleKey(LocaleKey.ContextInsight_IncludeReportLabels, LocaleKey.ContextInsight_IncludeReportLabels_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Privacy)]
+    public bool IncludeReportLabels { get; set => SetProperty(ref field, value); }
+
+    [DynamicLocaleKey(LocaleKey.ContextInsight_AllowAssistantFileNames, LocaleKey.ContextInsight_AllowAssistantFileNames_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Privacy)]
+    public bool AllowAssistantFileNames { get; set => SetProperty(ref field, value); }
+
     [DynamicLocaleKey(LocaleKey.ContextInsight_AllowContentPreview, LocaleKey.ContextInsight_AllowContentPreview_Help)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Privacy)]
     public bool AllowContentPreview { get; set => SetProperty(ref field, value); } = true;

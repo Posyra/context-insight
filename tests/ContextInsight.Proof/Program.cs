@@ -103,8 +103,7 @@ try
             "preview-free presentation removes all loaders, briefs, paths, program names and event details without altering counts");
         var snapshot = Scenario.Snapshot(analysis);
         Check(snapshot.Insights.Length > 0, $"insights produced ({snapshot.Insights.Length})");
-        Check(SessionReport.Markdown(snapshot).Contains("## Current context") && SessionReport.Csv(analysis).Split('\n').Length == analysis.Steps.Length + 2, "report exports");
-        Check(InspectContextPlugin.Describe(analysis, snapshot.History, ContextUsageSnapshot.NotMeasured, 5, "demo").Contains("Estimated composition"), "describe_context text");
+        await ReportChecks.RunAsync(snapshot, profile, Check);
 
         // ---- rendering ----
         var settings = new InsightSettings();

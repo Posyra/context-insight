@@ -53,6 +53,7 @@ internal sealed class SessionEngine
     private RootChatContext? _root;
     private SessionPricing? _rates;
     private Task<StatsBatch>? _read;
+    private Task<string?>? _export;
     private readonly ActivityIndex? _activity;
     private Task<AnalysisBatch>? _analysis;
     private SessionAnalysis? _matched, _counts;
@@ -326,6 +327,16 @@ internal sealed class SessionEngine
         Changed?.Invoke();
     }
 
+    public Task<string?> ExportAsync()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_stopped || !Settings.AllowReportExport) return Task.FromResult<string?>(null);
+        if (_export is { IsCompleted: false }) return _export;
+        var snapshot = Snapshot;
+        var token = _stop.Token;
+        return _export = Task.Run(() => SessionReport.WriteAsync(DataDirectory, snapshot, Settings, token), token);
+    }
+
     public void Refresh() => OnUi(() =>
     {
         if (IsPreview) return;
@@ -396,9 +407,9 @@ internal sealed class SessionEngine
     {
         _stopped = true;
         await _stop.CancelAsync().ConfigureAwait(false);
-        try { await Task.WhenAll(_read ?? Task.CompletedTask, _analysis ?? Task.CompletedTask).ConfigureAwait(false); }
+        try { await Task.WhenAll(_read ?? Task.CompletedTask, _analysis ?? Task.CompletedTask, _export ?? Task.CompletedTask).ConfigureAwait(false); }
         catch (OperationCanceledException) { }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { }
         finally { _stop.Dispose(); }
     }
 
