@@ -122,7 +122,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
     {
         token.ThrowIfCancellationRequested();
         var path = Path.Combine(databaseDirectory, "statistics.db");
-        if (!File.Exists(path)) return GlobalStats.Empty with { Query = query, Notice = Tr.Of("还没有统计记录。", "No statistics recorded yet.") };
+        if (!File.Exists(path)) return GlobalStats.Empty with { Query = query };
         try
         {
             var chats = ReadChats(token, out var hasMetadata);

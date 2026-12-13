@@ -42,6 +42,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private readonly Segmented _range;
     private readonly Button _resetDay, _refresh;
     private readonly Border _notice = new();
+    private readonly Border _emptyRange = new() { IsVisible = false };
     private readonly WrapPanel _shortcuts = Wrap(4);
     private Button? _start;
     private readonly Border _kpis = new(), _breakdowns = new(), _rankings = new();
@@ -89,7 +90,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         _hero = new AdaptivePair(TrendCard(), CalendarCard(), 832, 0.575).Named("Overview");
         var header = HeaderRow(services);
         var footer = new AdaptivePair(_updated, _shortcuts, 530, 0.54, 6);
-        _body.Children.AddRange([header, _notice, _status, _hero.Enter(), _kpis.Enter(1), _breakdowns.Enter(2),
+        _body.Children.AddRange([header, _notice, _status, _emptyRange.Named("EmptyRange"), _hero.Enter(), _kpis.Enter(1), _breakdowns.Enter(2),
             _profiles.Named("UsageProfiles").Enter(3), _rankings.Enter(3), _observed.Named("Observed").Enter(4), SessionSection(), footer]);
         _body.HorizontalAlignment = HorizontalAlignment.Stretch;
         _body.Named("DashboardBody");
@@ -195,7 +196,8 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
             or nameof(InsightSettings.ShowPerformance) or nameof(InsightSettings.ShowTools) or nameof(InsightSettings.CompactNumbers)
             or nameof(InsightSettings.ShowActiveHours) or nameof(InsightSettings.ShowContextComposition)
             or nameof(InsightSettings.ShowSkillRanking) or nameof(InsightSettings.ShowProgramRanking) or nameof(InsightSettings.AllowContentPreview)
-            or nameof(InsightSettings.UseAccessiblePalette))) return;
+            or nameof(InsightSettings.UseAccessiblePalette) or nameof(InsightSettings.EnhanceRing) or nameof(InsightSettings.ShowFooters)
+            or nameof(InsightSettings.ShowSidebar) or nameof(InsightSettings.ShowBrowser))) return;
         _settingsQueued = true;
         Dispatcher.UIThread.Post(() =>
         {
@@ -218,7 +220,12 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         });
     }
 
-    private bool AllHidden => !_settings.ShowActiveHours && !_settings.ShowContextComposition && !_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible && !_sessionSection.IsVisible;
+    // The refresh timer follows preferences, not temporarily empty data. The first request must
+    // bring an empty Home to life even if the user has hidden the session list.
+    private bool WantsMetrics => _settings.ShowUsageTrend || _settings.ShowHeatmap || _settings.ShowDashboardKpis ||
+        _settings.ShowBreakdowns || _settings.ShowReliability || _settings.ShowActiveHours ||
+        _settings.ShowContextComposition || _settings.ShowRankings;
+    private bool AllHidden => !WantsMetrics && !_settings.ShowSessions;
 
     private void ApplyOptions()
     {
@@ -226,20 +233,27 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         _shortcuts.IsVisible = _settings.ShowHomeActions && _shortcuts.Children.Count > 0;
         if (_range.Selected != (int)_settings.DashboardDefaultRange) _day = null;
         _range.Select((int)_settings.DashboardDefaultRange, false);
-        _trendCard.IsVisible = _settings.ShowUsageTrend;
-        _calendarCard.IsVisible = _settings.ShowHeatmap;
-        _hero.IsVisible = _trendCard.IsVisible || _calendarCard.IsVisible;
-        _kpis.IsVisible = _settings.ShowDashboardKpis;
-        _breakdowns.IsVisible = _settings.ShowBreakdowns || _settings.ShowReliability;
-        _rankings.IsVisible = _settings.ShowRankings;
+        SetPanelVisibility();
         _activityScope = ActivityIndex.Scope.From(_settings);
         if (_filter is { Group: Group.Tool } && !_settings.ShowTools ||
             _filter?.Group is Group.Model or Group.Purpose or Group.Tool or Group.Skill or Group.Program && !_settings.ShowRankings) ResetFilter();
         if (!_settings.ShowContextComposition && !_settings.ShowActiveHours) { _profiles.IsVisible = false; _profiles.Child = null; }
-        _sessionSection.IsVisible = _settings.ShowSessions;
         UpdateMetricOptions();
         UpdateSessionOptions();
         ConfigureTimer();
+    }
+
+    private void SetPanelVisibility()
+    {
+        var empty = _stats.Calls == 0 && _stats.ToolCalls == 0 && _stats.Quality.VisualCaptures == 0;
+        _emptyRange.IsVisible = empty && WantsMetrics && _stats.Notice is null;
+        _trendCard.IsVisible = !empty && _settings.ShowUsageTrend;
+        _calendarCard.IsVisible = _settings.ShowHeatmap && (!empty || _stats.Calendar.Values.Any(day => day.Calls > 0));
+        _hero.IsVisible = _trendCard.IsVisible || _calendarCard.IsVisible;
+        _kpis.IsVisible = !empty && _settings.ShowDashboardKpis;
+        _breakdowns.IsVisible = !empty && (_settings.ShowBreakdowns || _settings.ShowReliability);
+        _rankings.IsVisible = !empty && _settings.ShowRankings;
+        _sessionSection.IsVisible = _settings.ShowSessions && (!empty || !_stats.Chats.IsEmpty || !WantsMetrics);
     }
 
     private void ConfigureTimer()
@@ -339,16 +353,18 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
             _ => $"{query.Start:yyyy.MM.dd}  —  {query.End:yyyy.MM.dd}"
         };
         _resetDay.IsVisible = query.Day.HasValue;
-        if (_settings.ShowUsageTrend) RenderTrend();
-        if (_settings.ShowHeatmap) RenderCalendar();
-        if (_settings.ShowDashboardKpis) RenderMetrics();
+        SetPanelVisibility();
+        _emptyRange.Child = _emptyRange.IsVisible ? EmptyRange() : null;
+        if (_trendCard.IsVisible) RenderTrend();
+        if (_calendarCard.IsVisible) RenderCalendar();
+        if (_kpis.IsVisible) RenderMetrics();
         if (_breakdowns.IsVisible) RenderBreakdowns();
         RenderProfiles();
-        if (!_profiles.IsVisible && !_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible &&
+        if (!_emptyRange.IsVisible && !_profiles.IsVisible && !_hero.IsVisible && !_kpis.IsVisible && !_breakdowns.IsVisible && !_rankings.IsVisible &&
             !_sessionSection.IsVisible && _stats.Notice is null)
             SetStatus(Tr.Of("此范围暂时没有可显示的时段或组成。可切换到多日范围，或打开有用量记录的会话。",
                 "No hourly profile or matched composition is available here. Try a longer range or open a chat with reported usage."));
-        if (_settings.ShowRankings) RenderRanks();
+        if (_rankings.IsVisible) RenderRanks();
         RenderObserved();
         if (_settings.ShowSessions) RenderSessions(initial);
         var at = DateTime.Now;

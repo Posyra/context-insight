@@ -19,6 +19,7 @@ internal static class DashboardChecks
 {
     public static async Task RunAsync(IModTestContext host, DashboardFixture fixture, string output, Action<bool, string> check)
     {
+        await CheckFirstUseAsync(host, new DashboardFixture(Path.Combine(fixture.DatabaseDirectory, "new-profile")), check);
         var visited = new ActivityIndex();
         var store = new GlobalStatisticsStore(fixture.DatabaseDirectory, fixture.CacheDirectory, visited);
         var today = fixture.Today;
@@ -237,5 +238,32 @@ internal static class DashboardChecks
             bitmap.Save(Path.Combine(output, $"{name}.png"), PngBitmapEncoderOptions.Default);
             Console.WriteLine($"SHOT  {name}.png {size}");
         }
+    }
+
+    private static async Task CheckFirstUseAsync(IModTestContext host, DashboardFixture fixture, Action<bool, string> check)
+    {
+        var settings = new InsightSettings { ShowSessions = false, DashboardRefreshSeconds = 1 };
+        await using var page = new DashboardPage(settings, host.Services, default, fixture.Store);
+        var window = new Window { Content = page, Width = 352, Height = 860 };
+        bool Visible(string name) => page.GetVisualDescendants().OfType<Control>().Any(c =>
+            c.IsEffectivelyVisible && AutomationProperties.GetAutomationId(c) == "ContextInsight." + name);
+        async Task SettleUntilAsync(Func<bool> ready)
+        {
+            for (var i = 0; i < 100 && !ready(); i++) { await host.DrainUIAsync(); await Task.Delay(40); }
+            window.UpdateLayout();
+        }
+        try
+        {
+            window.Show();
+            await SettleUntilAsync(() => Visible("EmptyRange") && page.GetVisualDescendants().OfType<Border>().Any(b =>
+                b.Child is not null && AutomationProperties.GetAutomationId(b) == "ContextInsight.EmptyRange"));
+            check(Visible("EmptyRange") && !Visible("UsageTrend") && !Visible("Sessions"),
+                "a fresh profile shows a short guide instead of zero-valued charts");
+            await Task.Run(() => fixture.Create(small: true));
+            await SettleUntilAsync(() => Visible("UsageTrend"));
+            check(!Visible("EmptyRange") && Visible("UsageTrend") && !Visible("Sessions"),
+                "the first recorded requests restore the dashboard automatically even with chats hidden");
+        }
+        finally { window.Close(); }
     }
 }
