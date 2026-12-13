@@ -43,7 +43,7 @@ The ring-shaped face at the top left of the chat opens the inspector. Select His
 | Active time and cumulative time | Active time merges overlapping intervals. Cumulative time includes the duration of each parallel request and tool run. |
 | Estimated cost | USD estimates from the local price catalog, with coverage for priced requests. Missing prices stay unknown. Check your provider's invoice for actual charges. |
 
-Composition uses visible content and the host tokenizer. Supported image estimates use the model and known preview dimensions. **Encrypted reasoning is never decrypted or counted by ciphertext length.** Reported reasoning usage takes precedence for generated output. Visible summaries are counted as text. Unassigned differences stay separate. Diagnostics show measurement sources, unloaded content and coverage.
+Composition uses visible content and the host tokenizer. Supported image estimates use the model and known preview dimensions. **Encrypted reasoning is never decrypted or counted by ciphertext length.** Reported reasoning usage takes precedence for generated output. Visible summaries are counted as text. Unassigned differences stay separate. Open **Health → Request details** to find failed attempts, auxiliary tasks and requests without a matching reply span. These records stay in cumulative usage.
 
 Home totals use the host's statistics. Cross-chat composition and skill and program rankings cover the requests analyzed and matched during the current run. Their coverage can change after restarting or selecting another date range.
 

@@ -110,7 +110,7 @@ internal sealed class GlobalStatisticsStore(string databaseDirectory, string cac
         "approval" => Tr.Of("工具审批", "Tool approval"), _ => Tr.Of($"其他用途（{key}）", $"Other purpose ({key})")
     };
 
-    private static string Purpose(StatisticsModelInvocationPurpose purpose) => purpose switch
+    internal static string Purpose(StatisticsModelInvocationPurpose purpose) => purpose switch
     {
         StatisticsModelInvocationPurpose.ChatResponse => "chat", StatisticsModelInvocationPurpose.ContinueResponse => "continue",
         StatisticsModelInvocationPurpose.TopicGeneration => "title", StatisticsModelInvocationPurpose.SubagentResponse => "subagent",

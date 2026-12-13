@@ -205,6 +205,9 @@
   <data name="ContextInsight_ShowDiagnostics" xml:space="preserve">
     <value>测量诊断</value>
   </data>
+  <data name="ContextInsight_ShowRequestList" xml:space="preserve">
+    <value>诊断页中的逐次请求明细</value>
+  </data>
   <data name="ContextInsight_ShowCompactAction" xml:space="preserve">
     <value>侧栏的压缩操作</value>
   </data>

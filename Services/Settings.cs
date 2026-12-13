@@ -208,6 +208,10 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Drawer)]
     public bool ShowDiagnostics { get; set => SetProperty(ref field, value); } = true;
 
+    [DynamicLocaleKey(LocaleKey.ContextInsight_ShowRequestList)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Drawer)]
+    public bool ShowRequestList { get; set => SetProperty(ref field, value); } = true;
+
     [DynamicLocaleKey(LocaleKey.ContextInsight_ShowCompactAction)]
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Drawer)]
     public bool ShowCompactAction { get; set => SetProperty(ref field, value); } = true;

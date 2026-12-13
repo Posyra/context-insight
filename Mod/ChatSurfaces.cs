@@ -55,7 +55,7 @@ internal sealed class ChatSurfaces : IDisposable
         if (e.PropertyName is nameof(InsightSettings.ExpandFooters)) UntrackRows();
         Configure();
         if (e.PropertyName is nameof(InsightSettings.ShowTimeline) or nameof(InsightSettings.ShowBrowser) or
-            nameof(InsightSettings.ShowActivity) or nameof(InsightSettings.ShowFleet) or nameof(InsightSettings.ShowDiagnostics) or
+            nameof(InsightSettings.ShowActivity) or nameof(InsightSettings.ShowFleet) or nameof(InsightSettings.ShowDiagnostics) or nameof(InsightSettings.ShowRequestList) or
             nameof(InsightSettings.ShowTools) or nameof(InsightSettings.ShowPerformance) or nameof(InsightSettings.ShowCache) or
             nameof(InsightSettings.ShowReasoning) or nameof(InsightSettings.ShowCostEstimates) or nameof(InsightSettings.AllowContentPreview) or
             nameof(InsightSettings.ShowPolicyEditor) or nameof(InsightSettings.AllowReportExport) or nameof(InsightSettings.ShowCompactAction) or

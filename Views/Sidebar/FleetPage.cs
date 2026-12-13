@@ -145,23 +145,26 @@ internal sealed class DiagnosticsPage : IPage
     private readonly SessionEngine _engine;
     private readonly Border _measure = new(), _coverage = new(), _ledger = new();
     private readonly Border _policy;
+    private readonly RequestList _requests;
     private object? _key;
     public Control Root { get; }
 
     public DiagnosticsPage(SessionEngine engine)
     {
         _engine = engine;
+        _requests = new(engine);
         _policy = Card(new Disclosure(Header(TablerIconKind.Adjustments, Tr.Of("当前助手的上下文策略", "Assistant context policy"), null, Palette.Violet), PolicyEditor).Root, 8);
         _policy.IsVisible = engine.Settings.ShowPolicyEditor;
         var privacy = Text(Tr.Of("本页所有估算都在本机完成。插件只读访问宿主的统计库与会话元数据，落盘的只有计数，不保存提示词、消息或工具输出。",
             "All estimates are computed locally. The mod reads the host statistics and chat metadata read-only and stores counts only — never prompts, messages or tool output."), 11, K.Muted, wrap: true);
-        Root = Col(10, _measure.Enter(0), _coverage.Enter(1), _ledger.Enter(2), _policy.Enter(3), privacy.Enter(4));
+        Root = Col(10, _measure.Enter(0), _coverage.Enter(1), _ledger.Enter(2), _requests.Root.Enter(3), _policy.Enter(4), privacy.Enter(5));
     }
 
     public void Update(SessionSnapshot s)
     {
         var a = s.Analysis; var w = s.Window; var h = s.History;
-        var key = (w, s.Reading, a.Coverage, a.Prefix, h?.Calls, h?.Failures, s.Cost, a.Steps.Length);
+        _requests.Update(a, h);
+        var key = (w, s.Reading, a.Coverage, a.Prefix, h?.Calls, h?.Failures, h?.Cancellations, s.Cost, a.Steps, _engine.Settings.WarningPercent);
         if (key.Equals(_key)) return;
         _key = key;
         var source = Shared.ReadingSource(s.Reading);
@@ -210,7 +213,7 @@ internal sealed class DiagnosticsPage : IPage
             Pair(Tr.Of("失败 / 取消", "Failed / canceled"), h is { Failures: >= 0 } ? $"{h.Failures} / {h.Cancellations}" : Fmt.None),
             _engine.Settings.ShowCostEstimates ? Pair(Tr.Of("已计价请求", "Priced requests"), $"{s.Cost.Priced} / {s.Cost.Requests}") : null, _engine.Settings.ShowCostEstimates ? Pair(Tr.Of("预估费用", "Estimated cost"), Fmt.Usd(s.Cost.Usd)) : null,
             Pair(Tr.Of("视觉采集事件", "Visual captures"), h is { VisualEvents: >= 0 } ? h.VisualEvents.ToString() : Fmt.None),
-            Pair(Tr.Of("数据目录", "Data directory"), "…/" + Path.GetFileName(_engine.DataDirectory), _engine.DataDirectory)));
+            _engine.Settings.AllowContentPreview ? Pair(Tr.Of("数据目录", "Data directory"), "…/" + Path.GetFileName(_engine.DataDirectory), _engine.DataDirectory) : null));
     }
 
     private Control PolicyEditor()

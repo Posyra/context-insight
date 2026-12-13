@@ -205,6 +205,9 @@
   <data name="ContextInsight_ShowDiagnostics" xml:space="preserve">
     <value>Measurement diagnostics</value>
   </data>
+  <data name="ContextInsight_ShowRequestList" xml:space="preserve">
+    <value>Individual requests in diagnostics</value>
+  </data>
   <data name="ContextInsight_ShowCompactAction" xml:space="preserve">
     <value>Compaction action in the drawer</value>
   </data>
