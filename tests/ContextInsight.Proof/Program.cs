@@ -217,6 +217,7 @@ try
             if (!string.IsNullOrEmpty(speech))
                 Check(speechButton is not null && nativeRing is not null && trailing.Children.IndexOf(speechButton) > trailing.Children.IndexOf(nativeRing),
                     "the official dictation control stays between the enhanced ring and composer actions");
+            await DrawerChecks.RunAsync(host, chat, output, Check);
             var neighbor = new Button { Content = "Other mod", Width = 48 };
             trailing.Children.Insert(0, neighbor);
             await MountChecks.CheckChatSettingsAsync(host, chat, Check);

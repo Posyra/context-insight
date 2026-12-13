@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Everywhere.Views;
+using Everywhere.Extensions;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
 using Posyra.ContextInsight.Ui;
@@ -166,12 +167,18 @@ internal sealed class ChatSurfaces : IDisposable
         private SidebarView _sidebar;
         private readonly SessionEngine _engine;
         private readonly Segmented _mode;
-        private readonly Button _open = new() { Name = "ContextInsightOpen", FontSize = 12 };
+        private readonly ToggleButton _open = new()
+        {
+            Name = "ContextInsightOpen", Content = Brand.Mark(20), FlowDirection = FlowDirection.LeftToRight,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
+        };
         private readonly ToggleButton _historyButton;
         private readonly Panel? _tools;
         private IDisposable? _widthLease, _modeLease, _responsiveLease, _maxWidthLease;
         private int _width, _appliedWidth;
-        private bool _showInsights = true, _firstOpen = true;
+        private readonly List<IDisposable> _toolbarStyles = [];
+        private IDisposable? _historyMask;
+        private bool _showInsights, _changing, _restoreHistory, _firstOpen = true;
 
         public bool IsMounted(SmoothBorder? root) => ReferenceEquals(root, _border) && ReferenceEquals(_border.Child, _wrapper);
 
@@ -179,6 +186,7 @@ internal sealed class ChatSurfaces : IDisposable
         {
             _window = window; _drawer = drawer; _border = border; _history = history; _historyButton = historyButton; _engine = engine;
             _sidebar = new SidebarView(engine);
+            _historySlot.Name = "ContextInsightHistory";
             _engine.InspectStepRequested += Reveal;
             _engine.NavigateRequested += RevealTarget;
             UpdateBackdrop(null, EventArgs.Empty);
@@ -195,15 +203,17 @@ internal sealed class ChatSurfaces : IDisposable
             _tools = (historyButton.Parent as Control)?.Parent as StackPanel;
             if (_tools is not null)
             {
-                _open.Content = Brand.Mark(19);
-                _open.Classes.Add("TitleBar"); _open.Classes.Add("Compact");
-                AutomationProperties.SetName(_open, Tr.Of("打开当前会话的上下文洞察", "Open context insights for this chat"));
-                ToolTip.SetTip(_open, Tr.Of("查看当前会话的上下文构成、时间线与活动", "Context composition, timeline and activity of this chat"));
+                _open.Classes.Add("TitleBar");
+                AutomationProperties.SetName(_open, Tr.Of("上下文洞察", "Context Insight"));
+                ToolTip.SetTip(_open, Tr.Of("上下文洞察", "Context Insight"));
                 WindowDecorationProperties.SetElementRole(_open, WindowDecorationsElementRole.User);
-                _open.Click += OpenInsights;
+                _open.Click += ToggleInsights;
                 _tools.Children.Insert(Math.Max(0, _tools.Children.IndexOf((Control)historyButton.Parent!)), _open);
             }
-            SetMode(true);
+            _historyButton.Click += HistoryClicked;
+            _drawer.PropertyChanged += DrawerChanged;
+            _window.AddHandler(InputElement.KeyDownEvent, HostShortcut, RoutingStrategies.Bubble, true);
+            SelectPane(false, _drawer.IsOpened);
             _window.Opened += FirstOpen;
             _window.SizeChanged += Resized;
             if (_window.IsVisible) FirstOpen(null, EventArgs.Empty);
@@ -213,17 +223,59 @@ internal sealed class ChatSurfaces : IDisposable
         {
             if (!_firstOpen) return;
             _firstOpen = false;
-            // Keep the native narrow overlay closed on very small windows; the title button opens it.
-            if (_engine.Settings.AutoOpenSidebar && _window.ClientSize.Width >= 860) _historyButton.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+            if (_engine.Settings.AutoOpenSidebar && _window.ClientSize.Width >= 860) SelectPane(true, true);
+            else SelectPane(false, _drawer.IsOpened);
         }
 
-        private void ModeChanged(int index) => SetMode(index == 0);
-        private void OpenInsights(object? sender, RoutedEventArgs e) => Reveal(0);
-        private void RevealTarget(string target) => Reveal(0);
-        private void Reveal(int step)
+        private void ModeChanged(int index) => SelectPane(index == 0, true);
+        private void ToggleInsights(object? sender, RoutedEventArgs e) => SelectPane(true, !(_showInsights && _drawer.IsOpened));
+        private void RevealTarget(string target) => SelectPane(true, true);
+        private void Reveal(int step) => SelectPane(true, true);
+
+        private void HistoryClicked(object? sender, RoutedEventArgs e)
         {
-            SetMode(true);
-            _historyButton.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+            // The native ToggleButton already handles opening/closing history when it owns the pane.
+            if (_showInsights) SelectPane(false, true);
+        }
+
+        private void HostShortcut(object? sender, KeyEventArgs e)
+        {
+            // The host processes its shortcuts first. Keep its history/search commands and focus logic.
+            if (!_showInsights) return;
+            if (e.Key == Key.H && e.KeyModifiers.IsApplicationShortcutModifierOnly() ||
+                e.Key == Key.F && e.KeyModifiers.IsApplicationShortcutModifierOnly(KeyModifiers.Shift)) SelectPane(false, true);
+        }
+
+        private void DrawerChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+        {
+            if (_changing || change.Property != Drawer.IsOpenedProperty) return;
+            // A native opening always requests history. Closing by backdrop or gesture clears both checks.
+            SelectPane(!_drawer.IsOpened && _showInsights, _drawer.IsOpened);
+        }
+
+        private void SelectPane(bool insights, bool opened)
+        {
+            if (_changing) return;
+            _changing = true;
+            try
+            {
+                if (insights && opened && (!_showInsights || !_drawer.IsOpened)) _restoreHistory = _drawer.IsOpened;
+                _showInsights = insights;
+                _sidebar.Root.IsVisible = insights;
+                _historySlot.IsVisible = !insights;
+                _mode.Select(insights ? 0 : 1, false);
+                UpdateWidth();
+                // The host binds the history check and the drawer to one preference. Mask only
+                // the former while insights are visible, keeping both original bindings intact.
+                if (insights && opened)
+                    _historyMask ??= _historyButton.SetValue(ToggleButton.IsCheckedProperty, false, BindingPriority.Animation);
+                else { _historyMask?.Dispose(); _historyMask = null; }
+                // Applying the check mask can propagate through an existing TwoWay binding.
+                // Write the requested open state after changing the mask, even on direct swaps.
+                if (_drawer.IsOpened != opened) _drawer.SetCurrentValue(Drawer.IsOpenedProperty, opened);
+                _open.IsChecked = insights && opened;
+            }
+            finally { _changing = false; }
         }
 
         private void UpdateBackdrop(object? sender, EventArgs e)
@@ -235,6 +287,17 @@ internal sealed class ChatSurfaces : IDisposable
             Application.Current?.TryGetResource("WindowBackgroundColor", theme, out value);
             var color = value switch { Color c => c, ISolidColorBrush b => b.Color, _ => fallback };
             _wrapper.Background = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+            foreach (var style in _toolbarStyles) style.Dispose();
+            _toolbarStyles.Clear();
+            var accent = Res.Color(_window, K.Accent, Palette.Blue);
+            var selection = Palette.Solid(Palette.Fade(accent, theme == ThemeVariant.Dark ? 0.32 : 0.18));
+            var foreground = Palette.Solid(theme == ThemeVariant.Dark ? Palette.Lerp(accent, Colors.White, 0.35) : accent);
+            foreach (var button in new[] { _open, _historyButton })
+            {
+                _toolbarStyles.Add(button.SetValue(ButtonAssist.CheckedBackgroundProperty, selection, BindingPriority.Animation)!);
+                _toolbarStyles.Add(button.SetValue(ButtonAssist.CheckedForegroundProperty, foreground, BindingPriority.Animation)!);
+                _toolbarStyles.Add(button.SetValue(TemplatedControl.CornerRadiusProperty, new CornerRadius(10), BindingPriority.Animation)!);
+            }
         }
 
         private void Resized(object? sender, SizeChangedEventArgs e) => UpdateWidth();
@@ -255,17 +318,27 @@ internal sealed class ChatSurfaces : IDisposable
             _wrapper.Children.Add(_sidebar.Root.At(0, 1));
         }
 
+        private void ApplyWidth(int width)
+        {
+            // Both the host binding and ShadUI's inline splitter can write to DrawerWidth.
+            // Keep the value chosen by the user for history separate from the insight width.
+            var preferences = _window.ViewModel.PersistentState;
+            var historyWidth = preferences.ChatWindowHistoryDrawerWidth;
+            _widthLease?.Dispose();
+            _maxWidthLease?.Dispose();
+            _widthLease = _maxWidthLease = null;
+            _appliedWidth = width;
+            if (width > _drawer.DrawerMaxWidth) _maxWidthLease = _drawer.SetValue(Drawer.DrawerMaxWidthProperty, (double)width, BindingPriority.Animation);
+            if (width > 0) _widthLease = _drawer.SetValue(Drawer.DrawerWidthProperty, (double)width, BindingPriority.Animation);
+            else if (_drawer.DrawerWidth != historyWidth) _drawer.SetCurrentValue(Drawer.DrawerWidthProperty, historyWidth);
+            if (preferences.ChatWindowHistoryDrawerWidth != historyWidth) preferences.ChatWindowHistoryDrawerWidth = historyWidth;
+        }
+
         private void UpdateWidth()
         {
             var available = _window.ClientSize.Width;
             var width = _showInsights && _width > 0 ? (int)Math.Min(_width, available > 0 ? Math.Max(200, available - 32) : _width) : 0;
-            if (_appliedWidth != width)
-            {
-                _widthLease?.Dispose(); _widthLease = null; _appliedWidth = width;
-                _maxWidthLease?.Dispose(); _maxWidthLease = null;
-                if (width > _drawer.DrawerMaxWidth) _maxWidthLease = _drawer.SetValue(Drawer.DrawerMaxWidthProperty, (double)width, BindingPriority.Animation);
-                if (width > 0) _widthLease = _drawer.SetValue(Drawer.DrawerWidthProperty, (double)width, BindingPriority.Animation);
-            }
+            if (_appliedWidth != width) ApplyWidth(width);
             if (_showInsights && available > 0 && available < Math.Max(860, width + 500))
             {
                 _responsiveLease ??= _drawer.SetValue(ResponsiveDrawer.ResponsiveWidthProperty, 0d, BindingPriority.Animation);
@@ -277,14 +350,6 @@ internal sealed class ChatSurfaces : IDisposable
             }
         }
 
-        private void SetMode(bool insights)
-        {
-            _showInsights = insights;
-            _sidebar.Root.IsVisible = insights; _historySlot.IsVisible = !insights;
-            _mode.Select(insights ? 0 : 1, false);
-            UpdateWidth();
-        }
-
         public void Dispose()
         {
             _window.Opened -= FirstOpen;
@@ -293,9 +358,16 @@ internal sealed class ChatSurfaces : IDisposable
             _engine.InspectStepRequested -= Reveal;
             _engine.NavigateRequested -= RevealTarget;
             _mode.Changed -= ModeChanged;
-            _open.Click -= OpenInsights;
+            _drawer.PropertyChanged -= DrawerChanged;
+            _historyButton.Click -= HistoryClicked;
+            _window.RemoveHandler(InputElement.KeyDownEvent, HostShortcut);
+            _open.Click -= ToggleInsights;
+            if (_showInsights && _drawer.IsOpened) _drawer.SetCurrentValue(Drawer.IsOpenedProperty, _restoreHistory);
+            _historyMask?.Dispose();
+            foreach (var style in _toolbarStyles) style.Dispose();
             _tools?.Children.Remove(_open);
-            _widthLease?.Dispose(); _modeLease?.Dispose(); _responsiveLease?.Dispose(); _maxWidthLease?.Dispose();
+            _modeLease?.Dispose(); _responsiveLease?.Dispose();
+            if (_appliedWidth != 0) ApplyWidth(0);
             if (ReferenceEquals(_border.Child, _wrapper)) { _border.Child = null; _historySlot.Child = null; _border.Child = _history; }
             _wrapper.Children.Clear();
             _sidebar.Dispose();
