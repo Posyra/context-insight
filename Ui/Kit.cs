@@ -154,6 +154,14 @@ internal static class Kit
         return new Border { Child = content, Padding = new Thickness(7, 2), CornerRadius = new CornerRadius(999), Background = Palette.Solid(Palette.Fade(color, 0.14)), VerticalAlignment = VerticalAlignment.Center };
     }
 
+    public static Border FilterChip(string text, Color color, bool selected, Action pick)
+    {
+        var row = Clickable(Chip(text, color, selected ? TablerIconKind.Check : null, selected), pick, 1);
+        row.CornerRadius = new CornerRadius(16);
+        AutomationProperties.SetName(row, text);
+        return row;
+    }
+
     public static Border Tag(string text)
     {
         var tag = new Border { Child = Text(text, 10.5, K.Muted), Padding = new Thickness(5, 1), CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center };
@@ -260,7 +268,9 @@ internal static class Kit
     {
         var row = new Border { Child = content, Padding = new Thickness(padding, Math.Max(0, padding - 1)), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Focusable = true };
         row.Smooth(Border.BackgroundProperty);
-        row.PointerEntered += (_, _) => row.Bind(Border.BackgroundProperty, K.Hover);
+        // Resolve the current theme on entry without adding a resource binding on every hover.
+        row.PointerEntered += (_, _) => row.Background = row.TryFindResource(K.Hover, row.ActualThemeVariant, out var value) && value is IBrush brush
+            ? brush : Palette.Solid(Palette.Fade(Palette.Slate, 0.12));
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
         row.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Left) { onClick(); e.Handled = true; } };
         row.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { onClick(); e.Handled = true; } };

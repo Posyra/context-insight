@@ -262,28 +262,26 @@ internal sealed class TimelinePage : IPage
         {
             var filter = i;
             var count = i == 0 ? a.Events.Length : a.Events.Count(e => Filters[filter].Contains(e.Kind));
-            var chip = Chip($"{names[i]} {count}", colors[i], strong: i == _eventFilter);
-            chip.Opacity = i == _eventFilter ? 1 : 0.7; chip.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
-            chip.PointerPressed += (_, _) => { _eventFilter = filter; Render(false); };
-            chips.Children.Add(chip);
+            chips.Children.Add(FilterChip($"{names[i]} {count}", colors[i], i == _eventFilter, () => { _eventFilter = filter; Render(false); }));
         }
-        var list = Col(1);
-        var shown = a.Events.Where(e => _eventFilter == 0 || Filters[_eventFilter].Contains(e.Kind)).Reverse().Take(60).ToArray();
-        foreach (var e in shown) list.Children.Add(EventRow(e, () => Pin(Math.Min(e.Step, a.Steps.Length - 1))));
-        if (shown.Length == 0) list.Children.Add(Text(Tr.Of("没有此类事件。", "No events of this kind."), 11.5, K.Muted).Margin(4, 8));
+        var shown = a.Events.Where(e => _eventFilter == 0 || Filters[_eventFilter].Contains(e.Kind)).Reverse().ToArray();
+        var list = PagedRows.Create(shown.Length, i => EventRow(shown[i], () => Pin(Math.Min(shown[i].Step, a.Steps.Length - 1))),
+            Tr.Of("没有此类事件。", "No events of this kind."));
         return Card(Col(8, Header(TablerIconKind.Bolt, Tr.Of("上下文事件", "Context events"), null, Palette.Amber), chips, list));
     }
 
-    internal static Control EventRow(ContextEvent e, Action onClick)
+    internal static Control EventRow(ContextEvent e, Action? onClick)
     {
         var color = Palette.Of(e.Kind);
         var icon = new TablerIcon { Kind = Shared.Icon(e.Kind), Size = 13, Width = 13, Height = 13, Foreground = Palette.Solid(color), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
         var text = Col(1, Text(e.Title, 12, K.Ink, FontWeight.Medium));
         var meta = Tr.Of($"第 {e.Turn + 1} 轮   第 {e.Step + 1} 步   {Fmt.Clock(e.Time)}", $"Turn {e.Turn + 1}, step {e.Step + 1}   {Fmt.Clock(e.Time)}");
         text.Children.Add(Text(e.Detail is { Length: > 0 } ? $"{e.Detail}\n{meta}" : meta, 10.5, K.Muted, wrap: true));
-        var grid = Cols("Auto,Auto,*,Auto", 7, icon, Chip(Tr.Name(e.Kind), color), text);
-        ((Control)grid.Children[1]).VerticalAlignment = VerticalAlignment.Top;
-        if (e.TokenDelta is { } delta && delta != 0) grid.Children.Add(Colored(Fmt.Signed(delta), delta > 0 ? Palette.Amber : Palette.Green, 11.5, FontWeight.SemiBold).At(3));
-        return Clickable(grid, onClick, 5);
+        var chip = Chip(Tr.Name(e.Kind), color);
+        chip.HorizontalAlignment = HorizontalAlignment.Left;
+        var header = Cols("Auto,*,Auto", 6, icon, chip);
+        if (e.TokenDelta is { } delta && delta != 0) header.Children.Add(Colored(Fmt.Signed(delta), delta > 0 ? Palette.Amber : Palette.Green, 11.5, FontWeight.SemiBold).At(2));
+        var row = Col(4, header, text);
+        return onClick is null ? row.Margin(5, 4) : Clickable(row, onClick, 5);
     }
 }
