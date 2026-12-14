@@ -1,5 +1,21 @@
 # 更新日志 / Changelog
 
+## [1.2.1] - 2026-12-15
+
+### 两个标签，共用一个宽度
+
+- 修复切换到「上下文洞察」时侧栏自动缩回 360 个逻辑像素的问题。在任一标签中拖动分隔线，[会话历史](https://github.com/Posyra/context-insight/blob/v1.2.1/docs/examples/shared-history.zh-Hans.png)和[上下文洞察](https://github.com/Posyra/context-insight/blob/v1.2.1/docs/examples/shared-insights.zh-Hans.png)都会沿用 Everywhere 记住的宽度。标题栏按钮和快捷键也遵守同一设置。
+- 在窄窗口中，两个标签都从右侧展开。空间不足时只临时缩小显示范围，放大窗口即可恢复。
+- 如需指定尺寸，在「模组 → 上下文洞察 → 设置」中开启「锁定两个标签的侧栏宽度」，可选择 280～560 个逻辑像素。旧版填写过的固定宽度会保留，开启锁定后生效。取消锁定后恢复原来拖动的位置。
+
+已安装 `posyra.context-insight` 的用户可直接导入新版 ZIP。保留原版主页的 Star、赞助与关闭交互，适用于 Everywhere `>=1.0.0-canary.20261214.40` 且 `<2.0.0`。
+
+### One shared sidebar width
+
+Drag the divider in either tab. Insights and History now share the position saved by Everywhere, including when you switch with title-bar buttons or shortcuts. Both tabs open on the right in narrow windows and recover their previous size when space returns.
+
+To use the fixed width from earlier versions, turn on **Lock the width of both sidebar tabs** in mod settings. Choose 280–560 logical pixels. Unlock to restore the last divider position. Existing users can import the ZIP directly.
+
 ## [1.2.0] - 2026-12-15
 
 ### 上下文洞察 1.2 · 保留原版主页的支持提示
