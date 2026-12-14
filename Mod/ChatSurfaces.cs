@@ -338,9 +338,12 @@ internal sealed class ChatSurfaces : IDisposable
             object? value = null;
             Application.Current?.TryGetResource("WindowBackgroundColor", theme, out value);
             var color = value switch { Color c => c, ISolidColorBrush b => b.Color, _ => fallback };
-            _wrapper.Background = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
             foreach (var style in _toolbarStyles) style.Dispose();
             _toolbarStyles.Clear();
+            // The host owns the responsive corner radius and stroke. Paint the opaque
+            // backing on that same smooth path so a square child cannot cover its arc.
+            var backdrop = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+            _toolbarStyles.Add(_border.SetValue(SmoothBorder.BackgroundProperty, backdrop, BindingPriority.Animation)!);
             var accent = Res.Color(_window, K.Accent, Palette.Blue);
             var selection = Palette.Solid(Palette.Fade(accent, theme == ThemeVariant.Dark ? 0.32 : 0.18));
             var foreground = Palette.Solid(theme == ThemeVariant.Dark ? Palette.Lerp(accent, Colors.White, 0.35) : accent);

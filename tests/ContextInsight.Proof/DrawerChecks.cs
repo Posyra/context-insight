@@ -85,6 +85,10 @@ internal static class DrawerChecks
         }
         if (!drawer.IsOpened || !sidebar.IsVisible) Click(logo);
         await Expect(Pane.Insights, "opening insights selects only the logo");
+        var shell = chat.FindControl<SmoothBorder>("HistoryRootBorder")!;
+        check(header.Background is null && shell.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255 } &&
+              shell.CornerRadius.TopLeft > 0 && shell.BorderThickness.Top > 0,
+            "the opaque drawer backdrop follows the host's top-left arc without a square overpaint");
         Click(history);
         await Expect(Pane.History, "the history button switches the visible drawer in one click");
         await Settle(13);
