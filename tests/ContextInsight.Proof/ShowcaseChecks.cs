@@ -60,21 +60,21 @@ internal static class ShowcaseChecks
         }
         await OpenFromHomeAsync();
         await WaitAsync(Ready);
-        check(parent.GetVisualDescendants().OfType<ModDetailPage>().Any(c => c.Mod.Id == PackageChecks.ModId),
+        check(parent.GetVisualDescendants().OfType<ModDetailPage>().Any(c => c.ViewModel.ActiveDetailMod?.Id == PackageChecks.ModId),
             "the Home preferences button opens the installed Context Insight package by its manifest ID");
         await drain(8);
         Save("mod-showcase");
         var content = Find<StackPanel>("");
         var detail = parent.GetVisualDescendants().OfType<ModDetailPage>().FirstOrDefault();
         var markdown = detail?.GetVisualDescendants().OfType<ModReadmeMarkdownRenderer>().FirstOrDefault();
-        check(Ready() && content?.IsEffectivelyVisible == true && detail?.Mod.Id == PackageChecks.ModId && markdown is { IsVisible: true },
+        check(Ready() && content?.IsEffectivelyVisible == true && detail?.ViewModel.ActiveDetailMod?.Id == PackageChecks.ModId && markdown is { IsVisible: true },
             "the mod overview displays one local hero and four thumbnails alongside the original Markdown");
         if (!Ready() || content is null || detail is null || markdown is null)
         {
-            Console.WriteLine($"      Detail={detail?.Mod.Id}, gallery={content is not null}, readme={markdown is not null}, host={main.SelectedItem?.Route?.GetType().Name}");
+            Console.WriteLine($"      Detail={detail?.ViewModel.ActiveDetailMod?.Id}, gallery={content is not null}, readme={markdown is not null}, host={main.SelectedItem?.Route?.GetType().Name}");
             return;
         }
-        check(detail.FindControl<Image>("DetailModIconImage")?.Source is not null, "the mod manifest provides a decodable logo to the real host icon loader");
+        check(detail.GetVisualDescendants().OfType<Image>().FirstOrDefault(i => i.Name == "DetailModIconImage")?.Source is not null, "the mod manifest provides a decodable logo to the real host icon loader");
         check(markdown.TranslatePoint(default, content)?.Y >= content.Bounds.Height && !markdown.AllowLocalLinks,
             "the README stays below the gallery with host link restrictions intact");
         var images = content.GetVisualDescendants().OfType<Image>().ToArray();
@@ -129,16 +129,17 @@ internal static class ShowcaseChecks
         parent.Width = originalSize.Width;
         parent.PlatformImpl!.Resize(originalSize, WindowResizeReason.User);
         await drain(12);
-        detail.ViewModel.SelectedDetailTabIndex = 1;
+        var loaded = (ModPageViewModel.LoadedModDetailState)detail.ViewModel.ActiveDetail!;
+        loaded.SelectedTabIndex = 1;
         await drain(12);
         check(Find<StackPanel>("")?.IsEffectivelyVisible != true, "gallery stays off the native settings tab");
-        detail.ViewModel.SelectedDetailTabIndex = 0;
+        loaded.SelectedTabIndex = 0;
         await WaitAsync(Ready);
         if (host.Mods.IsAvailable("everywhere.speech"))
         {
             main.NavigateTo(MainViewNavigateMessage.ToMod("everywhere.speech"));
             await drain(18);
-            check(Find<StackPanel>("") is null && parent.GetVisualDescendants().OfType<ModDetailPage>().Any(c => c.Mod.Id == "everywhere.speech"),
+            check(Find<StackPanel>("") is null && parent.GetVisualDescendants().OfType<ModDetailPage>().Any(c => c.ViewModel.ActiveDetailMod?.Id == "everywhere.speech"),
                 "other mod descriptions remain untouched");
         }
         main.NavigateTo(MountChecks.Home(host));

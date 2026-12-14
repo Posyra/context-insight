@@ -1,9 +1,9 @@
-<Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.3">
+<Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.4">
 
   <PropertyGroup>
     <Version>1.1.2</Version>
     <!-- Chat attachments check the host template anchors at runtime. -->
-    <EverywhereHostVersion>[1.0.0-canary.20261211.38,1.0.0]</EverywhereHostVersion>
+    <EverywhereHostVersion>[1.0.0-canary.20261214.40,2.0.0)</EverywhereHostVersion>
     <RootNamespace>Posyra.ContextInsight</RootNamespace>
     <EverywhereModId>posyra.context-insight</EverywhereModId>
     <EverywhereModCategory>productivity</EverywhereModCategory>

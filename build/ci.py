@@ -13,12 +13,12 @@ import zipfile
 
 from .package import DIST, PROJECT, archive_name, read_version, sha256, stage_archive, verify_assets
 
-HOST_VERSION = '1.0.0-canary.20261213.39'
+HOST_VERSION = '1.0.0-canary.20261214.40'
 # Official Sylinko/Everywhere release digests. Verify before unpacking or loading the SDK references.
 HOSTS = {
-    'linux-x64': ('Linux-x64', 'tar.zst', 'd92f0d0ff9ba86315ae5efd5643da442057beb9435ba24b7292493b9bbfed12f'),
-    'osx-arm64': ('macOS-arm64', 'pkg', 'd9969f1ac7255fe1bdf9f8115fdbe310df3e9244e49cef901e4ddf0effc76ca4'),
-    'win-x64': ('Windows-x64', 'zip', '241e33bab578b49f1af8426b90c8c0ea53c4e2f1a0325aaa1a7e8c394a59f294'),
+    'linux-x64': ('Linux-x64', 'tar.zst', '2cf9e22377ab7bc7d2a8fa08c190e0790580921c920aa5f93398474839b74d18'),
+    'osx-arm64': ('macOS-arm64', 'pkg', 'eb25ca45020534787a40cce27004a41cbefb72a83971395c384bb978bf236d4c'),
+    'win-x64': ('Windows-x64', 'zip', 'd5af31562c91012ac0a99f3f51c989783e15c925337113b449c4d1cee84e181c'),
 }
 PROOF = Path('tests/ContextInsight.Proof')
 
@@ -39,7 +39,7 @@ def unpack_host(folder: Path, rid: str, archive: Path | None = None) -> Path:
                         '--retry', '3', '--retry-all-errors', '--connect-timeout', '20', '--max-time', '480',
                         '--output', str(archive), url], check=True)
     if sha256(archive) != expected:
-        raise ValueError(f'EveryWhere {rid} host archive checksum mismatch')
+        raise ValueError(f'Everywhere {rid} host archive checksum mismatch')
     root = folder / 'host'
     if suffix == 'pkg':
         subprocess.run(['pkgutil', '--expand-full', archive, root], check=True)
@@ -52,7 +52,7 @@ def unpack_host(folder: Path, rid: str, archive: Path | None = None) -> Path:
     descriptor, = root.rglob('mod-host.json')
     info = json.loads(descriptor.read_bytes())
     if info['hostVersion'] != HOST_VERSION or info['runtimeIdentifier'] != rid:
-        raise ValueError('Unexpected EveryWhere host version or platform')
+        raise ValueError('Unexpected Everywhere host version or platform')
     return descriptor.parent
 
 
@@ -83,7 +83,7 @@ def run(host: Path, candidate: str | None) -> None:
     subprocess.run(['dotnet', PROOF / 'bin/Debug/net11.0/ContextInsight.Proof.dll', 'proof-out', *switches],
                    env=env, check=True)
     verify_assets(folder, version, revision, candidate)
-    print(f'Verified {package.name} on {runtime()} with EveryWhere {HOST_VERSION} (SHA-256 {candidate})')
+    print(f'Verified {package.name} on {runtime()} with Everywhere {HOST_VERSION} (SHA-256 {candidate})')
     if 'GITHUB_OUTPUT' in os.environ:
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
             print(f'digest={candidate}', file=output)
