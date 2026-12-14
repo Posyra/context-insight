@@ -31,6 +31,10 @@ jobs:
     name: Build and test / Linux x64
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
@@ -57,6 +61,24 @@ jobs:
       - name: Compile and test the universal archive
         id: package
         run: python3 -m build.ci
+      # The subject is the normalized archive that goes to Releases, never the SDK's intermediate ZIP.
+      - name: Attest mod package provenance
+        if: steps.version.outputs.publish == 'true'
+        id: provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: artifacts/release/${{ steps.version.outputs.version }}/posyra.context-insight-${{ steps.version.outputs.version }}.zip
+      - name: Verify the build job's provenance bundle before upload
+        if: steps.version.outputs.publish == 'true'
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "artifacts/release/$VERSION/posyra.context-insight-$VERSION.zip" \
+            --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
       - name: Stage the tested ZIP and SHA-256 file
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -120,8 +142,7 @@ jobs:
       queue: max
     permissions:
       contents: write
-      id-token: write
-      attestations: write
+      attestations: read
     env:
       EXPECTED_DIGEST: ${{ needs.build.outputs.digest }}
       VERSION: ${{ needs.build.outputs.version }}
@@ -138,19 +159,12 @@ jobs:
           digest-mismatch: error
       - name: Verify candidate and render release notes
         run: python3 -m build.publish > "$RUNNER_TEMP/release-notes.md"
-      - name: Attest the tested ZIP
-        id: provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: artifacts/release/${{ needs.build.outputs.version }}/*.zip
-          create-storage-record: false
       - name: Check provenance against this workflow and commit
         env:
-          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
           GH_TOKEN: ${{ github.token }}
         run: |
           gh attestation verify "artifacts/release/$VERSION/posyra.context-insight-$VERSION.zip" \
-            --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+            --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
             --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
       - name: Publish the verified draft and tag

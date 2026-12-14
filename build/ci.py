@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
+from .catalog import verify_catalog
 from .package import DIST, PROJECT, archive_name, read_version, sha256, stage_archive, verify_assets
 
 HOST_VERSION = '1.0.0-canary.20261214.40'
@@ -71,6 +72,7 @@ def run(host: Path, candidate: str | None) -> None:
         timestamp = int(subprocess.check_output(['git', 'show', '-s', '--format=%ct', revision]))
         candidate = stage_archive(path, folder, version, revision, timestamp)
     package, _ = verify_assets(folder, version, revision, candidate)
+    verify_catalog(package, version)
     subprocess.run(['dotnet', 'build', proof, '--no-restore', '-c', 'Debug', *args], check=True)
     env = dict(os.environ, CONTEXT_INSIGHT_PROOF_PACKAGE=str(package.resolve()))
     # Automation uses only synthetic conversations, never a developer's local data or optional mod overrides.

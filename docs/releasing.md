@@ -1,6 +1,6 @@
 # Releasing Context Insight
 
-EveryWhere loads a managed `net11.0` entry marked `universal` in `mod.json`. The host supplies the native libraries. All three desktop platforms use the same `posyra.context-insight-X.Y.Z.zip`. Each release also has a small text file containing its SHA-256 checksum.
+Everywhere loads a managed `net11.0` entry marked `universal` in `mod.json`. The host supplies the native libraries. All three desktop platforms use the same `posyra.context-insight-X.Y.Z.zip`. Each release also has a small text file containing its SHA-256 checksum.
 
 ## Verify a download
 
@@ -58,9 +58,10 @@ git push origin main
 
 ## What the workflow checks
 
-- [Pull requests and pushes to main](../.github/workflows/release.yml) test the tools, compile the mod and run the isolated EveryWhere test suite. The Linux x64 runner packages one ZIP, normalizes entry order and timestamps, and verifies its manifest, resources and source revision. Windows x64 and macOS arm64 load the same bytes and run their own host checks. No personal chat database or local mod settings are required.
+- [Pull requests and pushes to main](../.github/workflows/release.yml) test the tools, compile the mod and run the isolated Everywhere test suite. The Linux x64 runner packages one ZIP, normalizes entry order and timestamps, and verifies its manifest, resources and source revision. Windows x64 and macOS arm64 load the same bytes and run their own host checks. No personal chat database or local mod settings are required.
 - The official host archives and their SHA-256 values are pinned together in [build/ci.py](../build/ci.py). Update them together when changing the baseline. `python3 -m build.ci --host /path/to/Everywhere` uses a local installation. `--archive PATH` checks an already downloaded official archive against its pinned digest. A successful local build can preview the release with `python3 -m build.publish` at the same commit.
-- A version increase on the upstream `main` branch enables the publishing job. The comparison covers the entire push. Pull requests, forks, forced pushes and ordinary edits cannot trigger automatic publication. Only the publishing job receives release and attestation permissions. It uses the built-in job token and requires no personal access token.
+- A version increase on the upstream `main` branch enables the publishing job. The comparison covers the entire push. Pull requests, forks, forced pushes and ordinary edits cannot trigger automatic publication. Only the Linux build job can request OIDC and publish attestations. It uses the pinned `actions/attest-build-provenance` v2 action on the normalized release ZIP before upload. The publishing job has read-only attestation access and verifies the remote record against the exact file, repository, workflow, branch and commit. No personal token is needed.
+- Every platform runs the SDK's `build-index` on the actual package in a temporary directory. The format-2 check covers the external icon, localized guides, stable channel, host range, file length and SHA-256. This does not submit an entry to the [official registry](https://github.com/Sylinko/everywhere-mod-registry).
 - The job verifies the artifact again and checks GitHub's build provenance against the workflow, source branch and commit. It prepares a draft with the matching changelog section, falling back to grouped commits when necessary. Both uploaded file sizes and digests must match before publication. The final step fetches both public links without authentication and compares the downloads byte for byte.
 
 ## Recover from a failed run
