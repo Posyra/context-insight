@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Headless;
+using Avalonia.LogicalTree;
+using ShadUI;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Everywhere.Chat.Plugins;
@@ -42,13 +44,23 @@ internal static class MountChecks
             item.SetCurrentValue(SettingsItem.ValueProperty, value);
             for (var pass = 0; pass < 4; pass++) { await host.DrainUIAsync(); await Task.Delay(20); }
         }
+        var top = home.FindControl<UniformGrid>("TopCardsUniformGrid")!;
+        var source = (StackPanel)top.Parent!;
+        var card = home.GetLogicalDescendants().OfType<SmoothBorder>().SingleOrDefault(c => c.Classes.Contains("HomeCard"));
+        check(card is not null && card.Parent is StackPanel parent && parent.Children.IndexOf(card) == 1 &&
+            card.GetLogicalDescendants().OfType<Button>().Any(b => b.Flyout is MenuFlyout),
+            "replacement keeps the original support card directly below the dashboard header");
         await SetAsync("ReplaceHome", false);
         check(ReferenceEquals(home.Content, original) && Separate() == 1, "turning off replacement restores Home and adds one separate tab");
+        check(card is not null && source.Children[source.Children.IndexOf(top) - 1] == card,
+            "standalone mode returns the original card to its exact position above the KPIs");
         await SetAsync("ShowDashboard", false);
         check(ReferenceEquals(home.Content, original) && Separate() == 0, "disabling the dashboard clears its navigation contribution");
         await SetAsync("ShowDashboard", true);
         await SetAsync("ReplaceHome", true);
         check(Replaced() && Separate() == 0, "turning replacement back on removes the standalone route");
+        check(card is not null && home.GetLogicalDescendants().OfType<SmoothBorder>().Count(c => ReferenceEquals(c, card)) == 1,
+            "repeated Home switching borrows one card without cloning native actions");
     }
 
     public static async Task CheckChatSettingsAsync(IModTestContext host, ChatWindow chat, Action<bool, string> check)

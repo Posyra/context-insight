@@ -6,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Everywhere.Statistics;
+using Everywhere.Configuration;
+using ShadUI;
 using Everywhere.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Everywhere.Chat;
@@ -140,9 +142,36 @@ internal static class NavigationChecks
                 check(chat.IsVisible && chat.ViewModel.ChatContextManager.CurrentMetadata?.Id == id,
                     "a pointer click on the packaged Home card opens the selected chat without creating a new one");
             }
+            await Drain(12);
+            await SupportCardAsync(host, parent, home.ViewModel, output, Drain, check);
             await ClickHomeCardAsync();
             await ShowcaseChecks.RunAsync(host, main, parent, output, Drain, check);
         }
         finally { parent.Close(); parent.Content = null; }
+    }
+
+    private static async Task SupportCardAsync(IModTestContext host, Window parent, HomePageViewModel vm, string output,
+        Func<int, Task> drain, Action<bool, string> check)
+    {
+        var support = parent.GetVisualDescendants().OfType<SmoothBorder>().FirstOrDefault(c => c.Classes.Contains("HomeCard"));
+        var buttons = support?.GetVisualDescendants().OfType<Button>().ToArray() ?? [];
+        var dismiss = buttons.FirstOrDefault(b => b.Command == vm.DismissSupportCardCommand);
+        check(support?.IsEffectivelyVisible == true && vm.IsSupportCardVisible && dismiss is not null &&
+            buttons.Any(b => b.Command == vm.OpenUriCommand && b.CommandParameter is Uri { Host: "github.com" }) &&
+            buttons.Any(b => b.Flyout is MenuFlyout { Items.Count: 2 }),
+            "native Star command, sponsor choices and dismiss action are available on the actual Home route");
+        if (support is null || dismiss is null) return;
+        using (var image = new RenderTargetBitmap(new PixelSize((int)parent.ClientSize.Width, (int)parent.ClientSize.Height), new Vector(96, 96)))
+        {
+            image.Render(parent);
+            image.Save(Path.Combine(output, "home-support.png"), PngBitmapEncoderOptions.Default);
+        }
+        var point = dismiss.TranslatePoint(new Rect(dismiss.Bounds.Size).Center, parent)!.Value;
+        parent.MouseMove(point);
+        parent.MouseDown(point, MouseButton.Left);
+        parent.MouseUp(point, MouseButton.Left);
+        await drain(5);
+        check(!support.IsVisible && !vm.IsSupportCardVisible && host.Services.GetRequiredService<PersistentState>().IsHomeSupportCardDismissed,
+            "one click uses Everywhere's persistent support preference and removes the empty row");
     }
 }

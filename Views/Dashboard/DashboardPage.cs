@@ -107,6 +107,8 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         ApplyOptions();
     }
 
+    internal IDisposable? RetainSupportCard(Everywhere.Views.Pages.HomePage home) => HomeSupportCard.Find(home, _body);
+
     private Control HeaderRow(IServiceProvider services)
     {
         var header = Text(Tr.Of("上下文洞察", "Context Insight"), 25, K.Ink, FontWeight.SemiBold, true);
