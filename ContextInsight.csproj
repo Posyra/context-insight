@@ -6,7 +6,7 @@
     <EverywhereHostVersion>[1.0.0-canary.20261214.40,2.0.0)</EverywhereHostVersion>
     <RootNamespace>Posyra.ContextInsight</RootNamespace>
     <EverywhereModId>posyra.context-insight</EverywhereModId>
-    <EverywhereModCategory>productivity</EverywhereModCategory>
+    <EverywhereModCategory>tools</EverywhereModCategory>
     <EverywhereModEntryType>$(RootNamespace).ContextInsightMod</EverywhereModEntryType>
     <Authors>Posyra</Authors>
     <EverywhereModAuthor>$(Authors)</EverywhereModAuthor>
@@ -35,12 +35,12 @@
   <ItemGroup>
     <EverywhereModLocalization Include="en">
       <Name>Context Insight</Name>
-      <Description>Track usage across EveryWhere chats. Open a request to see which messages, tools and attachments filled the context window.</Description>
+      <Description>Explore your Everywhere usage by day, assistant and model. Follow a chat timeline to see the messages, tool results and attachments behind each request.</Description>
       <Readme>README.md</Readme>
     </EverywhereModLocalization>
     <EverywhereModLocalization Include="zh-hans">
       <Name>上下文洞察</Name>
-      <Description>在 EveryWhere 主页追踪会话用量，沿时间线查看每次请求中消息、工具和附件占用了多少上下文。</Description>
+      <Description>在 Everywhere 主页按日期、助手和模型查看用量。在对话侧栏沿时间线展开请求，看看消息、工具结果和附件各占多少上下文。</Description>
       <Readme>README.zh-Hans.md</Readme>
     </EverywhereModLocalization>
   </ItemGroup>

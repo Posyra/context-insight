@@ -149,7 +149,7 @@
     <value>主页会话分组</value>
   </data>
   <data name="ContextInsight_SessionGrouping_Help" xml:space="preserve">
-    <value>每个会话只归入一组。活跃日期使用本地时间。工作区按 EveryWhere 的 UTC 创建日期归组。</value>
+    <value>每个会话只归入一组。活跃日期使用本地时间。工作区按 Everywhere 的 UTC 创建日期归组。</value>
   </data>
   <data name="ContextInsight_CompactSessionList" xml:space="preserve">
     <value>使用紧凑会话列表</value>

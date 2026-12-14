@@ -1,6 +1,6 @@
 # 上下文洞察协作规范
 
-本仓库维护 EveryWhere 的 `posyra.context-insight` 桌面模组。开始前阅读相关实现、宿主契约和测试，执行 `git status --short --branch`，保留其他协作者的改动。用户明确指定的工作范围、提交方式和交付要求优先。
+本仓库维护 Everywhere 的 `posyra.context-insight` 桌面模组。开始前阅读相关实现、宿主契约和测试，执行 `git status --short --branch`，保留其他协作者的改动。用户明确指定的工作范围、提交方式和交付要求优先。
 
 ## Git 提交规范
 

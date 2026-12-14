@@ -2,7 +2,7 @@
 
 By [Posyra](https://github.com/Posyra)
 
-A context inspector for EveryWhere. Find a busy day, open a conversation and trace a large turn back to individual requests, tool results and attachments.
+**Follow a point on the calendar to one request.** Start with a change in Everywhere usage, open a conversation and see how much space its messages, tool results and attachments took up.
 
 Once enabled, select a screenshot above to enlarge it. Use left and right arrows to browse and `Esc` to return. All four examples use sample data and work offline.
 
@@ -11,6 +11,8 @@ Once enabled, select a screenshot above to enlarge it. Use left and right arrows
 1. **Home** shows usage trends, an activity calendar, models and tools. Pick a date, search for a chat and select its card to open it.
 2. **In chat**, select the ring-shaped face at the top left to open the inspector. Switch directly to History or press the active button to close the drawer. The composer ring shows occupancy and recent growth.
 3. **Below a reply**, expand the summary and select a bar to locate a request. Compare the previous step or turn in the browser. Inspect file operations, commands and individual subagents.
+
+The original Everywhere support card sits below the Home header. Star and Sponsor use the host’s own actions. Dismiss the card with its close button and Everywhere remembers the choice, including when you return to the original Home.
 
 ## Customize the layout
 

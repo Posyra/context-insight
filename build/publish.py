@@ -28,7 +28,7 @@ def release_notes(version: str, revision: str, digest: str, previous: str | None
     history = f'[完整变更]({WEB}/compare/{previous}...{tag})' if previous else f'[提交记录]({WEB}/commits/{tag})'
     return f'''[**下载通用安装包 / Download ZIP**]({download})　|　[中文指南]({WEB}/blob/{tag}/README.zh-Hans.md)　|　[English]({WEB}/blob/{tag}/README.md)
 
-在 EveryWhere 的 **模组 → 更多操作 → 导入模组包 (.zip)** 中直接选择 `{package}`，无需解压。请保留 `.zip` 后缀，跳过 GitHub 自动提供的 Source code 压缩包。
+在 Everywhere 的 **模组 → 更多操作 → 导入模组包 (.zip)** 中直接选择 `{package}`，无需解压。请保留 `.zip` 后缀，跳过 GitHub 自动提供的 Source code 压缩包。
 
 In **Mods → More → Import package (.zip)**, select the downloaded mod ZIP without extracting it.
 
@@ -36,7 +36,7 @@ In **Mods → More → Import package (.zip)**, select the downloaded mod ZIP wi
 
 ### 兼容性与校验 / Compatibility and verification
 
-- EveryWhere `{host_range}`。使用 `{HOST_VERSION}` 在 Linux x64、Windows x64 和 macOS arm64 上验证同一份安装包。
+- Everywhere `{host_range}`。使用 `{HOST_VERSION}` 在 Linux x64、Windows x64 和 macOS arm64 上验证同一份安装包。
 - [SHA-256 校验文件]({download}.sha256)　|　[源码提交]({WEB}/commit/{revision})　|　{history}
 
 ```text
