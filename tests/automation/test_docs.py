@@ -1,0 +1,43 @@
+"""The two public guides and the offline gallery must ship coherent, local assets."""
+from pathlib import Path
+import re
+import unittest
+import xml.etree.ElementTree as ET
+
+from build.examples import ROOT, scenes, size
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_language_pairs_and_covers(self):
+        day = size(ROOT / 'docs/images/intro.png')
+        self.assertEqual(day, size(ROOT / 'docs/images/intro-dark.png'))
+        self.assertEqual(day[0], day[1] * 3)
+        self.assertIn('Everywhere', ET.parse(ROOT / 'Assets/Icon.svg').getroot().get('aria-label'))
+        self.assertEqual(len({dest for _, dest in scenes()}), 13)
+        for _, dest in scenes():
+            name = f'docs/{dest}.png'
+            with self.subTest(asset=name):
+                zh = '.zh-Hans' in dest
+                doc = 'README.zh-Hans.md' if zh else 'README.md'
+                self.assertIn(name, (ROOT / doc).read_text(encoding='utf-8'))
+                self.assertGreaterEqual(min(size(ROOT / name)), 420)
+
+    def test_local_references_and_compatibility(self):
+        project = ET.parse(ROOT / 'ContextInsight.csproj')
+        versions = project.findtext('.//EverywhereHostVersion')
+        self.assertTrue(versions.endswith(',2.0.0)'))
+        for filename in ['README.md', 'README.zh-Hans.md', 'docs/artwork.md', 'docs/releasing.md']:
+            path = ROOT / filename
+            doc = path.read_text(encoding='utf-8')
+            self.assertNotIn('Every' + 'Where', doc)
+            if filename.startswith('README'):
+                self.assertIn('>=' + versions[1:].split(',')[0], doc)
+                self.assertIn('<2.0.0', doc)
+                self.assertIn('Everywhere', doc)
+                self.assertIn('describe_context', doc)
+            for link in re.findall(r'\]\(([^)]+)\)', doc) + re.findall('src(?:set)?="(.*?)"', doc):
+                if link.startswith(('https://', '#')):
+                    continue
+                with self.subTest(file=filename, link=link):
+                    name = (path.parent / link.split('#')[0]).resolve()
+                    self.assertTrue(name.is_relative_to(ROOT) and name.is_file())

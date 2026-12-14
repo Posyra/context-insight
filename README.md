@@ -1,30 +1,40 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/intro-dark.png">
-  <img src="docs/images/intro.png" width="100%" alt="The EveryWhere face and segmented context ring connected to a chat, a usage curve and an activity calendar">
+  <img src="docs/images/intro.png" width="100%" alt="Context Insight for Everywhere. A kitten in a mint scarf inspects the charts in a notebook.">
 </picture>
 
 # Context Insight
 
-By [Posyra](https://github.com/Posyra)　｜　English　/　[简体中文](README.zh-Hans.md)
+By [Posyra](https://github.com/Posyra)　·　English　·　[简体中文](README.zh-Hans.md)　·　For macOS, Windows and Linux
 
-**A context inspector for EveryWhere.** Find a day when usage jumped, open the chat responsible, then follow a single request back to the messages, tool results and attachments that filled its window.
+**Which request made this conversation grow?** Pick a busy day on Everywhere’s Home page and open a chat. Expand a reply, follow a growth bar to the timeline, then inspect the messages, tool results and attachments that entered that request.
 
-[**Download the latest release**](https://github.com/Posyra/context-insight/releases/latest)　｜　[Changelog](CHANGELOG.md)　｜　[Build and test results](https://github.com/Posyra/context-insight/actions/workflows/release.yml)
+[**Download**](https://github.com/Posyra/context-insight/releases/latest)　·　[Changelog](CHANGELOG.md)　·　[Builds](https://github.com/Posyra/context-insight/actions/workflows/release.yml)　·　[Verify a download](docs/releasing.md#verify-a-download)　·　[Artwork](docs/artwork.md)
 
-## See it in action
+[Dark Home](docs/examples/home-dark.png)　·　[Compact layout](docs/examples/home-compact.png)
 
-Open a screenshot to follow a usage spike back to its source. After enabling the mod, browse the same examples offline in **Mods → Context Insight → Overview**. The screenshots use synthetic chats and usage records.
+[![The native support card, usage trends and calendar on Everywhere Home.](docs/images/home.png)](docs/images/home.png)
 
-| [![Home with usage trends, an activity calendar and request health](docs/images/home.png)](docs/images/home.png) | [![Expanded reply and context breakdown in the chat window](docs/images/chat.png)](docs/images/chat.png) |
+Home retains the original Everywhere support card. Star the project, open the Sponsor menu or dismiss the card with `×`. Everywhere remembers your choice across both Home layouts. On narrow screens the buttons move below the text.
+
+## From a day of usage to a single turn
+
+| [![The chat sidebar and per-turn summary](docs/images/chat.png)](docs/images/chat.png) | [![Request timeline, comparison and file activity](docs/images/requests.png)](docs/images/requests.png) |
 | --- | --- |
-| **Home**　Compare 30 days of usage and cache reuse. Pick a day to find its chats. | **In chat**　Expand a reply to find which tool call made the context grow. |
-| [![Timeline, changes after compaction and file activity](docs/images/requests.png)](docs/images/requests.png) | [![Dark theme with tool rankings, subagents and usage diagnostics](docs/images/activity.png)](docs/images/activity.png) |
-| **Request comparison**　See what compaction removed and which summary replaced it. | **Tools and agents**　Compare a subagent’s own usage with its report to the parent chat. |
+| **Expand a reply** · Check usage, caching and time across its steps. | **Compare requests** · See what compaction added or removed. |
+
+**Tools, files and subagents** · Distinguish work done by a subagent from results returned to the parent chat and check how much usage was reported.
+
+[![Tool activity, subagent usage and reporting coverage.](docs/images/activity.png)](docs/images/activity.png)
+
+Every screenshot comes from the isolated test host. Conversations, usage, prices and activity are synthetic. The **Mods → Context Insight → Overview** gallery also works offline.
 
 ## Install and choose a home page
 
+Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261214.40` and `<2.0.0`.
+
 1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
-2. Open **Mods → … → Import package (.zip)** in EveryWhere. Select the downloaded ZIP without unpacking it.
+2. Open **Mods → … → Import package (.zip)** in Everywhere. Select the downloaded ZIP without unpacking it.
 3. Enable **Context Insight**. The dashboard opens under the existing **Home** name and icon.
 4. Use the settings button at the top of the dashboard or **Mods → Context Insight → Settings**. The chat controls work independently of the dashboard.
 
@@ -38,9 +48,9 @@ If another mod has replaced the original Home view or the host layout is unfamil
 
 ### Moving from an installation with a different mod ID
 
-Check the ID on the mod details page. If it is `posyra.context-insight`, import the new ZIP directly. EveryWhere treats different IDs as separate mods. If an earlier copy of Context Insight has another ID, uninstall that copy first, keep its data and restart if prompted.
+Check the ID on the mod details page. If it is `posyra.context-insight`, import the new ZIP directly. Everywhere treats different IDs as separate mods. If an earlier copy of Context Insight has another ID, uninstall that copy first, keep its data and restart if prompted.
 
-To keep your preferences and token counts, rename the previous folder under `mods-data` in the EveryWhere user directory to `posyra.context-insight` before importing the ZIP. The default user directory is `.everywhere` in your home folder. If the destination exists, compare the contents before moving any files to avoid overwriting data.
+To keep your preferences and token counts, rename the previous folder under `mods-data` in the Everywhere user directory to `posyra.context-insight` before importing the ZIP. The default user directory is `.everywhere` in your home folder. If the destination exists, compare the contents before moving any files to avoid overwriting data.
 
 ## Follow a spike back to its source
 
@@ -81,7 +91,9 @@ Configure individual cards, chat surfaces, timeline defaults, warning thresholds
 
 ## Build from source
 
-Use .NET 11 SDK and a compatible EveryWhere desktop build. The manifest targets `1.0.0-canary.20261211.38` through `1.0.0`. Copy `Everywhere.local.props.example` to `Everywhere.local.props` and point `EverywhereHost` at the macOS application bundle or the directory containing `mod-host.json` on Windows or Linux. You can also pass the path directly.
+Builds use .NET 11 and `Everywhere.Modding.Sdk 1.0.0-beta.4`. CI generates a V2 repository index with the SDK’s `build-index` and checks it against the ZIP. The Linux build job attests the release archive. Windows and macOS verify the same file.
+
+Copy `Everywhere.local.props.example` to `Everywhere.local.props`. Set `EverywhereHost` to the macOS application bundle or the folder containing `mod-host.json` on Windows or Linux. You can also pass it directly.
 
 ```sh
 dotnet build ContextInsight.csproj -c Release -t:EverywherePack -warnaserror -p:EverywhereHost="/path/to/Everywhere"

@@ -1,30 +1,40 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/intro-dark.png">
-  <img src="docs/images/intro.png" width="100%" alt="分段彩环中的 EveryWhere 头像连接聊天气泡、用量曲线与活跃日历">
+  <img src="docs/images/intro.png" width="100%" alt="Context Insight for Everywhere，戴薄荷绿领巾的小猫用放大镜查看笔记本上的用量图">
 </picture>
 
-# 上下文洞察
+# 上下文洞察 · Context Insight
 
-作者 [Posyra](https://github.com/Posyra)　｜　[English](README.md)　/　简体中文
+作者 [Posyra](https://github.com/Posyra)　·　[English](README.md)　·　简体中文　·　适用于 macOS、Windows 与 Linux
 
-**EveryWhere 的上下文洞察插件**。从主页找到用量增长的那一天，打开会话，沿着时间线找到具体请求，再看是哪些消息、工具结果或附件占用了窗口。
+**哪一次请求，让上下文突然变长了？** 在 Everywhere 主页点开用量突增的那一天，进入会话。展开回复下的统计，沿着时间线点一根增长柱，就能查看这一步新增的消息、工具结果和附件。
 
-[**下载最新版**](https://github.com/Posyra/context-insight/releases/latest)　｜　[更新日志](CHANGELOG.md)　｜　[构建与测试](https://github.com/Posyra/context-insight/actions/workflows/release.yml)
+[**下载模组**](https://github.com/Posyra/context-insight/releases/latest)　·　[版本记录](CHANGELOG.md)　·　[验证构建](https://github.com/Posyra/context-insight/actions/workflows/release.yml)　·　[校验下载](docs/releasing.md#verify-a-download)　·　[美术与配图](docs/artwork.md)
 
-## 界面预览
+[深色主页](docs/examples/home-dark.zh-Hans.png)　·　[窄窗布局](docs/examples/home-compact.zh-Hans.png)　·　[会话分组](docs/images/groups.zh-Hans.png)
 
-点开截图，看看一次用量高峰是怎么产生的。启用后，也可以在 **模组 → 上下文洞察 → 概览** 离线浏览这些示例。截图使用合成会话和统计数据。
+[![带有原生支持提示、用量趋势和活跃日历的主页](docs/images/home.zh-Hans.png)](docs/images/home.zh-Hans.png)
 
-| [![主页上的用量曲线、活跃日历和请求状态](docs/images/home.zh-Hans.png)](docs/images/home.zh-Hans.png) | [![展开回复下的逐步统计，右侧打开上下文侧栏](docs/images/chat.zh-Hans.png)](docs/images/chat.zh-Hans.png) |
+首页保留 Everywhere 的原生支持提示。可以直接点 Star、展开赞助菜单，或用右侧的 `×` 关闭。这个选择由 Everywhere 记住，与原版主页共享。窄窗下按钮会换到提示文字下方。
+
+## 从一天的用量看到一轮对话
+
+| [![聊天侧栏与回复下的增量统计](docs/images/chat.zh-Hans.png)](docs/images/chat.zh-Hans.png) | [![时间线、请求差异与文件活动](docs/images/requests.zh-Hans.png)](docs/images/requests.zh-Hans.png) |
 | --- | --- |
-| **主页总览**　对照 30 天的用量和缓存，选中某一天找回相关会话。 | **聊天洞察**　展开回复，看哪次工具调用让上下文突然增长。 |
-| [![时间线选中压缩步骤，对照移除、新增的内容与文件活动](docs/images/requests.zh-Hans.png)](docs/images/requests.zh-Hans.png) | [![深色界面下的工具调用、子代理用量及上报覆盖情况](docs/images/activity.zh-Hans.png)](docs/images/activity.zh-Hans.png) |
-| **请求对比**　查看压缩前后移除了哪些工具结果，保留了什么摘要。 | **工具与编队**　分开查看子代理用量和回传内容，核对估算覆盖率。 |
+| **展开一轮回复**　从窗口用量、缓存和耗时定位值得查看的步骤。 | **比较两次请求**　看压缩后新增了什么，哪些工具结果被移除。 |
+
+**工具、文件与子代理**　区分子代理自身的用量与传回主对话的结果，核对统计覆盖率。
+
+[![工具调用、子代理与数据覆盖情况](docs/images/activity.zh-Hans.png)](docs/images/activity.zh-Hans.png)
+
+所有截图来自隔离测试宿主。会话内容、用量、价格和活动记录均为合成示例。安装后在 **模组 → 上下文洞察 → 概览** 也能离线查看。
 
 ## 安装和首页
 
+适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261214.40` 且 `<2.0.0`。
+
 1. 在 [Releases](https://github.com/Posyra/context-insight/releases/latest) 的 **Assets** 中下载 `posyra.context-insight-版本号.zip`。Windows、macOS 和 Linux 共用这一个文件。`.sha256` 用于[校验下载](docs/releasing.md#verify-a-download)，`Source code` 是源码。
-2. 在 EveryWhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，直接选择下载的 ZIP，无需解压。
+2. 在 Everywhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，直接选择下载的 ZIP，无需解压。
 3. 启用 **上下文洞察**。原来的 **主页** 会直接显示统计总览，名称和导航位置保持不变。
 4. 在 **模组 → 上下文洞察 → 设置** 或总览右上角的设置按钮中调整显示。所有聊天组件均可独立开关。
 
@@ -38,9 +48,9 @@
 
 ### 升级时保留旧版设置
 
-先在模组详情中核对 ID。已使用 `posyra.context-insight` 时，可直接导入新版。如果之前安装的“上下文洞察”使用其他 ID，EveryWhere 会把两者视为独立模组。请先卸载旧版，保留模组数据，并按提示完成重启。
+先在模组详情中核对 ID。已使用 `posyra.context-insight` 时，可直接导入新版。如果之前安装的“上下文洞察”使用其他 ID，Everywhere 会把两者视为独立模组。请先卸载旧版，保留模组数据，并按提示完成重启。
 
-如需沿用设置和计数缓存，在导入前打开 EveryWhere 用户目录中的 `mods-data`，将对应的旧文件夹重命名为 `posyra.context-insight`。默认用户目录是主目录下的 `.everywhere`。如果目标文件夹已存在，请先核对内容，避免覆盖已有数据。
+如需沿用设置和计数缓存，在导入前打开 Everywhere 用户目录中的 `mods-data`，将对应的旧文件夹重命名为 `posyra.context-insight`。默认用户目录是主目录下的 `.everywhere`。如果目标文件夹已存在，请先核对内容，避免覆盖已有数据。
 
 ## 从总量追溯到一次请求
 
@@ -73,7 +83,7 @@
 
 ## 设置与隐私
 
-可分组调整主页卡片、侧栏与输入框、时间线、压缩提醒、刷新频率、配色及动画。开启屏幕共享前，可关闭 **显示会话标题与内容预览**，洞察界面仍显示模型、工具名和计数。该选项不隐藏 EveryWhere 原生聊天正文。
+可分组调整主页卡片、侧栏与输入框、时间线、压缩提醒、刷新频率、配色及动画。开启屏幕共享前，可关闭 **显示会话标题与内容预览**，洞察界面仍显示模型、工具名和计数。该选项不隐藏 Everywhere 原生聊天正文。
 
 - **本机分析**。插件只读查询宿主的 `statistics.db`、`chat-v2.db` 会话元数据和本地价目。在内存中分析当前聊天，不另存提示词、工具参数、聊天正文或密文。可关闭 `prefix-counts.db` 计数缓存。缓存仅含会话与模型标识和提示词、技能及工具计数，跳过临时聊天。
 - **手动导出**。侧栏导出按钮将 `report.md` 与 `steps.csv` 写入插件数据目录的 `exports/`。会话和事件标签默认关闭。文件含统计与工具名，分享前请检查。
@@ -81,7 +91,9 @@
 
 ## 从源码构建
 
-使用 .NET 11 SDK 和兼容的 EveryWhere 桌面版。清单声明的宿主版本范围为 `1.0.0-canary.20261211.38` 至 `1.0.0`。复制 `Everywhere.local.props.example` 为 `Everywhere.local.props`，将 `EverywhereHost` 指向 macOS 应用包，或 Windows、Linux 下含有 `mod-host.json` 的目录。也可直接传入路径。
+构建使用 .NET 11 和 `Everywhere.Modding.Sdk 1.0.0-beta.4`。CI 用 SDK 的 `build-index` 生成并校验 V2 仓库索引。Linux 打包任务对发布 ZIP 签发 GitHub 构建溯源证明，Windows 和 macOS 验证同一份文件。
+
+复制 `Everywhere.local.props.example` 为 `Everywhere.local.props`，将 `EverywhereHost` 设为 macOS 应用包或 Windows、Linux 中包含 `mod-host.json` 的目录。也可直接指定路径。
 
 ```sh
 dotnet build ContextInsight.csproj -c Release -t:EverywherePack -warnaserror -p:EverywhereHost="/path/to/Everywhere"
