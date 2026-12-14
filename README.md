@@ -61,6 +61,12 @@ To keep your preferences and token counts, rename the previous folder under `mod
 
 The ring-shaped face at the top left of the chat opens the inspector. Select History to switch panes, or press the active button again to close the drawer. The composer ring opens a quick view of occupancy, the compaction threshold and recent growth. Voice input and the original send controls stay in place.
 
+### One sidebar for both tabs
+
+Drag the divider in a wide chat. [History](docs/examples/shared-history.png) and [Insights](docs/examples/shared-insights.png) keep that width as you switch. A small window temporarily limits the panel to the space available. Widen it again to restore your previous layout.
+
+For a specific size, go to **Mods → Context Insight → Settings** and turn on **Lock the width of both sidebar tabs**. Choose 280–560 logical pixels. Turn the lock off to restore the divider position saved by Everywhere.
+
 ### Optional local shortcuts
 
 In the chat settings, enable `Ctrl/⌘ + Shift + I` or the local `/context` command independently. Both are off by default. While idle, type `/context` alone in a new draft with no attachments or prompt selected. **Once the send icon changes to the mod logo**, submit to open the overview without adding a message. Add a space and `timeline`, `browse`, `activity`, `agents` or `health` for a specific tab. If commands are off or the original send icon is still visible, the text is handled as an ordinary message.

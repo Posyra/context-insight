@@ -12,6 +12,8 @@ def scenes():
         yield f'home-dark-{language}', f'examples/home-dark{tag}'
         yield f'home-compact-{language}', f'examples/home-compact{tag}'
         yield 'chat-expanded-en' if language == 'en' else 'chat-expanded', f'images/chat{tag}'
+        for pane in ('history', 'insights'):
+            yield f'shared-{pane}-{language}', f'examples/shared-{pane}{tag}'
         for name in ('requests', 'activity'):
             yield f'{name}-{language}', f'images/{name}{tag}'
     yield 'dashboard-groups', 'images/groups.zh-Hans'

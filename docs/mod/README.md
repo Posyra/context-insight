@@ -12,6 +12,8 @@ Once enabled, select a screenshot above to enlarge it. Use left and right arrows
 2. **In chat**, select the ring-shaped face at the top left to open the inspector. Switch directly to History or press the active button to close the drawer. The composer ring shows occupancy and recent growth.
 3. **Below a reply**, expand the summary and select a bar to locate a request. Compare the previous step or turn in the browser. Inspect file operations, commands and individual subagents.
 
+Insights and History share the same divider. You can lock both tabs to a fixed width in mod settings.
+
 The original Everywhere support card sits below the Home header. Star and Sponsor use the host’s own actions. Dismiss the card with its close button and Everywhere remembers the choice, including when you return to the original Home.
 
 ## Customize the layout

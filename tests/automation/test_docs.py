@@ -13,7 +13,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(day, size(ROOT / 'docs/images/intro-dark.png'))
         self.assertEqual(day[0], day[1] * 3)
         self.assertIn('Everywhere', ET.parse(ROOT / 'Assets/Icon.svg').getroot().get('aria-label'))
-        self.assertEqual(len({dest for _, dest in scenes()}), 13)
+        self.assertEqual(len({dest for _, dest in scenes()}), 17)
         for _, dest in scenes():
             name = f'docs/{dest}.png'
             with self.subTest(asset=name):
