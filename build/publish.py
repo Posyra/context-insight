@@ -44,7 +44,7 @@ In **Mods → More → Import package (.zip)**, select the downloaded mod ZIP wi
 ```
 
 ```sh
-gh attestation verify {package} --repo {REPO} --signer-workflow {REPO}/.github/workflows/release.yml
+gh attestation verify {package} --repo {REPO} --signer-workflow {REPO}/.github/workflows/release.yml --source-ref refs/heads/main --source-digest {revision} --deny-self-hosted-runners
 ```
 '''
 
