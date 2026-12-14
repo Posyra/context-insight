@@ -160,6 +160,10 @@ public sealed partial class InsightSettings : ObservableObject
     [SettingsItem(Group = LocaleKey.ContextInsight_Group_Chat)]
     public bool AutoOpenSidebar { get; set => SetProperty(ref field, value); } = true;
 
+    [DynamicLocaleKey(LocaleKey.ContextInsight_LockSidebarWidth, LocaleKey.ContextInsight_LockSidebarWidth_Help)]
+    [SettingsItem(Group = LocaleKey.ContextInsight_Group_Chat)]
+    public bool LockSidebarWidth { get; set => SetProperty(ref field, value); }
+
     [DynamicLocaleKey(LocaleKey.ContextInsight_SidebarWidth)]
     [SettingsIntegerItem(Group = LocaleKey.ContextInsight_Group_Chat, Min = 280, Max = 560)]
     public int SidebarWidth { get; set => SetProperty(ref field, Math.Clamp(value, 280, 560)); } = 360;

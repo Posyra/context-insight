@@ -178,8 +178,14 @@
   <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
     <value>宽窗口首次显示时打开洞察</value>
   </data>
+  <data name="ContextInsight_LockSidebarWidth" xml:space="preserve">
+    <value>锁定两个标签的侧栏宽度</value>
+  </data>
+  <data name="ContextInsight_LockSidebarWidth_Help" xml:space="preserve">
+    <value>默认共用 Everywhere 记住的分隔线位置。开启后，两页都使用下方的固定宽度。</value>
+  </data>
   <data name="ContextInsight_SidebarWidth" xml:space="preserve">
-    <value>侧栏宽度（逻辑像素）</value>
+    <value>固定宽度（逻辑像素）</value>
   </data>
   <data name="ContextInsight_DefaultTab" xml:space="preserve">
     <value>默认侧栏页面</value>

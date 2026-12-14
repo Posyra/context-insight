@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Everywhere.Configuration;
+using Everywhere.I18N;
 using Everywhere.Modding.Testing;
 using Everywhere.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -93,7 +94,7 @@ internal static class DrawerChecks
         await Expect(Pane.History, "the history button switches the visible drawer in one click");
         await Settle(13);
         Render("chat-history");
-        state.ChatWindowHistoryDrawerWidth = 317;
+        state.ChatWindowHistoryDrawerWidth = 437;
         await Settle();
         Click(history);
         await Expect(Pane.Closed, "clicking active history hides both panes");
@@ -105,17 +106,98 @@ internal static class DrawerChecks
         await Expect(Pane.History, "history opens after insights were hidden");
         Click(logo);
         await Expect(Pane.Insights, "logo switches directly from history");
-        check(Math.Abs(drawer.DrawerWidth - 360) < 1 && Math.Abs(state.ChatWindowHistoryDrawerWidth - 317) < 1,
-            $"insights width {drawer.DrawerWidth} is independent from stored history width {state.ChatWindowHistoryDrawerWidth}");
-        await Settle(15);
-        Click(tabs, 0.74);
-        await Expect(Pane.History, "drawer history tab updates the title bar");
-        check(Math.Abs(drawer.DrawerWidth - 317) < 1, $"history recovers the last user width ({drawer.DrawerWidth})");
-        await Settle(15);
-        Click(tabs, 0.26);
-        await Expect(Pane.Insights, "drawer insight tab updates the title bar");
+        await Settle(12);
+        bool AtWidth(double value) => Math.Abs(shell.Bounds.Width - value) < 1 && Math.Abs(drawer.DrawerWidth - value) < 1 &&
+            Math.Abs(state.ChatWindowHistoryDrawerWidth - value) < 1;
+        check(AtWidth(437), $"the original 437px history width also applies to insights ({shell.Bounds.Width}/{drawer.DrawerWidth}/{state.ChatWindowHistoryDrawerWidth})");
+        async Task Swap(Pane to, string test)
+        {
+            var size = shell.Bounds.Size;
+            var start = shell.TranslatePoint(default, chat)!.Value;
+            var stable = true;
+            void Watch(object? sender, SizeChangedEventArgs e) => stable &= Math.Abs(e.NewSize.Width - size.Width) < 1;
+            shell.SizeChanged += Watch;
+            try
+            {
+                Click(tabs, to == Pane.History ? 0.74 : 0.26);
+                await Expect(to, test);
+                await Settle(10);
+                var left = shell.TranslatePoint(default, chat)!.Value.X;
+                check(stable && Math.Abs(left - start.X) < 1 && Math.Abs(shell.Bounds.Width - size.Width) < 1,
+                    $"no transient resize when switching to {to} (left {start.X:0} → {left:0}, width {size.Width:0} → {shell.Bounds.Width:0})");
+            }
+            finally { shell.SizeChanged -= Watch; }
+        }
+        await Swap(Pane.History, "drawer history tab updates the title bar");
+        var language = LocaleManager.CurrentLocale == LocaleName.En ? "en" : "zh-Hans";
+        Render($"shared-history-{language}");
+        await Swap(Pane.Insights, "drawer insight tab updates the title bar");
+        Render($"shared-insights-{language}");
+        var divider = drawer.GetVisualDescendants().OfType<GridSplitter>().Single(c => c.Name == "PART_Splitter");
+        var grip = divider.TranslatePoint(new Rect(divider.Bounds.Size).Center, chat)!.Value;
+        chat.MouseMove(grip);
+        chat.MouseDown(grip, MouseButton.Left);
+        chat.MouseMove(grip.WithX(grip.X + 17), RawInputModifiers.LeftMouseButton);
+        chat.MouseMove(grip.WithX(grip.X + 42), RawInputModifiers.LeftMouseButton);
+        chat.MouseUp(grip.WithX(grip.X + 42), MouseButton.Left);
+        await Settle(6);
+        var dragged = state.ChatWindowHistoryDrawerWidth;
+        check(dragged is > 370 and < 425 && AtWidth(dragged), $"the native splitter saves a width chosen in insights ({dragged})");
+        await Swap(Pane.History, "history keeps the resized insights width");
+        state.ChatWindowHistoryDrawerWidth = 447;
+        await Settle(5);
+        await Swap(Pane.Insights, "insights keeps the new full history width");
+        check(AtWidth(447), "switching tabs never substitutes the legacy 360px preference");
+        await CheckSharedSizeAsync();
+        async Task CheckSharedSizeAsync()
+        {
+            var originalSize = chat.ClientSize;
+            var registry = host.Services.GetRequiredService<IModSettingsRegistry>();
+            var items = ((SettingsItemsControl)registry.CreateView(PackageChecks.ModId)!).ItemsSource!.OfType<SettingsGroupItem>()
+                .SelectMany(g => g.Children ?? []).ToArray();
+            async Task Change(string key, object value)
+            {
+                items.Single(i => i.HeaderKey is DynamicLocaleKey { Key: string label } && label == "ContextInsight_" + key)
+                    .SetCurrentValue(SettingsItem.ValueProperty, value);
+                await Settle(5);
+            }
+            async Task Resize(double width)
+            {
+                chat.Width = width;
+                chat.PlatformImpl!.Resize(new Size(width, originalSize.Height), WindowResizeReason.User);
+                await Settle(14);
+            }
+            await Resize(420);
+            check(drawer.DisplayMode == DrawerDisplayMode.Overlay && shell.Bounds.Width <= chat.ClientSize.Width - 31 &&
+                state.ChatWindowHistoryDrawerWidth == 447, $"narrow windows cap the visible drawer only ({shell.Bounds.Width}/{chat.ClientSize.Width})");
+            await Swap(Pane.History, "history also stays on the right in a narrow window");
+            await Swap(Pane.Insights, "the narrow insight tab keeps the same overlay");
+            await Resize(originalSize.Width);
+            check(drawer.DisplayMode == DrawerDisplayMode.Inline && AtWidth(447), "expanding the window restores the full shared width");
+            await Change("SidebarWidth", 512);
+            check(AtWidth(447), "editing a dormant fixed preference does not resize a live drawer");
+            await Change("LockSidebarWidth", true);
+            check(Math.Abs(shell.Bounds.Width - 512) < 1 && state.ChatWindowHistoryDrawerWidth == 447,
+                $"a fixed width can exceed the native maximum without overwriting it ({shell.Bounds.Width}/{state.ChatWindowHistoryDrawerWidth})");
+            await Swap(Pane.History, "the lock applies to history");
+            await Resize(468);
+            check(shell.Bounds.Width == 436 && state.ChatWindowHistoryDrawerWidth == 447,
+                $"a locked panel fits a smaller window and preserves the native width ({shell.Bounds.Width}/{state.ChatWindowHistoryDrawerWidth})");
+            await Swap(Pane.Insights, "a locked panel in a compact chat");
+            await Resize(originalSize.Width);
+            check(shell.Bounds.Width == 512 && state.ChatWindowHistoryDrawerWidth == 447,
+                $"a wide lock returns at the original window size ({shell.Bounds.Width}/{state.ChatWindowHistoryDrawerWidth})");
+            await Swap(Pane.History, "a locked panel in a large chat");
+            await Change("SidebarWidth", 317);
+            await Swap(Pane.Insights, "the lock applies to insights");
+            check(Math.Abs(shell.Bounds.Width - 317) < 1 && state.ChatWindowHistoryDrawerWidth == 447, "fixed width updates from either tab");
+            await Change("LockSidebarWidth", false);
+            check(AtWidth(447) && drawer.DrawerMaxWidth == 450 && drawer.SplitterSize == 1, "unlock restores the remembered width and native splitter");
+            await Change("SidebarWidth", 360);
+        }
         Shortcut(Key.H);
         await Expect(Pane.History, "native history shortcut switches away from insights");
+        check(AtWidth(447), "native keyboard navigation keeps the shared width");
         Shortcut(Key.H);
         await Expect(Pane.Closed, "native shortcut closes active history");
         Click(logo);
@@ -132,6 +214,7 @@ internal static class DrawerChecks
         await Expect(Pane.History, "external host state still controls its own history pane");
         Click(logo);
         await Expect(Pane.Insights, "the native two-way binding survives repeated switches");
+        check(AtWidth(447), "the title bar and an external reopen retain the shared width");
         chat.MouseMove(new Point(430, 120));
         await Settle(16);
         // Exercise the actual hosted footer template, not just an unconstrained standalone preview.

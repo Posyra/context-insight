@@ -92,7 +92,7 @@ internal sealed class ChatSurfaces : IDisposable
                 var drawer = (_window.Content as Panel)?.Children.OfType<ResponsiveDrawer>().FirstOrDefault();
                 if (drawer is not null) _drawer = new DrawerPanel(_window, drawer, border, history, historyButton, _engine);
             }
-            _drawer?.Configure(settings.SidebarWidth);
+            else _drawer?.Configure();
         }
         else { _drawer?.Dispose(); _drawer = null; }
 
@@ -219,8 +219,10 @@ internal sealed class ChatSurfaces : IDisposable
         };
         private readonly ToggleButton _historyButton;
         private readonly Panel? _tools;
-        private IDisposable? _widthLease, _modeLease, _responsiveLease, _maxWidthLease;
-        private int _width, _appliedWidth;
+        private IDisposable? _widthLease, _modeLease, _responsiveLease, _maxWidthLease, _splitterLease;
+        private readonly double _nativeMaxWidth;
+        private int _fixedWidth;
+        private double _appliedMaxWidth;
         private readonly List<IDisposable> _toolbarStyles = [];
         private IDisposable? _historyMask;
         private bool _showInsights, _changing, _restoreHistory, _firstOpen = true;
@@ -230,6 +232,7 @@ internal sealed class ChatSurfaces : IDisposable
         public DrawerPanel(ChatWindow window, ResponsiveDrawer drawer, SmoothBorder border, DockPanel history, ToggleButton historyButton, SessionEngine engine)
         {
             _window = window; _drawer = drawer; _border = border; _history = history; _historyButton = historyButton; _engine = engine;
+            _nativeMaxWidth = _appliedMaxWidth = drawer.DrawerMaxWidth;
             _sidebar = new SidebarView(engine);
             _historySlot.Name = "ContextInsightHistory";
             _engine.InspectStepRequested += Reveal;
@@ -258,6 +261,7 @@ internal sealed class ChatSurfaces : IDisposable
             _historyButton.Click += HistoryClicked;
             _drawer.PropertyChanged += DrawerChanged;
             _window.AddHandler(InputElement.KeyDownEvent, HostShortcut, RoutingStrategies.Bubble, true);
+            Configure();
             SelectPane(false, _drawer.IsOpened);
             _window.Opened += FirstOpen;
             _window.SizeChanged += Resized;
@@ -316,7 +320,6 @@ internal sealed class ChatSurfaces : IDisposable
                 _sidebar.Root.IsVisible = insights;
                 _historySlot.IsVisible = !insights;
                 _mode.Select(insights ? 0 : 1, false);
-                UpdateWidth();
                 // The host binds the history check and the drawer to one preference. Mask only
                 // the former while insights are visible, keeping both original bindings intact.
                 if (insights && opened)
@@ -356,11 +359,38 @@ internal sealed class ChatSurfaces : IDisposable
         }
 
         private void Resized(object? sender, SizeChangedEventArgs e) => UpdateWidth();
-        public void Configure(int width)
+        public void Configure() => SetFixedWidth(_engine.Settings.LockSidebarWidth ? _engine.Settings.SidebarWidth : 0);
+
+        private void SetFixedWidth(int fixedWidth)
         {
-            if (_width == width) return;
-            _width = width;
-            UpdateWidth();
+            if (_fixedWidth == fixedWidth) { UpdateWidth(); return; }
+            // Only an explicit lock overrides the native two-way width. Keep the user's
+            // splitter position intact, including when a 560px lock exceeds the host maximum.
+            var state = _window.ViewModel.PersistentState;
+            var saved = state.ChatWindowHistoryDrawerWidth;
+            try
+            {
+                _widthLease?.Dispose(); _widthLease = null;
+                _splitterLease?.Dispose(); _splitterLease = null;
+                _fixedWidth = fixedWidth;
+                if (fixedWidth > 0)
+                {
+                    // Raise the maximum before setting the width. ShadUI immediately
+                    // writes a clamped column size back through SetCurrentValue.
+                    UpdateWidth();
+                    _splitterLease = _drawer.SetValue(Drawer.SplitterSizeProperty, 0d, BindingPriority.Animation);
+                    _widthLease = _drawer.SetValue(Drawer.DrawerWidthProperty, (double)fixedWidth, BindingPriority.Animation);
+                }
+                else
+                {
+                    _drawer.SetCurrentValue(Drawer.DrawerWidthProperty, saved);
+                    UpdateWidth();
+                }
+            }
+            finally
+            {
+                if (state.ChatWindowHistoryDrawerWidth != saved) state.ChatWindowHistoryDrawerWidth = saved;
+            }
         }
 
         public void RecreateSidebar(bool useDefaultTab)
@@ -373,35 +403,32 @@ internal sealed class ChatSurfaces : IDisposable
             _wrapper.Children.Add(_sidebar.Root.At(0, 1));
         }
 
-        private void ApplyWidth(int width)
-        {
-            // Both the host binding and ShadUI's inline splitter can write to DrawerWidth.
-            // Keep the value chosen by the user for history separate from the insight width.
-            var preferences = _window.ViewModel.PersistentState;
-            var historyWidth = preferences.ChatWindowHistoryDrawerWidth;
-            _widthLease?.Dispose();
-            _maxWidthLease?.Dispose();
-            _widthLease = _maxWidthLease = null;
-            _appliedWidth = width;
-            if (width > _drawer.DrawerMaxWidth) _maxWidthLease = _drawer.SetValue(Drawer.DrawerMaxWidthProperty, (double)width, BindingPriority.Animation);
-            if (width > 0) _widthLease = _drawer.SetValue(Drawer.DrawerWidthProperty, (double)width, BindingPriority.Animation);
-            else if (_drawer.DrawerWidth != historyWidth) _drawer.SetCurrentValue(Drawer.DrawerWidthProperty, historyWidth);
-            if (preferences.ChatWindowHistoryDrawerWidth != historyWidth) preferences.ChatWindowHistoryDrawerWidth = historyWidth;
-        }
-
         private void UpdateWidth()
         {
+            // Both tabs live in one drawer. Neither a tab change nor a keyboard shortcut
+            // should rewrite its width, swap layout modes or collapse the splitter column.
             var available = _window.ClientSize.Width;
-            var width = _showInsights && _width > 0 ? (int)Math.Min(_width, available > 0 ? Math.Max(200, available - 32) : _width) : 0;
-            if (_appliedWidth != width) ApplyWidth(width);
-            if (_showInsights && available > 0 && available < Math.Max(860, width + 500))
+            // Do not change the layout mode in the middle of a native splitter drag.
+            var overlay = available > 0 && available < Math.Max(860, _fixedWidth + 500);
+            if (overlay)
             {
                 _responsiveLease ??= _drawer.SetValue(ResponsiveDrawer.ResponsiveWidthProperty, 0d, BindingPriority.Animation);
                 _modeLease ??= _drawer.SetValue(Drawer.DisplayModeProperty, DrawerDisplayMode.Overlay, BindingPriority.Animation);
             }
-            else
+            // Clamp the overlay's rendered size, never the remembered width. Release the
+            // temporary cap before rebuilding the host's inline splitter on expansion.
+            var maximum = Math.Max(_nativeMaxWidth, _fixedWidth);
+            if (overlay) maximum = Math.Min(maximum, Math.Max(_drawer.DrawerMinWidth, available - 32));
+            if (maximum != _appliedMaxWidth)
             {
-                _modeLease?.Dispose(); _modeLease = null; _responsiveLease?.Dispose(); _responsiveLease = null;
+                _maxWidthLease?.Dispose();
+                _maxWidthLease = maximum == _nativeMaxWidth ? null : _drawer.SetValue(Drawer.DrawerMaxWidthProperty, maximum, BindingPriority.Animation);
+                _appliedMaxWidth = maximum;
+            }
+            if (!overlay)
+            {
+                _modeLease?.Dispose(); _modeLease = null;
+                _responsiveLease?.Dispose(); _responsiveLease = null;
             }
         }
 
@@ -421,8 +448,9 @@ internal sealed class ChatSurfaces : IDisposable
             _historyMask?.Dispose();
             foreach (var style in _toolbarStyles) style.Dispose();
             _tools?.Children.Remove(_open);
+            if (_fixedWidth > 0) SetFixedWidth(0);
+            _maxWidthLease?.Dispose();
             _modeLease?.Dispose(); _responsiveLease?.Dispose();
-            if (_appliedWidth != 0) ApplyWidth(0);
             if (ReferenceEquals(_border.Child, _wrapper)) { _border.Child = null; _historySlot.Child = null; _border.Child = _history; }
             _wrapper.Children.Clear();
             _sidebar.Dispose();

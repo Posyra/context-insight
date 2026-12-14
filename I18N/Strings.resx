@@ -178,8 +178,14 @@
   <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
     <value>Open insights initially in wide windows</value>
   </data>
+  <data name="ContextInsight_LockSidebarWidth" xml:space="preserve">
+    <value>Lock the width of both sidebar tabs</value>
+  </data>
+  <data name="ContextInsight_LockSidebarWidth_Help" xml:space="preserve">
+    <value>Both tabs share the divider position saved by Everywhere. Turn this on to keep both at the fixed width below.</value>
+  </data>
   <data name="ContextInsight_SidebarWidth" xml:space="preserve">
-    <value>Drawer width (logical pixels)</value>
+    <value>Fixed width (logical pixels)</value>
   </data>
   <data name="ContextInsight_DefaultTab" xml:space="preserve">
     <value>Initial drawer tab</value>
