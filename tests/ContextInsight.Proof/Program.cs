@@ -270,6 +270,7 @@ try
                 Check(consistentOwners == sample.Chats.Length, $"read-only local session ownership and token totals agree for {consistentOwners}/{sample.Chats.Length} chats");
             }
             await DashboardChecks.RunAsync(host, dashboardFixture, output, Check);
+            await HomeExamples.RenderAsync(host, dashboardFixture, output, Check);
             var originalLocale = LocaleManager.CurrentLocale;
             try
             {
