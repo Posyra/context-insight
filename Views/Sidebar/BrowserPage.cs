@@ -260,6 +260,7 @@ internal sealed class BrowserPage : IPage
         if (!_engine.Settings.AllowContentPreview)
             return Pair(Tr.Name(item.Cat), item.Measured || item.Tokens > 0 ? Fmt.Approx(item.Tokens) : Tr.Of("未计量", "Unmeasured")).Margin(8, 3, 8, 3);
         var left = Wrap(5);
+        left.VerticalAlignment = VerticalAlignment.Center;
         if (position is { } p) left.Children.Add(Text($"#{p}", 10.5, K.Muted).Tip(Tr.Of("在提示词中的位置", "Position in the prompt")));
         if (position is not null) left.Children.Add(Dot(Palette.Of(item.Cat), 7, 2));
         if (item.Ok == false) left.Children.Add(Dot(Palette.Red, 7, 4).Tip(Tr.Of("调用失败", "Failed")));
@@ -270,9 +271,19 @@ internal sealed class BrowserPage : IPage
         if (item.Tag is { Length: > 0 } tag && item.Kind == ItemKind.ToolSchema) right.Children.Add(Chip(tag, tag == "builtin" ? Palette.Slate : tag == "mod" ? Palette.Indigo : Palette.Teal));
         if (showTime && item.Time is { } time) right.Children.Add(Text(Fmt.Clock(time), 10.5, K.Muted));
         right.Children.Add(Num(item.Measured || item.Tokens > 0 ? Fmt.Approx(item.Tokens) : Tr.Of("未测", "n/a"), 11.5, FontWeight.Medium, item.Measured ? K.Ink : K.Muted));
-        var header = Col(3, Cols("*,Auto", 5, left, right), caption);
-        caption.IsVisible = !string.IsNullOrWhiteSpace(caption.Text);
         caption.Tip(caption.Text);
+        Control header;
+        if (named)
+        {
+            header = Cols("*,Auto", 5, left, right);
+            if (!string.IsNullOrWhiteSpace(caption.Text)) header = Col(3, header, caption);
+        }
+        else
+        {
+            header = left.Children.Count == 0
+                ? Cols("*,Auto", 5, caption, right)
+                : Cols("Auto,*,Auto", 5, left, caption, right);
+        }
         if (item.Load is null) { header.Margin = new Thickness(25, 5, 6, 5); return header; }
         var view = new Disclosure(header, () => Content(item), _openItems.Contains(item.Key), 19);
         view.Toggled += open => { if (open) _openItems.Add(item.Key); else _openItems.Remove(item.Key); };

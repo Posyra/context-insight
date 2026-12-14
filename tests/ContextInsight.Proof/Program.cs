@@ -125,6 +125,13 @@ try
         {
             Application.Current!.RequestedThemeVariant = theme;
             var tag = theme == ThemeVariant.Dark ? "dark" : "light";
+            var browserEngine = new SessionEngine(settings, output);
+            var browser = new BrowserPage(browserEngine);
+            browser.Root.Width = theme == ThemeVariant.Light ? 422 : 254;
+            var sampleRows = BrowserPageChecks.Expand(browser, analysis);
+            await Shot(host, Frame(browser.Root), Path.Combine(output, $"browser-rows-{tag}.png"),
+                inspect: () => BrowserPageChecks.CheckRows(browser.Root, sampleRows, Check));
+            await browserEngine.StopAsync();
             var targets = theme == ThemeVariant.Light
                 ? new[] { "overview", "timeline", "browser", "activity:files" }
                 : new[] { "activity:commands", "activity:tools", "fleet", "diagnostics" };
