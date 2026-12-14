@@ -39,7 +39,9 @@ internal static class InsightRules
                 var detail = top == Cat.ToolResults && a.ItemsAt(a.Head).Where(i => i.Cat == Cat.ToolResults).GroupBy(i => i.Title)
                     .Select(g => new { Name = g.Key, Calls = g.Count(), ResultTokens = g.Sum(i => (long)i.Tokens) })
                     .MaxBy(t => t.ResultTokens) is { ResultTokens: > 0 } heavy
-                    ? Tr.Of($"其中 {heavy.Name} 的 {heavy.Calls} 次调用累计返回约 {heavy.ResultTokens:N0} 词元。", $"{heavy.Name} alone returned about {heavy.ResultTokens:N0} tokens over {heavy.Calls} calls.")
+                    ? Tr.Of($"其中 {heavy.Name} 的 {heavy.Calls} 次调用累计返回约 {heavy.ResultTokens:N0} 词元。",
+                        heavy.Calls == 1 ? $"One {heavy.Name} call returned about {heavy.ResultTokens:N0} tokens." :
+                        $"{heavy.Name} returned about {heavy.ResultTokens:N0} tokens across {heavy.Calls} calls.")
                     : Tr.Of("可在浏览器页展开该类别，查看最大的条目。", "Open the browser tab to see its largest items.");
                 list.Add(new(Severity.Info, Tr.Of($"{Tr.Name(top)}占下次预计输入的 {share:P0}", $"{Tr.Name(top)} take {share:P0} of the projected input"), detail, "browser"));
             }
