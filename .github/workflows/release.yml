@@ -55,9 +55,22 @@ jobs:
           dotnet-version: '11.0.101'
           skip-lts-prepass: true
       - name: Install Linux font and desktop libraries for headless rendering
+        shell: bash
         run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends fonts-noto-cjk libsecret-1-0 zstd
+          packages=(fonts-noto-cjk libsecret-1-0 zstd)
+          options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          install=(install -y --no-upgrade --no-install-recommends)
+          # Only interrupt downloads. Never terminate dpkg halfway through installation.
+          if ! sudo timeout -k 10s 90s apt-get "${options[@]}" update ||
+             ! sudo timeout -k 10s 120s apt-get "${options[@]}" --download-only "${install[@]}" "${packages[@]}"; then
+            echo 'Retrying via the signed Ubuntu archive after a runner mirror failure.'
+            list="$RUNNER_TEMP/ubuntu-retry.list"
+            printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu %s main universe\n' \
+              noble noble-updates noble-security > "$list"
+            options+=(-o "Dir::Etc::sourcelist=$list" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0)
+            sudo apt-get "${options[@]}" update
+          fi
+          sudo apt-get "${options[@]}" "${install[@]}" "${packages[@]}"
       - name: Compile and test the universal archive
         id: package
         run: python3 -m build.ci
