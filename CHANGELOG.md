@@ -1,5 +1,24 @@
 # 更新日志 / Changelog
 
+## [1.2.0] - 2026-12-15
+
+### 上下文洞察 1.2 · 保留原版主页的支持提示
+
+- **原生提示与交互。** 替换主页时，Everywhere 的支持提示仍在标题下方。Star、赞助菜单和关闭按钮沿用原版控件。关闭一次后，原版主页与洞察主页共享这一选择。窄窗口会把操作按钮排到提示下方。
+- **侧栏圆角。** 修复聊天侧栏左上角背景覆盖边线的问题。展开、切换会话历史或停用模组时，保留宿主原有的圆角和底色。
+- **窄栏阅读。** 上下文浏览器内的展开箭头、摘要、时间和词元数对齐。英文工具调用提示区分单次与多次调用。
+- **中英文介绍。** 新的海岸手账主题提供浅色和深色封面。用隔离数据重新截取主页、聊天、请求差异与工具活动的实际界面。安装后可离线浏览。
+
+### 升级与验证
+
+请先将 Everywhere 更新至 `>=1.0.0-canary.20261214.40` 且 `<2.0.0`。已经使用 `posyra.context-insight` 的用户直接导入新版 ZIP 即可。保留现有设置和本地数据。模组详情页已适配新版宿主，构建流程校验 V2 仓库索引，在实际编译、打包的任务中签发 ZIP 构建溯源证明。
+
+### English
+
+Home retains Everywhere’s original Star, Sponsor and dismiss controls. The host remembers dismissal across Home layouts and the buttons wrap on narrow screens. The chat drawer now respects its rounded top-left border. Compact browser rows align their arrows, summaries, timestamps and token counts. The bilingual gallery includes new day and night covers and real views rendered with synthetic sessions.
+
+Update Everywhere before importing the ZIP. Existing installations with the same mod ID keep settings and local data. This release supports the new mod detail view, validates the V2 repository index and attests the ZIP in the build job.
+
 ## [1.1.2] - 2026-12-14
 
 ### 首个正式版
