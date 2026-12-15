@@ -1,6 +1,6 @@
 # Context Insight artwork
 
-The [day cover](images/intro.png) and [night cover](images/intro-dark.png) are two 2172 × 724 illustrations made with the built-in OpenAI image generation tool. The kitten from [Framelet](https://github.com/Posyra/framelet) has put down its camera and opened a notebook. A magnifier, a ring chart and the same coastal horizon connect the two projects. The compact [SVG icon](../Assets/Icon.svg) keeps the familiar Everywhere face inside a segmented ring.
+The [day cover](images/intro.png) and [night cover](images/intro-dark.png) are two 2172 × 724 illustrations made with the built-in OpenAI image generation tool. The kitten from [Framelet](https://github.com/Posyra/framelet) has put down its camera and opened a notebook. A magnifier, a ring chart and the same coastal horizon connect the two projects. The compact [SVG icon](../Assets/Icon.svg) places our ginger and cream kitten inside a segmented usage ring.
 
 ## Daylight
 
