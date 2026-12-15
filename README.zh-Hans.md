@@ -9,6 +9,23 @@
 
 **哪一次请求，让上下文突然变长了？** 在 Everywhere 主页点开用量突增的那一天，进入会话。展开回复下的统计，沿着时间线点一根增长柱，就能查看这一步新增的消息、工具结果和附件。
 
+<a href="https://everywhere.sylinko.com/mods/install/posyra.context-insight?sourceUrl=https%3A%2F%2Fraw.githubusercontent.com%2FPosyra%2Fchatlet%2Fmod-source%2Findex.json">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://everywhere.sylinko.com/badges/mod.svg?theme=dark&amp;lang=zh" />
+    <img alt="一键安装至 Everywhere" src="https://everywhere.sylinko.com/badges/mod.svg?theme=light&amp;lang=zh" height="42" />
+  </picture>
+</a>
+<a href="https://everywhere.sylinko.com/mods/add-source?url=https%3A%2F%2Fraw.githubusercontent.com%2FPosyra%2Fchatlet%2Fmod-source%2Findex.json&amp;id=posyra.mods">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://everywhere.sylinko.com/badges/source.svg?theme=dark&amp;lang=zh" />
+    <img alt="订阅 Posyra 模组源" src="https://everywhere.sylinko.com/badges/source.svg?theme=light&amp;lang=zh" height="42" />
+  </picture>
+</a>
+
+[在客户端查看详情](https://everywhere.sylinko.com/mods/open/posyra.context-insight?sourceUrl=https%3A%2F%2Fraw.githubusercontent.com%2FPosyra%2Fchatlet%2Fmod-source%2Findex.json)　·　[查看签名索引](https://raw.githubusercontent.com/Posyra/chatlet/mod-source/index.json)　·　[从官方源安装](https://everywhere.sylinko.com/mods/install/posyra.context-insight)（收录后可用）
+
+以上徽章通过 Everywhere 官方中转页打开客户端。安装和订阅使用 Posyra 的独立签名源 `posyra.mods`，请核对来源后确认。若客户端不支持一键操作，可直接导入下方的 ZIP。
+
 [**下载模组**](https://github.com/Posyra/context-insight/releases/latest)　·　[版本记录](CHANGELOG.md)　·　[验证构建](https://github.com/Posyra/context-insight/actions/workflows/release.yml)　·　[校验下载](docs/releasing.md#verify-a-download)　·　[美术与配图](docs/artwork.md)
 
 [深色主页](docs/examples/home-dark.zh-Hans.png)　·　[窄窗布局](docs/examples/home-compact.zh-Hans.png)　·　[会话分组](docs/images/groups.zh-Hans.png)
