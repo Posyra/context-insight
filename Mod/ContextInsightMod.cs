@@ -23,6 +23,8 @@ namespace Posyra.ContextInsight;
 public sealed class ContextInsightMod : IMod, IAsyncDisposable
 {
     private readonly Dictionary<ChatWindow, (SessionEngine Engine, ChatSurfaces Surfaces)> _windows = [];
+    private const string SurfaceChannel = "posyra.context-insight/surface/v1";
+    private readonly HashSet<BubbleSurface> _bubbles = [];
     private readonly List<Task> _closing = [];
     private readonly TokenCounter _counter = new();
     private readonly ActivityIndex _activity = new();
@@ -66,9 +68,43 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             _onInputLoaded = Control.LoadedEvent.AddClassHandler<ChatInputArea>((area, _) => { if (TopLevel.GetTopLevel(area) is ChatWindow w) Attach(w); }, RoutingStrategies.Direct, true);
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 foreach (var window in desktop.Windows.OfType<ChatWindow>().ToArray()) Attach(window);
+            // Use only runtime, Avalonia and host types across collectible mod contexts.
+            WeakReferenceMessenger.Default.Register<ContextInsightMod, Tuple<ChatWindow, string, Action<Control, IDisposable>>, string>(
+                this, SurfaceChannel, static (mod, request) => mod.Provide(request.Item1, request.Item2, request.Item3));
+            InvalidateSurfaces();
             _configuration = ConfigureAsync(Task.CompletedTask, settings);
             await _configuration;
         });
+    }
+
+    private void Provide(ChatWindow window, string target, Action<Control, IDisposable> accept)
+    {
+        if (!Dispatcher.UIThread.CheckAccess() || _isStopping || _context is not { Stopping.IsCancellationRequested: false } context ||
+            _preferences?.Settings is not { ShowInChatlet: true, ShowSidebar: true } settings ||
+            !ReferenceEquals(window, context.Services.GetService<ChatWindow>())) return;
+        if (target.StartsWith("command:", StringComparison.Ordinal))
+        {
+            var model = window.ViewModel;
+            if (!settings.EnableContextCommand || !model.CanEdit || model.SelectedStrategy is not null || model.ChatAttachments.Count != 0 ||
+                target[8..] != model.ChatInputAreaText || ContextCommand.Target(model.ChatInputAreaText) is not { } tab) return;
+            target = tab;
+            if (!settings.IsTabVisible(Array.IndexOf(new[] { "overview", "timeline", "browser", "activity", "fleet", "diagnostics" }, tab))) target = "overview";
+        }
+        if (target is not ("meter" or "overview" or "timeline" or "browser" or "activity" or "fleet" or "diagnostics")) return;
+        using var framework = AssemblyLoadContext.EnterContextualReflection(null);
+        if (!_windows.ContainsKey(window)) Attach(window);
+        if (!_windows.TryGetValue(window, out var entry) || target != "meter" && !entry.Engine.CanNavigate(target)) return;
+        var view = new BubbleSurface(entry.Engine, target, lease => _bubbles.Remove(lease));
+        _bubbles.Add(view);
+        try { accept(view.Root, view); }
+        catch { view.Dispose(); throw; }
+    }
+
+    private void InvalidateSurfaces(ChatWindow? closed = null)
+    {
+        var old = _bubbles.Where(x => closed is null || ReferenceEquals(closed, x.Window)).ToArray();
+        foreach (var surface in old) surface.Dispose();
+        WeakReferenceMessenger.Default.Send(_isStopping || closed is not null ? "detached" : "refresh", SurfaceChannel);
     }
 
     private void ApplySettings(InsightSettings settings)
@@ -89,6 +125,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             var settings = _preferences.Settings;
             ApplySettings(settings);
             _showcase?.Relocalize();
+            InvalidateSurfaces();
             foreach (var (engine, surfaces) in _windows.Values)
             {
                 surfaces.Rebuild();
@@ -103,6 +140,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         if (sender is not InsightSettings settings) return;
         if (e.PropertyName is nameof(InsightSettings.CalibrateToolUsage) or nameof(InsightSettings.EstimateImages)) _activity.Requests.Clear();
         ApplySettings(settings);
+        Dispatcher.UIThread.Post(() => { if (!_isStopping) InvalidateSurfaces(); });
         if (e.PropertyName is not (nameof(InsightSettings.ShowDashboard) or nameof(InsightSettings.ReplaceHome) or nameof(InsightSettings.EnableAssistantTool))) return;
         Dispatcher.UIThread.Post(() =>
         {
@@ -167,6 +205,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
     {
         if (sender is not ChatWindow window || !_windows.Remove(window, out var entry)) return;
         window.Closed -= Closed;
+        InvalidateSurfaces(window);
         entry.Surfaces.Dispose();
         entry.Engine.Detach();
         _closing.RemoveAll(t => t.IsCompletedSuccessfully);
@@ -186,6 +225,7 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
                     using var frameworkContext = AssemblyLoadContext.EnterContextualReflection(null);
+                    InvalidateSurfaces();
                     if (_showcase is not null) await _showcase.DisposeAsync();
                     _onWindowOpened?.Dispose(); _onWindowOpened = null;
                     _onInputLoaded?.Dispose(); _onInputLoaded = null;

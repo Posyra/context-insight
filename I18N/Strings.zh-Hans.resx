@@ -163,6 +163,12 @@
   <data name="ContextInsight_Group_Chat" xml:space="preserve">
     <value>聊天窗口</value>
   </data>
+  <data name="ContextInsight_ShowInChatlet" xml:space="preserve">
+    <value>在浮语气泡中显示洞察</value>
+  </data>
+  <data name="ContextInsight_ShowInChatlet_Help" xml:space="preserve">
+    <value>在输入框右下角显示实时占用环。点按查看详情，沿用侧栏的页面和隐私设置。</value>
+  </data>
   <data name="ContextInsight_ShowSidebar" xml:space="preserve">
     <value>聊天侧栏</value>
   </data>

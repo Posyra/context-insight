@@ -34,7 +34,7 @@ internal sealed class SidebarView : IDisposable
     private bool _disposed;
     public Border Root { get; } = new() { ClipToBounds = true };
 
-    public SidebarView(SessionEngine engine, int? initial = null)
+    public SidebarView(SessionEngine engine, int? initial = null, bool embedded = false)
     {
         _engine = engine;
         var settings = engine.Settings;
@@ -74,8 +74,11 @@ internal sealed class SidebarView : IDisposable
         Root.Child = layout;
 
         _engine.Changed += Changed;
-        _engine.InspectStepRequested += ShowStep;
-        _engine.NavigateRequested += Navigate;
+        if (!embedded)
+        {
+            _engine.InspectStepRequested += ShowStep;
+            _engine.NavigateRequested += Navigate;
+        }
         Root.AttachedToVisualTree += (_, _) => { Show(_tab, 0); Refresh(); };
         Root.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && Root.IsVisible) Refresh(); };
     }
@@ -189,6 +192,7 @@ internal sealed class SidebarView : IDisposable
         _engine.Changed -= Changed;
         _engine.InspectStepRequested -= ShowStep;
         _engine.NavigateRequested -= Navigate;
+        foreach (var scroll in _scrolls) if (scroll is not null) scroll.Content = null;
         Root.Child = null;
     }
 }

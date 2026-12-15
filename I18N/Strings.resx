@@ -163,6 +163,12 @@
   <data name="ContextInsight_Group_Chat" xml:space="preserve">
     <value>Chat window</value>
   </data>
+  <data name="ContextInsight_ShowInChatlet" xml:space="preserve">
+    <value>Show insights in Chatlet</value>
+  </data>
+  <data name="ContextInsight_ShowInChatlet_Help" xml:space="preserve">
+    <value>Show live usage beside Send. Click it for details using your sidebar tabs and privacy settings.</value>
+  </data>
   <data name="ContextInsight_ShowSidebar" xml:space="preserve">
     <value>Chat drawer</value>
   </data>

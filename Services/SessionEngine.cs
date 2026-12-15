@@ -98,9 +98,30 @@ internal sealed class SessionEngine
     public event Action<int>? InspectStepRequested;
     public event Action<string>? NavigateRequested;
 
+    private int _embeddedCount;
+    private object? _embeddedOwner;
+    private Action<string>? _embeddedNavigate;
+    private Action<int>? _embeddedStep;
+
+    // The native window is hidden while Chatlet is open. Keep a single timer and a
+    // single analysis pipeline, even when both the meter and a detail page are mounted.
+    public void EmbeddedSurface(bool active, object owner, Action<string>? navigate, Action<int>? step)
+    {
+        if (active)
+        {
+            if (navigate is not null) (_embeddedOwner, _embeddedNavigate, _embeddedStep) = (owner, navigate, step);
+            if (++_embeddedCount == 1 && !_window.IsVisible) { _tick.Start(); SelectCurrent(); Refresh(); }
+        }
+        else
+        {
+            if (ReferenceEquals(owner, _embeddedOwner)) (_embeddedOwner, _embeddedNavigate, _embeddedStep) = (null, null, null);
+            if (--_embeddedCount == 0 && !_window.IsVisible) _tick.Stop();
+        }
+    }
+
     public void InspectStep(int index)
     {
-        if (Settings.ShowSidebar && Settings.ShowTimeline) InspectStepRequested?.Invoke(index);
+        if (Settings.ShowSidebar && Settings.ShowTimeline) (_embeddedStep ?? InspectStepRequested)?.Invoke(index);
     }
 
     public bool CanNavigate(string target)
@@ -116,7 +137,7 @@ internal sealed class SessionEngine
 
     public void Navigate(string target)
     {
-        if (CanNavigate(target)) NavigateRequested?.Invoke(target);
+        if (CanNavigate(target)) (_embeddedNavigate ?? NavigateRequested)?.Invoke(target);
     }
 
     public void Start()
@@ -162,7 +183,7 @@ internal sealed class SessionEngine
     private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (_stopped || e.Property != Visual.IsVisibleProperty) return;
-        if (_window.IsVisible) { _tick.Start(); SelectCurrent(); Refresh(); } else _tick.Stop();
+        if (_window.IsVisible) { _tick.Start(); SelectCurrent(); Refresh(); } else if (_embeddedCount == 0) _tick.Stop();
     }
     private void MarkDirty(object? sender, EventArgs e) => Interlocked.Exchange(ref _dirty, 1);
     private void RootChanged(object? sender, PropertyChangedEventArgs e)
@@ -226,7 +247,7 @@ internal sealed class SessionEngine
 
     private void Tick(object? sender, EventArgs e)
     {
-        if (_stopped || _stop.IsCancellationRequested || (!Settings.ShowSidebar && !Settings.EnhanceRing && !Settings.ShowFooters && ActivityIndex.Scope.From(Settings) == default && !(Settings.ShowDashboard && Settings.ShowContextComposition))) return;
+        if (_stopped || _stop.IsCancellationRequested || (_embeddedCount == 0 && !Settings.ShowSidebar && !Settings.EnhanceRing && !Settings.ShowFooters && ActivityIndex.Scope.From(Settings) == default && !(Settings.ShowDashboard && Settings.ShowContextComposition))) return;
         SelectCurrent();
         if (_root is not { } root) return;
         var now = DateTimeOffset.UtcNow;
