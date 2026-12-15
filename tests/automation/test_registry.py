@@ -10,6 +10,17 @@ from build.package import MOD_ID, sha256
 
 
 class RegistryTests(unittest.TestCase):
+    def test_local_host_reports_its_own_version(self):
+        from build.ci import local_host_version, runtime
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            descriptor = root / 'mod-host.json'
+            descriptor.write_text(json.dumps(dict(hostVersion='1.0.0-canary.20261214.40', runtimeIdentifier=runtime())))
+            self.assertEqual(local_host_version(root), '1.0.0-canary.20261214.40')
+            descriptor.write_text(json.dumps(dict(hostVersion='1.0.0', runtimeIdentifier='other-platform')))
+            with self.assertRaises(ValueError):
+                local_host_version(root)
+
     def test_workflow_actions_are_pinned_to_full_commits(self):
         workflow = Path('.github/workflows/release.yml').read_text(encoding='utf-8')
         actions = re.findall(r'^\s*(?:-\s*)?uses:\s+(\S+)', workflow, re.MULTILINE)
