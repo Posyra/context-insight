@@ -1,5 +1,15 @@
 # 更新日志 / Changelog
 
+## [1.2.2] - 2026-12-16
+
+### 兼容新版模组概览
+
+Everywhere `1.0.0-canary.20261215.41` 调整了模组详情页。更新后，「上下文洞察 → 概览」可以继续浏览、放大中英文示例图，切换到「设置」时显示原生设置。保留 `.40` 支持和原有侧栏宽度。已安装的用户可直接导入新版 ZIP。
+
+### Mod overview compatibility
+
+The example gallery now opens on both Everywhere `1.0.0-canary.20261215.41` and the previous `.40` build. Switching to Settings keeps the native page intact. Import the ZIP over the current installation to keep your sidebar width and preferences.
+
 ## [1.2.1] - 2026-12-15
 
 ### 两个标签，共用一个宽度
