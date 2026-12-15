@@ -25,3 +25,7 @@ The following commands build a disposable profile, render both languages, check 
 ./proof.sh --integration --english
 python3 -m build.examples
 ```
+
+## Companion view
+
+The [English](examples/chatlet.png) and [Simplified Chinese](examples/chatlet.zh-Hans.png) captures come from [Chatlet’s isolated host gallery](https://github.com/Posyra/chatlet/tree/main/tests/Chatlet.Proof). Run `./proof.sh --examples` there and copy the `examples/insights` language pair. The scene uses the Chatlet lighthouse artwork, offline fixtures and real mod controls. It contains no personal desktop, clipboard or conversation data.

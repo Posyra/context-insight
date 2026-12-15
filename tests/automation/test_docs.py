@@ -8,6 +8,17 @@ from build.examples import ROOT, scenes, size
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_companion_docs(self):
+        for suffix in ('', '.zh-Hans'):
+            public = (ROOT / f'README{suffix}.md').read_text(encoding='utf-8')
+            bundled = (ROOT / f'docs/mod/README{suffix}.md').read_text(encoding='utf-8')
+            image = f'docs/examples/chatlet{suffix}.png'
+            self.assertIn(image, public)
+            self.assertIn('https://github.com/Posyra/chatlet', public)
+            self.assertIn('1.1', bundled)
+            self.assertIn('遥测' if suffix else 'telemetry', bundled)
+            self.assertGreater(min(size(ROOT / image)), 480)
+
     def test_language_pairs_and_covers(self):
         day = size(ROOT / 'docs/images/intro.png')
         self.assertEqual(day, size(ROOT / 'docs/images/intro-dark.png'))

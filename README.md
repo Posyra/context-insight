@@ -46,6 +46,16 @@ Home retains the original Everywhere support card. Star the project, open the Sp
 
 Every screenshot comes from the isolated test host. Conversations, usage, prices and activity are synthetic. The **Mods → Context Insight → Overview** gallery also works offline.
 
+## Check usage without leaving the bubble
+
+With [Chatlet 1.1 or later](https://github.com/Posyra/chatlet), click the live meter at the lower right of the composer. Explore the same six views as the sidebar, then choose **Back to chat** to resume your draft. The bubble follows your tab and preview settings.
+
+[![A local estimate broken down by source in Chatlet](docs/examples/chatlet.png)](docs/examples/chatlet.png)
+
+- Enable local commands to jump to `/context timeline`, `/context browse`, `/context activity`, `/context agents` or `/context health`. Check that the command is recognized before submitting. It requires a plain draft with no attachment or strategy.
+- With [Framelet 1.4 or later](https://github.com/Posyra/framelet), click the pin in the inspector to keep a snapshot of usage, capacity and the source of the reading. The pin omits chat titles and text and leaves the clipboard alone.
+- Turn off **Show insights in Chatlet** to remove the meter. Turning off the sidebar also removes this entry. Both companion mods are optional.
+
 ## Install and choose a home page
 
 Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261214.40` and `<2.0.0`.
@@ -105,6 +115,8 @@ Composition uses visible content and the host tokenizer. Supported image estimat
 Home totals use the host's statistics. Cross-chat composition and skill and program rankings cover the requests analyzed and matched during the current run. Their coverage can change after restarting or selecting another date range.
 
 ## Controls and privacy
+
+This independent community mod has no telemetry or network client. It reads `statistics.db`, session metadata from `chat-v2.db` and the cached `models-dev.json` price list in Everywhere’s data folders. After a manual export, the folder button asks the system file manager to open the report directory. Everywhere handles the optional shortcut.
 
 Configure individual cards, chat surfaces, timeline defaults, warning thresholds, refresh intervals, colors and motion. Before screen sharing, turn off **Show chat titles and content previews**. The inspector retains model names, tool names and counts. The host's own chat messages remain visible.
 

@@ -35,12 +35,12 @@
   <ItemGroup>
     <EverywhereModLocalization Include="en">
       <Name>Context Insight</Name>
-      <Description>Explore your Everywhere usage by day, assistant and model. Follow a chat timeline to see the messages, tool results and attachments behind each request.</Description>
+      <Description>Trace a chat’s context usage down to a single turn, explore model trends and check the live meter in Everywhere or Chatlet.</Description>
       <Readme>README.md</Readme>
     </EverywhereModLocalization>
     <EverywhereModLocalization Include="zh-hans">
       <Name>上下文洞察</Name>
-      <Description>在 Everywhere 主页按日期、助手和模型查看用量。在对话侧栏沿时间线展开请求，看看消息、工具结果和附件各占多少上下文。</Description>
+      <Description>从一日用量追溯到单次请求。按助手、模型查看趋势，在聊天侧栏或浮语气泡里展开上下文占用、工具结果与附件明细。</Description>
       <Readme>README.zh-Hans.md</Readme>
     </EverywhereModLocalization>
   </ItemGroup>

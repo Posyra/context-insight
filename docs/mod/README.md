@@ -16,6 +16,10 @@ Insights and History share the same divider. You can lock both tabs to a fixed w
 
 The original Everywhere support card sits below the Home header. Star and Sponsor use the host’s own actions. Dismiss the card with its close button and Everywhere remembers the choice, including when you return to the original Home.
 
+## Inside Chatlet
+
+In Chatlet 1.1 or later, click the meter at the lower right of the composer to open the inspector in place. Return to your draft with **Back to chat**. Enable local commands and try `/context timeline` without attachments or a strategy. Check for recognition before submitting. Disable **Show insights in Chatlet** to remove this entry. Framelet 1.4 or later can also pin the reading, capacity and source without copying conversation text or changing the clipboard.
+
 ## Customize the layout
 
 Turn off **Use Context Insight as Home** to keep the original Home and use a separate tab. Turn off **Enable the dashboard** to keep just the chat surfaces. The drawer, composer ring, reply summaries, charts and animations have independent settings.
@@ -29,3 +33,5 @@ The latest window, projected next input and cumulative usage have different scop
 ## Privacy and export
 
 The mod reads local statistics and chat metadata. You can disable count caching and content previews. Use the drawer to export Markdown and CSV. Chat and event labels are off by default. The optional `describe_context` tool follows host permissions and puts its report in the calling conversation. File name sharing is off by default.
+
+This independent community mod has no telemetry or network client. It reads `statistics.db`, session metadata from `chat-v2.db` and the cached `models-dev.json` price list in Everywhere’s data folders. After a manual export, the folder button asks the system file manager to open the report directory. Everywhere handles the optional shortcut.
