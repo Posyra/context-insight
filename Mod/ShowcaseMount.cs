@@ -43,8 +43,7 @@ internal sealed class ShowcaseMount : IAsyncDisposable
     private void Attach(Panel pane)
     {
         if (_context.Stopping.IsCancellationRequested || ReferenceEquals(_detail, pane) ||
-            pane.DataContext is not ModPageViewModel.LoadedModDetailState state || state.Mod.Id != _context.ModId ||
-            pane.FindAncestorOfType<ModDetailPage>() is not { } page || page.ViewModel.ActiveDetail != state ||
+            pane.FindAncestorOfType<ModDetailPage>() is not { } page || !OwnsOverview(page, pane.DataContext) ||
             pane.Children is not [ConditionalContentControl readme] ||
             pane.FindAncestorOfType<TabControl>() is not { } tabs || tabs.Parent is not Grid body) return;
         Release();
@@ -52,6 +51,17 @@ internal sealed class ShowcaseMount : IAsyncDisposable
         _detail = pane;
         pane.Unloaded += Unloaded;
         pane.DataContextChanged += ContextChanged;
+    }
+
+    // Canary .41 moved the nested detail types out of ModPageViewModel, changing
+    // even the return type of get_ActiveDetail. Read only the two public values
+    // common to both hosts. A missing or foreign template keeps its native README.
+    private bool OwnsOverview(ModDetailPage page, object? state)
+    {
+        if (state is null || state.GetType().Assembly != typeof(ModPageViewModel).Assembly) return false;
+        var active = typeof(ModPageViewModel).GetProperty("ActiveDetail")?.GetValue(page.ViewModel);
+        return ReferenceEquals(active, state) && state.GetType().GetProperty("TargetModId")?.GetValue(state) is string id &&
+            id == _context.ModId;
     }
 
     public void Relocalize()

@@ -129,11 +129,11 @@ internal static class ShowcaseChecks
         parent.Width = originalSize.Width;
         parent.PlatformImpl!.Resize(originalSize, WindowResizeReason.User);
         await drain(12);
-        var loaded = (ModPageViewModel.LoadedModDetailState)detail.ViewModel.ActiveDetail!;
-        loaded.SelectedTabIndex = 1;
+        var tabs = Find<StackPanel>("")!.FindAncestorOfType<TabControl>() ?? throw new InvalidOperationException("Missing overview tabs");
+        tabs.SetCurrentValue(TabControl.SelectedIndexProperty, 1);
         await drain(12);
         check(Find<StackPanel>("")?.IsEffectivelyVisible != true, "gallery stays off the native settings tab");
-        loaded.SelectedTabIndex = 0;
+        tabs.SetCurrentValue(TabControl.SelectedIndexProperty, 0);
         await WaitAsync(Ready);
         if (host.Mods.IsAvailable("everywhere.speech"))
         {
