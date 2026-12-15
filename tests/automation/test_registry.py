@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,6 +10,14 @@ from build.package import MOD_ID, sha256
 
 
 class RegistryTests(unittest.TestCase):
+    def test_workflow_actions_are_pinned_to_full_commits(self):
+        workflow = Path('.github/workflows/release.yml').read_text(encoding='utf-8')
+        actions = re.findall(r'^\s*(?:-\s*)?uses:\s+(\S+)', workflow, re.MULTILINE)
+        self.assertTrue(actions)
+        for action in actions:
+            with self.subTest(action=action):
+                self.assertRegex(action, r'^actions/[a-z0-9-]+@[0-9a-f]{40}$')
+
     def test_only_packager_signs_the_promoted_archive(self):
         workflow = Path('.github/workflows/release.yml').read_text(encoding='utf-8')
         build, later = workflow.split('\n  verify:\n', 1)
@@ -22,6 +31,9 @@ class RegistryTests(unittest.TestCase):
         self.assertLess(build.index('uses: actions/attest'), build.index('uses: actions/upload-artifact'))
         self.assertIn('subject-path: artifacts/release/${{ steps.version.outputs.version }}/' + MOD_ID +
                       '-${{ steps.version.outputs.version }}.zip', build)
+        self.assertIn('create-storage-record: false', build)
+        self.assertIn('BUNDLE: ${{ steps.provenance.outputs.bundle-path }}', build)
+        self.assertNotIn('artifact-metadata: write', workflow)
         self.assertIn('attestations: read', later)
         self.assertIn('--source-digest "$GITHUB_SHA"', later)
         self.assertIn('--deny-self-hosted-runners', later)
