@@ -1,5 +1,21 @@
 # 更新日志 / Changelog
 
+## [1.3.0] - 2026-12-16
+
+### 用量跟着对话走
+
+- 配合[浮语 1.1](https://github.com/Posyra/chatlet)及以上版本，气泡输入框右下角显示实时占用环。点开查看概览、时间线、浏览、活动、编队和诊断。返回时保留草稿与附件。
+- 详情沿用侧栏的页面和隐私设置。可单独关闭气泡入口。启用本地指令后，输入 `/context timeline` 等指令可直达对应页面。
+- 配合[帧贴 1.4](https://github.com/Posyra/framelet)及以上版本，可从完整侧栏或气泡贴出用量快照。只显示用量、容量和读数来源，不复制聊天内容或改动剪贴板。
+- 两个搭配模组均为可选项。原有统计、侧栏设置和缓存继续可用。可直接升级 ZIP，或使用项目首页的作者签名源安装入口。
+
+### Usage follows the conversation
+
+- With Chatlet 1.1 or later, open the live meter in the composer to inspect the same six views available in full chat. Return to your draft and attachments in place.
+- Shared privacy and tab preferences, a separate bubble switch and optional local commands such as `/context timeline` give you control over the inspector.
+- With Framelet 1.4 or later, pin a snapshot of the reading, capacity and source. No conversation text or clipboard changes are involved.
+- Both companions are optional. Import the new ZIP over your current installation or use the signed author source on the project page. Existing settings and counts are preserved.
+
 ## [1.2.2] - 2026-12-16
 
 ### 兼容新版模组概览
