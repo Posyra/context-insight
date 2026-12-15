@@ -5,6 +5,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Messaging;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
 using Posyra.ContextInsight.Ui;
@@ -27,7 +28,7 @@ internal sealed class SidebarView : IDisposable
     public int SelectedTab => _tab;
     private readonly TextBlock _subtitle = Text(null, 11, K.Muted), _status = Text(null, 11, K.Muted, wrap: true);
     private readonly Border _busy = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Background = Palette.Solid(Palette.Green) };
-    private readonly Button _compact;
+    private readonly Button _compact, _pin;
     private readonly Border _exportNotice = new() { IsVisible = false };
     private Guid? _exportChat;
     private int _tab;
@@ -52,8 +53,11 @@ internal sealed class SidebarView : IDisposable
         export.IsVisible = settings.AllowReportExport;
         _compact.IsVisible = settings.ShowCompactAction;
         export.Click += async (_, _) => await ExportAsync(export);
+        _pin = IconButton(TablerIconKind.Pin, Tr.Of("用帧贴固定用量快照", "Pin a usage snapshot with Framelet")).Named("PinUsage");
+        _pin.IsVisible = false;
+        _pin.Click += (_, _) => PinReading();
         var tile = Brand.Mark(33);
-        var header = Cols("Auto,*,Auto", 9, tile, Col(0, title, Cols("Auto,*", 4, _busy, _subtitle)), Row(1, _compact, export, refresh));
+        var header = Cols("Auto,*,Auto", 9, tile, Col(0, title, Cols("Auto,*", 4, _busy, _subtitle)), Row(1, _pin, _compact, export, refresh));
         header.Margin = new Thickness(14, 12, 10, 8);
 
         string[] labels = [Tr.Of("概览", "Overview"), Tr.Of("时间线", "Timeline"), Tr.Of("浏览", "Browse"),
@@ -121,11 +125,36 @@ internal sealed class SidebarView : IDisposable
         _subtitle.Tip(s.Title);
         _busy.IsVisible = s.Busy;
         _compact.IsEnabled = s.CanCompact;
+        _pin.IsVisible = !_engine.IsPreview && s.ChatId.HasValue && s.Reading.Used > 0 && CanPin();
         _status.Text = s.Notice ?? (s.Loading ? Tr.Of("正在读取…", "Loading…") : null);
         ((Border)_status.Parent!).IsVisible = !string.IsNullOrEmpty(_status.Text);
         if (_seen[_tab] == s.Version) return;
         _seen[_tab] = s.Version;
         Page(_tab).Update(s);
+    }
+
+    private static bool CanPin()
+    {
+        var available = false;
+        try
+        {
+            WeakReferenceMessenger.Default.Send(Tuple.Create("can-pin-usage", new Action(() => available = true)), "posyra.framelet/actions/v1");
+        }
+        catch (Exception error) when (error is not OutOfMemoryException) { return false; }
+        return available;
+    }
+
+    private void PinReading()
+    {
+        if (_disposed || _engine.IsPreview || _engine.Snapshot is not { ChatId: { } chat, Reading: { } reading } || !CanPin()) return;
+        var received = false;
+        try
+        {
+            WeakReferenceMessenger.Default.Send(Tuple.Create(chat, reading.Used, reading.Capacity ?? 0L, reading.IsReported,
+                new Action(() => received = true)), "posyra.framelet/pin-usage/v1");
+        }
+        catch (Exception error) when (error is not OutOfMemoryException) { /* A companion can unload at any time. */ }
+        if (!received) _pin.IsVisible = false;
     }
 
     public void ShowStep(int index)
