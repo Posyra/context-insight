@@ -1,5 +1,19 @@
 # 更新日志 / Changelog
 
+## [1.3.1] - 2026-12-16
+
+### 滚动到最后一行
+
+- 修复主页滚动到末尾或离开底部时的短暂停顿，保留原生滚动条和触控板操作。侧栏与浮语内的洞察详情也使用相同的滚动设置。
+- 会话卡片复用环图和指标文字的排版结果。明暗切换、悬停说明、辅助朗读和点击打开会话仍然可用。
+- 加载更多只追加新卡片，保留已显示的会话与分组。紧凑列表和按模型、日期、工作区分组也支持增量加载。
+
+### Smoother scrolling through sessions
+
+- Remove the pause when reaching or leaving the bottom of Home. Native scrollbars and trackpad gestures remain in place. The sidebar and Chatlet details use the same scroll settings.
+- Reuse settled charts and metric text layouts while preserving theme changes, explanations, accessible labels and click-through to chats.
+- Load the next page without rebuilding existing cards. Compact lists and groups by model, date or workspace keep their existing rows.
+
 ## [1.3.0] - 2026-12-16
 
 ### 用量跟着对话走
