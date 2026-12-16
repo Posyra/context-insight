@@ -221,6 +221,24 @@ internal static class DashboardScrollChecks
                         check(tips == 0, "scrolling across chat values and rings does not open popups");
                         check(maximum - minimum > 240, "wheel input actually crosses multiple rows in both directions");
                     }
+                    tips = 0;
+                    scroll.Offset = default;
+                    window.UpdateLayout();
+                    var half = 48;
+                    var halfway = 0d;
+                    var delta = Math.Ceiling(end / (half - 2)) / 50;
+                    MeasureFrames("whole-page", half * 2, i =>
+                    {
+                        var point = new Point(i % 12 < 6 ? 471 : 1127, 288);
+                        window.MouseMove(point);
+                        window.MouseWheel(point, new Vector(0, i < half ? -delta : delta));
+                        window.UpdateLayout();
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        if (i == half - 1) halfway = scroll.Offset.Y;
+                    });
+                    Console.WriteLine($"BENCH whole-page {count} popup opens={tips} peak={halfway:F0} final={scroll.Offset.Y:F0}");
+                    check(halfway >= end - 2 && scroll.Offset.Y < 2 && tips == 0,
+                        "a continuous wheel pass from the charts through the last row and back does not spawn a popup");
                     window.MouseMove(new Point(7, 7));
                 }
                 finally { foreach (var control in controls) control.PropertyChanged -= Observe; }
