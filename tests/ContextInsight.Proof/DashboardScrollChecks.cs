@@ -38,6 +38,10 @@ internal static class DashboardScrollChecks
             await Pump(Anim.Enabled ? 80 : 6);
             check(grid.Children.Count == 25 && grid.Children.Count(c => c.Bounds.Y == 0) == 4, "four columns of 25 synthetic conversations");
             var initial = grid.Children.ToArray();
+            var stats = grid.GetVisualDescendants().OfType<SessionFacts>().ToArray();
+            check(stats.Length == 25 && stats.All(c => AutomationProperties.GetName(c) == c.Summary && c.Bounds.Height >= 80) &&
+                initial.All(c => AutomationProperties.GetHelpText(c)?.Length > 0),
+                "session facts retain four readable rows and accessible values on every button");
             Measure(25);
             var count = 25;
             while (count < 100)
@@ -57,6 +61,15 @@ internal static class DashboardScrollChecks
             var last = grid.Children.Last();
             check(last.TranslatePoint(default, scroll) is { } pos && pos.Y >= 0 && pos.Y < scroll.Viewport.Height,
                 "the final session row is reachable after a long scroll");
+            var tailFacts = last.GetVisualDescendants().OfType<SessionFacts>().Single();
+            var location = tailFacts.TranslatePoint(new Point(14, 9), window)!.Value;
+            window.MouseMove(location);
+            await Pump(3);
+            check(ToolTip.GetTip(tailFacts) is string { Length: > 0 } && ToolTip.GetIsOpen(tailFacts),
+                "the latest-window explanation remains available on a lightweight facts row");
+            window.MouseMove(new Point(7, 7));
+            await Pump(2);
+            check(!ToolTip.GetIsOpen(tailFacts), "leaving a metric dismisses the explanation");
             Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
             await Pump(5);
             using var dark = Render();

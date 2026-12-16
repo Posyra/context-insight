@@ -178,16 +178,22 @@ internal sealed partial class DashboardPage
         var details = Cols("*,Auto", 6, models, metadata);
         var compact = _settings.CompactSessionList;
         StackPanel body;
+        string? summary = null;
         if (compact) body = CompactChat(chat, caption, details);
         else
         {
-            var ring = new DonutChart(72) { Thickness = 0.15, VerticalAlignment = VerticalAlignment.Center };
+            var ring = new DonutChart(72) { AnimateOnAttach = false, Thickness = 0.15, VerticalAlignment = VerticalAlignment.Center };
             ring.Set(Shared.TokenSlices(chat.Usage, _settings), Fmt.Tokens(chat.Tokens, true), Tr.Of("总用量", "tokens"));
-            var facts = Col(0, Pair(Tr.Of("最近窗口", "Last window"), Fmt.Tokens(chat.LastWindow > 0 ? chat.LastWindow : null),
-                Tr.Of("此时段内最后一次成功的对话请求，上报的输入加输出。", "Reported input plus output of the last successful chat request in this period.")),
-                Pair(Tr.Of("轮次 / 请求", "Turns / calls"), $"{Fmt.Tokens(chat.Turns)} / {Fmt.Tokens(chat.Calls)}"));
-            if (_settings.ShowCache) facts.Children.Add(Pair(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Usage.CacheHit), Shared.CacheCoverage(chat.Usage)));
-            if (_settings.ShowCostEstimates) facts.Children.Add(Pair(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(chat.Priced > 0 ? chat.Usd : null), PriceCoverage(chat.Priced, chat.Calls)));
+            var items = new List<SessionFacts.Fact>(4)
+            {
+                new(Tr.Of("最近窗口", "Last window"), Fmt.Tokens(chat.LastWindow > 0 ? chat.LastWindow : null),
+                    Tr.Of("此时段内最后一次成功的对话请求，上报的输入加输出。", "Reported input plus output of the last successful chat request in this period.")),
+                new(Tr.Of("轮次 / 请求", "Turns / calls"), $"{Fmt.Tokens(chat.Turns)} / {Fmt.Tokens(chat.Calls)}")
+            };
+            if (_settings.ShowCache) items.Add(new(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Usage.CacheHit), Shared.CacheCoverage(chat.Usage)));
+            if (_settings.ShowCostEstimates) items.Add(new(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(chat.Priced > 0 ? chat.Usd : null), PriceCoverage(chat.Priced, chat.Calls)));
+            var facts = new SessionFacts([.. items]);
+            summary = $"{models.Text} · {Fmt.Tokens(chat.Tokens)} · {facts.Summary}";
             body = Col(8, caption, details, Cols("Auto,*", 14, ring, facts));
         }
         if (PathsVisible && chat.Workspace is { } path)
@@ -211,6 +217,7 @@ internal sealed partial class DashboardPage
         card.Bind(Button.BackgroundProperty, K.Card).Bind(Button.BorderBrushProperty, K.Line60);
         card.Named($"Chat.{chat.Id:N}");
         AutomationProperties.SetName(card, Tr.Of($"打开会话 {label}", $"Open chat {label}"));
+        if (summary is not null) AutomationProperties.SetHelpText(card, summary);
         card.Tag = (chat.Id, note);
         return card.Tip(Tr.Of($"打开「{label}」", $"Open “{label}”"));
     }

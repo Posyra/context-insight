@@ -58,6 +58,7 @@ internal abstract class ChartBase : Control
     {
         base.OnAttachedToVisualTree(e);
         ActualThemeVariantChanged += ThemeChanged;
+        ((IResourceHost)this).ResourcesChanged += ResourcesChangedInHost;
         ToolTip.SetShowDelay(this, 60);
         Appeared();
     }
@@ -68,10 +69,17 @@ internal abstract class ChartBase : Control
         _colors = null;
         base.OnDetachedFromVisualTree(e);
         ActualThemeVariantChanged -= ThemeChanged;
+        ((IResourceHost)this).ResourcesChanged -= ResourcesChangedInHost;
         _run?.Dispose(); _run = null; T = 1; _tip = null;
     }
 
     private void ThemeChanged(object? sender, EventArgs e) { _colors = null; InvalidateVisual(); }
+    private void ResourcesChangedInHost(object? sender, ResourcesChangedEventArgs e)
+    {
+        if (_colors is null) return;
+        _colors = null;
+        InvalidateVisual();
+    }
 }
 
 /// <summary>A ring of proportional slices with a figure in the middle. Slices sweep in and morph between readings.</summary>
@@ -84,12 +92,17 @@ internal sealed class DonutChart : ChartBase
     private int _hover = -1;
     public double Thickness { get; set; } = 0.15;
 
+    public bool AnimateOnAttach { get; init; } = true;
+    private DrawingGroup? _drawing;
+    private (Size Size, double Stroke, int Hover, Color Ink, Color Dim, Color Line, FontFamily Family) _style;
+
     public DonutChart(double size = 96) { Width = Height = size; }
 
     public void Set(IReadOnlyList<Slice> slices, string center, string caption)
     {
         var to = slices.Select(s => double.IsFinite(s.Value) ? Math.Max(0, s.Value) : 0).ToArray();
         var same = to.Length == _to.Length && to.AsSpan().SequenceEqual(_to) && slices.Select(s => s.Color).SequenceEqual(_slices.Select(s => s.Color));
+        _drawing = null;
         _center = center; _caption = caption;
         if (_hover >= slices.Count) { _hover = -1; Tip(null); }
         if (same) { _slices = [.. slices]; InvalidateVisual(); return; }
@@ -101,9 +114,37 @@ internal sealed class DonutChart : ChartBase
 
     private double[] Shown() => [.. _to.Select((v, i) => Anim.Lerp(i < _from.Length ? _from[i] : 0, v, T))];
 
-    protected override void Appeared() { _from = new double[_to.Length]; Play(Anim.Chart + 120); }
+    protected override void Appeared()
+    {
+        if (!AnimateOnAttach) return;
+        _from = new double[_to.Length];
+        Play(Anim.Chart + 120);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _drawing = null;
+        _hover = -1;
+        base.OnDetachedFromVisualTree(e);
+    }
 
     public override void Render(DrawingContext context)
+    {
+        if (T < 1) { Paint(context); return; }
+        // Reuse glyph runs and arc geometry, never device pixels. Both the 1x
+        // and Retina compositors can draw the same settled ring without blurring.
+        var style = (Bounds.Size, Thickness, _hover, Ink, Dim, Line, TextElement.GetFontFamily(this));
+        if (_drawing is null || _style != style)
+        {
+            var next = new DrawingGroup();
+            using (var target = next.Open()) Paint(target);
+            _drawing = next;
+            _style = style;
+        }
+        _drawing.Draw(context);
+    }
+
+    private void Paint(DrawingContext context)
     {
         var size = Math.Min(Bounds.Width, Bounds.Height);
         if (size < 10) return;
@@ -113,7 +154,7 @@ internal sealed class DonutChart : ChartBase
         context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         context.DrawEllipse(null, new Pen(Palette.Solid(Palette.Fade(Line, 0.55)), stroke), center, radius, radius);
 
-        var values = Shown();
+        var values = T >= 1 ? _to : Shown();
         var total = values.Sum();
         if (total > 0)
         {
