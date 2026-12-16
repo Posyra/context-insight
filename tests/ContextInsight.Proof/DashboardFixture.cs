@@ -23,7 +23,7 @@ internal sealed class DashboardFixture(string directory)
             CreatedAt INTEGER, ElementCount INTEGER, ScreenshotCount INTEGER, ImageCount INTEGER);
         """;
 
-    public void Create(bool small = false)
+    public void Create(bool small = false, int sessions = 40)
     {
         Directory.CreateDirectory(DatabaseDirectory);
         Directory.CreateDirectory(CacheDirectory);
@@ -38,7 +38,7 @@ internal sealed class DashboardFixture(string directory)
             "lyra-mini":{"id":"lyra-mini","name":"Lyra Mini","cost":{"input":0.3,"output":1.2,"cache_read":0.03}},
             "local":{"id":"local","name":"Local","cost":{"input":0,"output":0,"cache_read":0}}}}}}
             """);
-        var ids = Enumerable.Range(0, small ? 4 : 40).Select(_ => Guid.NewGuid()).ToArray();
+        var ids = Enumerable.Range(0, small ? 4 : Math.Max(4, sessions)).Select(_ => Guid.NewGuid()).ToArray();
         string[] titles = ["桌面助手交互优化", "数据看板设计与评审", "分析长会话的输入变化", "整理周报与发布计划", "模型响应性能对比", "跨平台打包与回归测试", "阅读项目文档", "工作区文件整理", "检查图表的显示效果", "测试文件处理流程", "优化图片资源加载", "会议记录与待办事项"];
         if (!Core.Tr.Chinese) titles = ["Desktop shortcuts", "Review dashboard design", "Long conversations", "Weekly plan",
             "Model latency", "Cross-platform build", "Project documentation", "Organize the workspace", "Chart rendering",

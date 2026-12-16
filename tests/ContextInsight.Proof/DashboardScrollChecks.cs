@@ -1,0 +1,141 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Everywhere.Modding.Testing;
+using Posyra.ContextInsight.Core;
+using Posyra.ContextInsight.Services;
+using Posyra.ContextInsight.Ui;
+using Posyra.ContextInsight.Views;
+
+namespace Posyra.ContextInsight.Proof;
+
+/// <summary>Measure scroll work and a separate immediate-mode redraw, never desktop FPS.</summary>
+internal static class DashboardScrollChecks
+{
+    public static async Task RunAsync(IModTestContext host, string directory, string output, Action<bool, string> check)
+    {
+        var fixture = new DashboardFixture(directory);
+        await Task.Run(() => fixture.Create(sessions: 140));
+        var options = new InsightSettings { DashboardPageSize = 25, DashboardDefaultRange = DashboardRange.All, DashboardRefreshSeconds = 0 };
+        await using var page = new DashboardPage(PackageChecks.ModId, options, host.Services, default, fixture.Store);
+        var body = new Border { Child = page }.Bind(Border.BackgroundProperty, "DialogBackgroundColor");
+        var window = new Window { Width = 1520, Height = 890, Content = body };
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        if (Environment.GetEnvironmentVariable("CONTEXT_INSIGHT_PROOF_2X") == "1") window.SetRenderScaling(2);
+        window.Show();
+        try
+        {
+            var scroll = Find<ScrollViewer>("DashboardScroll")!;
+            var grid = Find<FlowGrid>("SessionGrid")!;
+            var container = Find<StackPanel>("DashboardBody")!;
+            for (var i = 0; i < 300 && grid.Children.Count < 25; i++) await Pump(1);
+            await Pump(Anim.Enabled ? 80 : 6);
+            check(grid.Children.Count == 25 && grid.Children.Count(c => c.Bounds.Y == 0) == 4, "four columns of 25 synthetic conversations");
+            var initial = grid.Children.ToArray();
+            Measure(25);
+            var count = 25;
+            while (count < 100)
+            {
+                var more = Find<Button>("MoreChats")!;
+                var time = Stopwatch.StartNew();
+                more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                Console.WriteLine($"BENCH load {count}→{count + 25} took {time.Elapsed.TotalMilliseconds:F2} ms, kept {initial.Count(grid.Children.Contains)}/25");
+                count += 25;
+                await Pump(Anim.Enabled ? 45 : 3);
+                check(grid.Children.Count == count, $"load page through {count} sessions");
+            }
+            Measure(count);
+            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            await Pump(4);
+            var last = grid.Children.Last();
+            check(last.TranslatePoint(default, scroll) is { } pos && pos.Y >= 0 && pos.Y < scroll.Viewport.Height,
+                "the final session row is reachable after a long scroll");
+            Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
+            await Pump(5);
+            using var dark = Render();
+            dark.Save(Path.Combine(output, "scroll-bottom-dark.png"), PngBitmapEncoderOptions.Default);
+
+            void Measure(int count)
+            {
+                var top = grid.TranslatePoint(default, container)!.Value.Y + container.Margin.Top;
+                var end = scroll.Extent.Height - scroll.Viewport.Height;
+                var start = Math.Max(0, Math.Max(top - 60, end - 1600));
+                Console.WriteLine($"BENCH grid {count} cards @{window.RenderScaling}×, {grid.GetVisualDescendants().Count()} child visuals, y {start:N0}…{end:N0}, masks {page.GetVisualDescendants().Count(c => c.OpacityMask is not null)}");
+                var original = grid.Children.ToArray();
+                void Tick(int step)
+                {
+                    scroll.Offset = new Vector(0, start + (end - start) * (.5 - .5 * Math.Cos(Math.PI * step / 35)));
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                }
+                for (var i = 0; i < 8; i++) Tick(i);
+                using var bitmap = Render();
+                MeasureFrames("scroll", 72, Tick);
+                using (var snapshot = window.CaptureRenderedFrame())
+                {
+                    if (snapshot is not null)
+                    {
+                        void Present(int i) { Tick(i); using var frame = window.CaptureRenderedFrame(); }
+                        for (var n = 0; n < 10; n++) Present(n);
+                        MeasureFrames("compositor", 72, Present);
+                    }
+                }
+                MeasureFrames("redraw", 36, i => { scroll.Offset = new Vector(0, start + (end - start) * i / 35); window.UpdateLayout(); bitmap.Render(body); });
+                bitmap.Save(Path.Combine(output, $"scroll-bottom-{count}.png"), PngBitmapEncoderOptions.Default);
+                check(!ShadUI.ScrollViewerAssist.GetIsScrollEdgeFadeEnabled(scroll) &&
+                    scroll.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>()
+                        .Where(p => p.TemplatedParent == scroll).All(p => p.OpacityMask is null),
+                    $"{count} sessions can leave the bottom without toggling the host's viewport gradient");
+                check(original.SequenceEqual(grid.Children), $"scrolling {count} sessions keeps every native button in place");
+            }
+
+            RenderTargetBitmap Render()
+            {
+                var bitmap = new RenderTargetBitmap(PixelSize.FromSize(body.Bounds.Size, window.RenderScaling), new Vector(96, 96) * window.RenderScaling);
+                bitmap.Render(body);
+                return bitmap;
+            }
+        }
+        finally
+        {
+            window.Close();
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        }
+
+        T? Find<T>(string id) where T : Control => page.GetVisualDescendants().OfType<T>()
+            .FirstOrDefault(x => AutomationProperties.GetAutomationId(x) == "ContextInsight." + id);
+        async Task Pump(int ticks)
+        {
+            for (var i = 0; i < ticks; i++)
+            {
+                await host.DrainUIAsync();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await Task.Delay(16);
+            }
+            window.UpdateLayout();
+        }
+    }
+
+    private static void MeasureFrames(string name, int count, Action<int> step)
+    {
+        var samples = new double[count];
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < count; i++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            step(i);
+            samples[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        var slowest = Array.IndexOf(samples, samples.Max());
+        Array.Sort(samples);
+        Console.WriteLine($"BENCH {name} n={count} median {samples[count / 2]:F2} ms p95 {samples[(int)(count * .95)]:F2} ms max {samples[^1]:F2} ms at {slowest}, UI {allocated / count:N0} B/step");
+    }
+}

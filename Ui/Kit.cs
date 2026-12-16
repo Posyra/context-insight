@@ -258,10 +258,19 @@ internal static class Kit
         return grid;
     }
 
-    public static ScrollViewer Scroll(Control content) => new()
+    public static ScrollViewer Scroll(Control content)
     {
-        Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-    };
+        var viewer = new ScrollViewer
+        {
+            Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        // Switching the viewport-sized opacity mask between one and two faded
+        // edges stalls composition at the exact bottom of tall, high-DPI pages.
+        // Keep the native scrollbar and touch handling; scope this to our views.
+        ShadUI.ScrollViewerAssist.SetIsScrollEdgeFadeEnabled(viewer, false);
+        return viewer;
+    }
 
     /// <summary>Makes a row respond to hover and click like a list item.</summary>
     public static Border Clickable(Control content, Action onClick, double padding = 6, string? tip = null)

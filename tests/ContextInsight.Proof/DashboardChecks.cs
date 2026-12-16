@@ -67,6 +67,7 @@ internal static class DashboardChecks
             await UntilAsync(() => Find<FlowGrid>("SessionGrid")?.Children.Count == 12);
             await SettleAsync(Anim.Enabled ? 1250 : 70);
             var scroll = Find<ScrollViewer>("DashboardScroll")!;
+            check(!ShadUI.ScrollViewerAssist.GetIsScrollEdgeFadeEnabled(scroll), "the dashboard keeps native scrolling without a full-viewport fade mask");
             var grid = Find<FlowGrid>("SessionGrid")!;
             var sessions = Find<StackPanel>("Sessions")!;
             var range = Find<Segmented>("Range")!;

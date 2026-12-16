@@ -41,6 +41,11 @@ try
         var animated = Environment.GetEnvironmentVariable("PROOF_ANIM") == "1";
         Anim.Enabled = animated;
         ProofOptions.SettleMs = animated ? 2400 : 250;
+        if (args.Contains("--scroll-bench"))
+        {
+            await DashboardScrollChecks.RunAsync(host, Path.Combine(profile, "scroll"), output, Check);
+            return;
+        }
         var counter = new TokenCounter();
         var data = Scenario.Build();
         var prefix = Scenario.Prefix();
