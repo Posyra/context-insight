@@ -9,7 +9,7 @@ By [Posyra](https://github.com/Posyra)　·　English　·　[简体中文](READ
 
 **Which request made this conversation grow?** Pick a busy day on Everywhere’s Home page and open a chat. Expand a reply, follow a growth bar to the timeline, then inspect the messages, tool results and attachments that entered that request.
 
-<a href="https://everywhere.sylinko.com/mods/install/posyra.context-insight?sourceUrl=https%3A%2F%2Fraw.githubusercontent.com%2FPosyra%2Fchatlet%2Fmod-source%2Findex.json">
+<a href="https://everywhere.sylinko.com/mods/install/posyra.context-insight">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://everywhere.sylinko.com/badges/mod.svg?theme=dark&amp;lang=en" />
     <img alt="Install in Everywhere" src="https://everywhere.sylinko.com/badges/mod.svg?theme=light&amp;lang=en" height="42" />
@@ -22,9 +22,9 @@ By [Posyra](https://github.com/Posyra)　·　English　·　[简体中文](READ
   </picture>
 </a>
 
-[Open in the app](https://everywhere.sylinko.com/mods/open/posyra.context-insight?sourceUrl=https%3A%2F%2Fraw.githubusercontent.com%2FPosyra%2Fchatlet%2Fmod-source%2Findex.json)　·　[Signed index](https://raw.githubusercontent.com/Posyra/chatlet/mod-source/index.json)　·　[Install from the official registry](https://everywhere.sylinko.com/mods/install/posyra.context-insight) (once listed)
+[Official listing](https://everywhere.sylinko.com/mods/open/posyra.context-insight)　·　[Install from the author’s source](https://everywhere.sylinko.com/mods/install/posyra.context-insight?sourceUrl=https%3A%2F%2Fraw.githubusercontent.com%2FPosyra%2Fchatlet%2Fmod-source%2Findex.json)　·　[Source details](https://everywhere.sylinko.com/mods/open/posyra.context-insight?sourceUrl=https%3A%2F%2Fraw.githubusercontent.com%2FPosyra%2Fchatlet%2Fmod-source%2Findex.json)　·　[Signed index](https://raw.githubusercontent.com/Posyra/chatlet/mod-source/index.json)
 
-The badges use Everywhere’s launch pages. Install and subscribe use Posyra’s independent signed source `posyra.mods`. Review the source before confirming. Older clients can import the ZIP below.
+The install badge opens the official Everywhere registry. The optional subscription badge adds the author’s signed source `posyra.mods`. Review the mod and source in the app before confirming. Older clients can import a ZIP.
 
 [**Download**](https://github.com/Posyra/context-insight/releases/latest)　·　[Changelog](CHANGELOG.md)　·　[Builds](https://github.com/Posyra/context-insight/actions/workflows/release.yml)　·　[Verify a download](docs/releasing.md#verify-a-download)　·　[Artwork](docs/artwork.md)
 

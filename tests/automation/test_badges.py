@@ -17,6 +17,10 @@ class LaunchPages(unittest.TestCase):
         for suffix, lang in [('', 'en'), ('.zh-Hans', 'zh')]:
             doc = html.unescape(Path('README' + suffix + '.md').read_text(encoding='utf-8'))
             links = [urlsplit(link) for link in re.findall(r'https://everywhere\.sylinko\.com/[^\s"<>\)]+', doc)]
+            badge = re.search(r'<a href="(https://everywhere\.sylinko\.com/mods/install/[^"<>]+)">', doc)
+            self.assertIsNotNone(badge)
+            self.assertEqual(badge.group(1), f'https://everywhere.sylinko.com/mods/install/{mod}')
+            self.assertTrue(any(l.path == '/mods/open/' + mod and not l.query for l in links))
             for action in ('open', 'install'):
                 page = '/mods/' + action + '/' + mod
                 self.assertTrue(any(l.path == page and parse_qs(l.query) == {'sourceUrl': [source]} for l in links))
