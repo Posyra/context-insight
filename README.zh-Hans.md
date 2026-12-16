@@ -34,6 +34,8 @@
 
 首页保留 Everywhere 的原生支持提示。可以直接点 Star、展开赞助菜单，或用右侧的 `×` 关闭。这个选择由 Everywhere 记住，与原版主页共享。窄窗下按钮会换到提示文字下方。
 
+会话卡片只在边缘高亮，点任意位置都能打开对话。想看某天或某个时段的精确用量，把指针停在图表上即可。滚动会关闭提示，后台统计会等滚动结束再更新。
+
 ## 从一天的用量看到一轮对话
 
 | [![聊天侧栏与回复下的增量统计](docs/images/chat.zh-Hans.png)](docs/images/chat.zh-Hans.png) | [![时间线、请求差异与文件活动](docs/images/requests.zh-Hans.png)](docs/images/requests.zh-Hans.png) |

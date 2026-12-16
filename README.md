@@ -34,6 +34,8 @@ The install badge opens the official Everywhere registry. The optional subscript
 
 Home retains the original Everywhere support card. Star the project, open the Sponsor menu or dismiss the card with `×`. Everywhere remembers your choice across both Home layouts. On narrow screens the buttons move below the text.
 
+Click anywhere on a chat card to open it. Cards highlight at the edges without popups. Pause over a chart for exact figures. Scrolling dismisses chart details and postpones background updates until you stop.
+
 ## From a day of usage to a single turn
 
 | [![The chat sidebar and per-turn summary](docs/images/chat.png)](docs/images/chat.png) | [![Request timeline, comparison and file activity](docs/images/requests.png)](docs/images/requests.png) |
