@@ -88,7 +88,7 @@ internal sealed partial class DashboardPage
                         if (summary is not null)
                         {
                             var glyph = grouping switch { ChatGrouping.Model => TablerIconKind.Cpu, ChatGrouping.WorkspaceDay => TablerIconKind.Folder, _ => TablerIconKind.Calendar };
-                            _grouped.Children.Add(Header(glyph, group.Key, summary, Palette.Indigo).Named("SessionGroup").Tip(group.Key));
+                            _grouped.Children.Add(Header(glyph, group.Key, summary, Palette.Indigo).Named("SessionGroup"));
                         }
                         _grouped.Children.Add(rows);
                         panels.Add(group.Key, panel = (rows, summary));
@@ -129,7 +129,7 @@ internal sealed partial class DashboardPage
         stats.Add(Tr.Of("请求", "Calls"), Fmt.Tokens(chat.Calls));
         if (chat.LastWindow > 0) stats.Add(Tr.Of("窗口", "Window"), Fmt.Tokens(chat.LastWindow));
         if (_settings.ShowCache && chat.Usage.CacheHit is { } ratio) stats.Add(Tr.Of("缓存", "Cache"), Fmt.Percent(ratio));
-        if (_settings.ShowCostEstimates && chat.Priced > 0) stats.Add(Tr.Of("费用", "Cost"), Fmt.Usd(chat.Usd), tip: PriceCoverage(chat.Priced, chat.Calls));
+        if (_settings.ShowCostEstimates && chat.Priced > 0) stats.Add(Tr.Of("费用", "Cost"), Fmt.Usd(chat.Usd));
         var mix = new StackBar(5) { IsHitTestVisible = false, IsVisible = chat.Tokens > 0 };
         if (mix.IsVisible) mix.Set([.. Shared.TokenSlices(chat.Usage, _settings).Select(slice => new StackBar.Part(slice.Label, slice.Value, slice.Color))]);
         return Col(5, new AdaptivePair(Col(4, caption, model), Col(4, stats, mix), 610, 0.42, 14));

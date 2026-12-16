@@ -43,6 +43,7 @@ internal static class DashboardScrollChecks
                 initial.All(c => AutomationProperties.GetHelpText(c)?.Length > 0),
                 "session facts retain four readable rows and accessible values on every button");
             Measure(25);
+            Traverse(25);
             var count = 25;
             while (count < 100)
             {
@@ -56,6 +57,7 @@ internal static class DashboardScrollChecks
                 check(grid.Children.Count == count && initial.SequenceEqual(grid.Children.Take(initial.Length)), $"load page through {count} sessions");
             }
             Measure(count);
+            Traverse(count);
             scroll.Offset = new Vector(0, scroll.Extent.Height);
             await Pump(4);
             var last = grid.Children.Last();
@@ -65,11 +67,12 @@ internal static class DashboardScrollChecks
             var location = tailFacts.TranslatePoint(new Point(14, 9), window)!.Value;
             window.MouseMove(location);
             await Pump(3);
-            check(ToolTip.GetTip(tailFacts) is string { Length: > 0 } && ToolTip.GetIsOpen(tailFacts),
-                "the latest-window explanation remains available on a lightweight facts row");
+            check(last.IsPointerOver && !tailFacts.IsPointerOver && !ToolTip.GetIsOpen(tailFacts) &&
+                AutomationProperties.GetHelpText(tailFacts)?.Length > 0, "metrics route directly to the chat button and keep screen-reader help");
             window.MouseMove(new Point(7, 7));
             await Pump(2);
-            check(!ToolTip.GetIsOpen(tailFacts), "leaving a metric dismisses the explanation");
+            check(grid.GetVisualDescendants().OfType<Control>().All(c => ToolTip.GetTip(c) is null),
+                "conversation cards do not create per-label or per-chart tooltips");
             Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
             await Pump(5);
             using var dark = Render();
@@ -121,6 +124,58 @@ internal static class DashboardScrollChecks
                         .Where(p => p.TemplatedParent == scroll).All(p => p.OpacityMask is null),
                     $"{count} sessions can leave the bottom without toggling the host's viewport gradient");
                 check(original.SequenceEqual(grid.Children), $"scrolling {count} sessions keeps every native button in place");
+            }
+
+            void Traverse(int count)
+            {
+                // Let Avalonia dispatch wheel input, pointer hit tests, layout and rendering.
+                // This path is separate from a bitmap readback or direct changes to Offset.
+                var cards = grid.Children.OfType<Button>().ToArray();
+                var controls = cards.SelectMany(card => card.GetVisualDescendants().OfType<Control>().Prepend(card)).ToArray();
+                var tips = 0;
+                void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
+                {
+                    if (e.Property == ToolTip.IsOpenProperty && e.NewValue is true) tips++;
+                }
+                foreach (var control in controls) control.PropertyChanged += Observe;
+                var end = scroll.Extent.Height - scroll.Viewport.Height;
+                var top = grid.TranslatePoint(default, container)!.Value.Y + container.Margin.Top;
+                var start = Math.Max(0, Math.Max(top - 35, end - 1470));
+                var point = new Point(219, 450);
+                var minimum = double.PositiveInfinity;
+                var maximum = 0d;
+                void Wheel(int index, bool move)
+                {
+                    // Move back and forth over the ring and the value rows. Leave the
+                    // pointer stationary on alternate runs, as on a Mac trackpad.
+                    var p = move ? point.WithX(68 + index * 31 % 278) : point;
+                    if (move) window.MouseMove(p);
+                    window.MouseWheel(p, new Vector(0, index % 72 < 36 ? -.8 : .8));
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    minimum = Math.Min(minimum, scroll.Offset.Y);
+                    maximum = Math.Max(maximum, scroll.Offset.Y);
+                }
+                try
+                {
+                    scroll.Offset = new Vector(0, start);
+                    window.UpdateLayout();
+                    window.MouseMove(point);
+                    for (var i = 0; i < 12; i++) Wheel(i, true);
+                    foreach (var move in new[] { false, true })
+                    {
+                        scroll.Offset = new Vector(0, start);
+                        window.UpdateLayout();
+                        window.MouseMove(point);
+                        tips = 0;
+                        MeasureFrames(move ? "moving" : "stationary", 144, i => Wheel(i, move));
+                        Console.WriteLine($"BENCH wheel {count} moving={move} popup opens={tips} travel={maximum - minimum:F0}");
+                        check(tips == 0, "scrolling across chat values and rings does not open popups");
+                        check(maximum - minimum > 240, "wheel input actually crosses multiple rows in both directions");
+                    }
+                    window.MouseMove(new Point(7, 7));
+                }
+                finally { foreach (var control in controls) control.PropertyChanged -= Observe; }
             }
 
             RenderTargetBitmap Render()

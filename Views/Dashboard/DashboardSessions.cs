@@ -173,12 +173,12 @@ internal sealed partial class DashboardPage
             chat.Failures > 0 ? Chip($"{chat.Failures}", Palette.Red, TablerIconKind.AlertTriangle) : null);
         var models = model is null ? Text(Fmt.None, 11.5, K.Muted) : Text(model + (chat.Models.Count > 1 ? $"  +{chat.Models.Count - 1}" : string.Empty), 11.5, K.Muted);
         models.FontFamily = MonoFont;
-        models.Tip(string.Join("\n", chat.Models.Order(StringComparer.Ordinal)));
+        if (chat.Models.Count > 1) AutomationProperties.SetHelpText(models, string.Join(", ", chat.Models.Order(StringComparer.Ordinal)));
         var caption = Cols("*,Auto", 8, title, Text(when, 11, K.Muted));
         var details = Cols("*,Auto", 6, models, metadata);
         var compact = _settings.CompactSessionList;
         StackPanel body;
-        string? summary = null;
+        var summary = $"{models.Text} · {Fmt.Tokens(chat.Tokens)}";
         if (compact) body = CompactChat(chat, caption, details);
         else
         {
@@ -193,7 +193,7 @@ internal sealed partial class DashboardPage
             if (_settings.ShowCache) items.Add(new(Tr.Of("缓存命中", "Cache hit"), Fmt.Percent(chat.Usage.CacheHit), Shared.CacheCoverage(chat.Usage)));
             if (_settings.ShowCostEstimates) items.Add(new(Tr.Of("预估费用", "Est. cost"), Fmt.Usd(chat.Priced > 0 ? chat.Usd : null), PriceCoverage(chat.Priced, chat.Calls)));
             var facts = new SessionFacts([.. items]);
-            summary = $"{models.Text} · {Fmt.Tokens(chat.Tokens)} · {facts.Summary}";
+            summary += $" · {facts.Summary}";
             body = Col(8, caption, details, Cols("Auto,*", 14, ring, facts));
         }
         if (PathsVisible && chat.Workspace is { } path)
@@ -201,11 +201,14 @@ internal sealed partial class DashboardPage
             var directory = Text(path, 11, K.Muted).Named("Workspace");
             directory.FontFamily = MonoFont;
             directory.TextTrimming = TextTrimming.PathSegmentEllipsis;
-            body.Children.Add(Cols("Auto,*", 5, Kit.Icon(TablerIconKind.Folder, 13), directory.Tip(path)));
+            body.Children.Add(Cols("Auto,*", 5, Kit.Icon(TablerIconKind.Folder, 13), directory));
         }
         var note = Text(null, 11.5, K.Muted, wrap: true);
         note.IsVisible = false;
         body.Children.Add(note);
+        // There is a single action per card. Let the button own every pointer hit,
+        // including the ring and metric rows, without opening overlapping native popups.
+        body.IsHitTestVisible = false;
         var card = new Button
         {
             Content = body, Padding = compact ? new Thickness(13, 9) : new Thickness(15), CornerRadius = new CornerRadius(14),
@@ -217,9 +220,9 @@ internal sealed partial class DashboardPage
         card.Bind(Button.BackgroundProperty, K.Card).Bind(Button.BorderBrushProperty, K.Line60);
         card.Named($"Chat.{chat.Id:N}");
         AutomationProperties.SetName(card, Tr.Of($"打开会话 {label}", $"Open chat {label}"));
-        if (summary is not null) AutomationProperties.SetHelpText(card, summary);
+        AutomationProperties.SetHelpText(card, summary);
         card.Tag = (chat.Id, note);
-        return card.Tip(Tr.Of($"打开「{label}」", $"Open “{label}”"));
+        return card;
     }
 
     private async void OpenSession(object? sender, RoutedEventArgs args)
@@ -260,12 +263,10 @@ internal sealed partial class DashboardPage
 
     private void ClearCards()
     {
-        // Avalonia can keep the last tooltip owner and pointer target alive after the window
+        // Avalonia can keep the last pointer target alive after the window
         // closes. Leave it only framework objects, without our chart, callbacks or parent panel.
         foreach (var card in _cards)
         {
-            ToolTip.SetIsOpen(card, false);
-            ToolTip.SetTip(card, null);
             if (card.Content is StackPanel body) body.Children.Clear();
             card.Content = null;
             card.Tag = null;
