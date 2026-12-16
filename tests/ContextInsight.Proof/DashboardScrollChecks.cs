@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -60,7 +61,7 @@ internal static class DashboardScrollChecks
             Traverse(count);
             scroll.Offset = new Vector(0, scroll.Extent.Height);
             await Pump(4);
-            var last = grid.Children.Last();
+            var last = (Button)grid.Children.Last();
             check(last.TranslatePoint(default, scroll) is { } pos && pos.Y >= 0 && pos.Y < scroll.Viewport.Height,
                 "the final session row is reachable after a long scroll");
             var tailFacts = last.GetVisualDescendants().OfType<SessionFacts>().Single();
@@ -69,6 +70,16 @@ internal static class DashboardScrollChecks
             await Pump(3);
             check(last.IsPointerOver && !tailFacts.IsPointerOver && !ToolTip.GetIsOpen(tailFacts) &&
                 AutomationProperties.GetHelpText(tailFacts)?.Length > 0, "metrics route directly to the chat button and keep screen-reader help");
+            var clicks = 0;
+            void Count(object? sender, RoutedEventArgs args) { clicks++; args.Handled = true; }
+            last.Click += Count;
+            window.MouseDown(location, MouseButton.Left);
+            window.MouseUp(location, MouseButton.Left);
+            last.Focus(NavigationMethod.Tab);
+            last.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            last.Click -= Count;
+            check(clicks == 2 && last.IsFocused && last.FocusAdorner is not null,
+                "a press on a drawn metric and keyboard Enter each activate the same focused native card once");
             window.MouseMove(new Point(7, 7));
             await Pump(2);
             check(grid.GetVisualDescendants().OfType<Control>().All(c => ToolTip.GetTip(c) is null),
@@ -164,6 +175,8 @@ internal static class DashboardScrollChecks
                     for (var i = 0; i < 12; i++) Wheel(i, true);
                     foreach (var move in new[] { false, true })
                     {
+                        maximum = 0;
+                        minimum = double.PositiveInfinity;
                         scroll.Offset = new Vector(0, start);
                         window.UpdateLayout();
                         window.MouseMove(point);

@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
+using Avalonia.Styling;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Interactivity;
@@ -161,6 +164,26 @@ internal sealed partial class DashboardPage
         RenderCards(all, initial);
     }
 
+    // These tiles already paint their own background. Applying a full action-button
+    // theme to every tile also starts transitions each time a row crosses the cursor.
+    // Keep native Button input/automation, one stable presenter and an outline only.
+    private static readonly ControlTheme CardTheme = new(typeof(Button));
+    private static readonly FuncControlTemplate<Button> CardTemplate = new((owner, _) =>
+    {
+        var body = new ContentPresenter
+        {
+            [!ContentPresenter.ContentProperty] = owner[!ContentControl.ContentProperty],
+            Padding = owner.Padding, BorderThickness = owner.BorderThickness, CornerRadius = owner.CornerRadius,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center
+        }.Bind(ContentPresenter.BackgroundProperty, K.Card).Bind(ContentPresenter.BorderBrushProperty, K.Line60);
+        var hover = new Border
+        {
+            IsHitTestVisible = false, CornerRadius = owner.CornerRadius, BorderThickness = new Thickness(1),
+            [!IsVisibleProperty] = owner[!IsPointerOverProperty]
+        }.Bind(Border.BorderBrushProperty, K.Accent50);
+        return new Panel { Children = { body, hover } };
+    });
+
     private Button SessionCard(GlobalChat chat)
     {
         var label = _settings.AllowContentPreview ? chat.Title : Tr.Of($"会话 {chat.Id.ToString("N")[..6]}", $"Chat {chat.Id.ToString("N")[..6]}");
@@ -211,13 +234,15 @@ internal sealed partial class DashboardPage
         body.IsHitTestVisible = false;
         var card = new Button
         {
-            Content = body, Padding = compact ? new Thickness(13, 9) : new Thickness(15), CornerRadius = new CornerRadius(14),
+            Template = CardTemplate, Theme = CardTheme, Content = body, Padding = compact ? new Thickness(13, 9) : new Thickness(15), CornerRadius = new CornerRadius(14),
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             BorderThickness = new Thickness(1), Cursor = new Cursor(StandardCursorType.Hand)
         };
-        card.Classes.Add("Ghost");
-        card.Bind(Button.BackgroundProperty, K.Card).Bind(Button.BorderBrushProperty, K.Line60);
+        card.FocusAdorner = new FuncTemplate<Control>(() => new Border
+        {
+            IsHitTestVisible = false, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1.5)
+        }.Bind(Border.BorderBrushProperty, K.Accent));
         card.Named($"Chat.{chat.Id:N}");
         AutomationProperties.SetName(card, Tr.Of($"打开会话 {label}", $"Open chat {label}"));
         AutomationProperties.SetHelpText(card, summary);
@@ -270,6 +295,9 @@ internal sealed partial class DashboardPage
             if (card.Content is StackPanel body) body.Children.Clear();
             card.Content = null;
             card.Tag = null;
+            card.FocusAdorner = null;
+            card.ClearValue(Button.TemplateProperty);
+            card.ClearValue(ThemeProperty);
         }
         _appendPage = null;
         _sessionTail.Child = null;
