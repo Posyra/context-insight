@@ -1,5 +1,19 @@
 # 更新日志 / Changelog
 
+## [1.3.2] - 2026-12-16
+
+### 滚动浏览会话时减少干扰
+
+- 会话卡片整张可点，移入时只高亮轮廓。圆环、标题和各行指标不再逐一弹窗，读屏仍可读取会话摘要。
+- 指针停在日历、趋势和时段图表上时显示精确数值，开始滚动即关闭。减少其他统计卡片上重复的解释。
+- 新统计数据在后台读取，滚动停止后再更新页面。搜索、筛选、手动刷新和隐私设置仍即时响应。
+
+### Smoother browsing on Home
+
+- Each chat card has one click target and a light outline. Moving across a title, ring or metric no longer opens popups. Screen readers retain the card summary.
+- Pause on an interactive chart to see exact figures. Scrolling dismisses the detail and cancels pending hints.
+- Background refreshes wait for scrolling to stop before rebuilding cards. Search, filters, manual refresh and privacy settings remain immediate.
+
 ## [1.3.1] - 2026-12-16
 
 ### 滚动到最后一行
