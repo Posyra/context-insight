@@ -12,6 +12,7 @@ using Everywhere.Modding.Testing;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
 using Posyra.ContextInsight.Ui;
+using Posyra.ContextInsight.Ui.Charts;
 using Posyra.ContextInsight.Views;
 
 namespace Posyra.ContextInsight.Proof;
@@ -43,6 +44,22 @@ internal static class DashboardScrollChecks
             check(stats.Length == 25 && stats.All(c => AutomationProperties.GetName(c) == c.Summary && c.Bounds.Height >= 80) &&
                 initial.All(c => AutomationProperties.GetHelpText(c)?.Length > 0),
                 "session facts retain four readable rows and accessible values on every button");
+            var calendar = Find<HeatmapChart>("Calendar")!;
+            var cell = calendar.TranslatePoint(new Rect(calendar.Bounds.Size).Center, window)!.Value;
+            window.MouseMove(cell);
+            check(calendar.IsPointerOver && !ToolTip.GetIsOpen(calendar), "crossing the calendar does not immediately open a popup");
+            window.MouseWheel(cell, new Vector(0, -.6));
+            await Pump(2);
+            await Task.Delay(420);
+            check(!ToolTip.GetIsOpen(calendar), "scrolling cancels chart inspection even without pointer exit");
+            window.MouseMove(cell.WithX(cell.X + 8));
+            await Task.Delay(440);
+            await Pump(2);
+            check(ToolTip.GetIsOpen(calendar), "resting on an interactive chart still reveals its exact data");
+            window.MouseWheel(cell, new Vector(0, .5));
+            await Pump(2);
+            check(!ToolTip.GetIsOpen(calendar), "scrolling dismisses an already open chart detail");
+            window.MouseMove(new Point(7, 7));
             Measure(25);
             Traverse(25);
             var count = 25;
@@ -141,8 +158,7 @@ internal static class DashboardScrollChecks
             {
                 // Let Avalonia dispatch wheel input, pointer hit tests, layout and rendering.
                 // This path is separate from a bitmap readback or direct changes to Offset.
-                var cards = grid.Children.OfType<Button>().ToArray();
-                var controls = cards.SelectMany(card => card.GetVisualDescendants().OfType<Control>().Prepend(card)).ToArray();
+                var controls = page.GetVisualDescendants().OfType<Control>().Where(c => c is ChartBase || c is Button || ToolTip.GetTip(c) is not null || c is SessionFacts).ToArray();
                 var tips = 0;
                 void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
                 {

@@ -13,8 +13,8 @@ namespace Posyra.ContextInsight.Views;
 
 internal sealed partial class DashboardPage
 {
-    private readonly UsageTrend _trend = new();
-    private readonly HeatmapChart _heat = new();
+    private readonly UsageTrend _trend = new() { InspectOnPause = true };
+    private readonly HeatmapChart _heat = new() { InspectOnPause = true };
     private readonly Border _trendSelector = new() { MaxWidth = 207, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Segmented _heatMetric = new([Tr.Of("用量", "Tokens"), Tr.Of("会话", "Chats"), Tr.Of("请求", "Calls")],
         stretch: true, fontSize: 11) { MinWidth = 150, MaxWidth = 180, HorizontalAlignment = HorizontalAlignment.Right };
@@ -98,9 +98,9 @@ internal sealed partial class DashboardPage
         if (total is { } current)
         {
             _totalAnimation = Anim.Count(_total, _lastTotal ?? 0, current, Display);
-            _total.Tip(metric == 2 ? Fmt.Usd(current) : Fmt.Exact((long)current));
+            _total.Describe(metric == 2 ? Fmt.Usd(current) : Fmt.Exact((long)current));
         }
-        else { _total.Text = Fmt.None; _total.Tip(null); }
+        else { _total.Text = Fmt.None; _total.Describe(null); }
         _lastTotal = total;
         _delta.Child = null;
         if (prior is > 0 && total is { } value)
@@ -108,7 +108,7 @@ internal sealed partial class DashboardPage
             var fraction = (value - prior.Value) / prior.Value;
             var change = fraction == 0 ? "0%" : (fraction > 0 ? "+" : "−") + Fmt.Percent(Math.Abs(fraction));
             var caption = Tr.Of("环比", "vs prior");
-            _delta.Child = Chip($"{caption}  {change}", color, strong: true).Tip(Tr.Of(
+            _delta.Child = Chip($"{caption}  {change}", color, strong: true).Describe(Tr.Of(
                 $"上一个等长日历区间  {Display(prior.Value)}\n今天只统计到当前时间。",
                 $"Previous calendar period  {Display(prior.Value)}\nToday is still in progress."));
         }
@@ -201,7 +201,7 @@ internal sealed partial class DashboardPage
         var marker = clipped ? "+" : string.Empty;
         _activeDays.Text = active.ToString();
         _streak.Text = Tr.Of($"近 {s.Query.Weeks} 周，连续活跃 {streak}{marker} 天", $"{s.Query.Weeks} weeks, {streak}{marker}-day streak");
-        _streak.Tip(Tr.Of("日历独立展示近期活动，选择日期可查看当日数据。", "The calendar shows recent activity independently of the selected range. Choose a day to inspect it."));
+        _streak.Describe(Tr.Of("日历独立展示近期活动，选择日期可查看当日数据。", "The calendar shows recent activity independently of the selected range. Choose a day to inspect it."));
     }
 
     private static string PriceCoverage(int priced, int total) => Tr.Of($"本地估价覆盖 {priced:N0} / {total:N0} 次请求", $"Local prices for {priced:N0} of {total:N0} requests");

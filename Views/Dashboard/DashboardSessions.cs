@@ -111,7 +111,7 @@ internal sealed partial class DashboardPage
         var clear = IconButton(TablerIconKind.X, Tr.Of("清除筛选", "Clear filter"), 14).Named("ClearFilter");
         clear.Click += (_, _) => { ResetFilter(); Refine(); };
         _filterLabel.Child = Cols("Auto,*,Auto", 7, Kit.Icon(TablerIconKind.Search, 15, K.Accent),
-            Text(Tr.Of($"与「{filter.Label}」相关的会话", $"Chats matching {filter.Label}"), 12, K.Ink, FontWeight.Medium).Tip(filter.Label), clear);
+            Text(Tr.Of($"与「{filter.Label}」相关的会话", $"Chats matching {filter.Label}"), 12, K.Ink, FontWeight.Medium).Describe(filter.Label), clear);
         _filterLabel.IsVisible = true;
         Refine();
         Dispatcher.UIThread.Post(() =>
@@ -152,7 +152,7 @@ internal sealed partial class DashboardPage
         };
         var all = chats.ToArray();
         _sessionCount.Text = $"{all.Length} / {_stats.Chats.Length}";
-        _sessionCount.Tip(Tr.Of("符合条件的会话 / 此时段内仍保留的会话", "Matching chats / retained chats active in the period"));
+        _sessionCount.Describe(Tr.Of("符合条件的会话 / 此时段内仍保留的会话", "Matching chats / retained chats active in the period"));
         ClearCards();
         if (all.Length == 0)
         {

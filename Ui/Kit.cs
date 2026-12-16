@@ -73,6 +73,12 @@ internal static class Kit
         return control;
     }
 
+    public static T Describe<T>(this T control, string? text) where T : Control
+    {
+        AutomationProperties.SetHelpText(control, text);
+        return control;
+    }
+
     public static T Named<T>(this T control, string id) where T : Control
     {
         AutomationProperties.SetAutomationId(control, "ContextInsight." + id);
@@ -273,10 +279,10 @@ internal static class Kit
     }
 
     /// <summary>Makes a row respond to hover and click like a list item.</summary>
-    public static Border Clickable(Control content, Action onClick, double padding = 6, string? tip = null)
+    public static Border Clickable(Control content, Action onClick, double padding = 6, string? tip = null, bool animateHover = true)
     {
         var row = new Border { Child = content, Padding = new Thickness(padding, Math.Max(0, padding - 1)), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Focusable = true };
-        row.Smooth(Border.BackgroundProperty);
+        if (animateHover) row.Smooth(Border.BackgroundProperty);
         // Resolve the current theme on entry without adding a resource binding on every hover.
         row.PointerEntered += (_, _) => row.Background = row.TryFindResource(K.Hover, row.ActualThemeVariant, out var value) && value is IBrush brush
             ? brush : Palette.Solid(Palette.Fade(Palette.Slate, 0.12));

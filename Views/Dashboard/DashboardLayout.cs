@@ -99,7 +99,7 @@ internal sealed partial class DashboardPage
                     var shown = panel.Rows.Children.Count;
                     var count = shown < total ? $"{shown}/{total}" : total.ToString("N0");
                     panel.Summary.Child = Row(9, Chip(count, Palette.Indigo), Num(Fmt.Tokens(tokens), 12))
-                        .Tip(Tr.Of($"已显示 {shown} / {total} 个会话，本组共 {tokens:N0} 词元。", $"Showing {shown} of {total} chats, {tokens:N0} tokens in this group."));
+                        .Describe(Tr.Of($"已显示 {shown} / {total} 个会话，本组共 {tokens:N0} 词元。", $"Showing {shown} of {total} chats, {tokens:N0} tokens in this group."));
                 }
             }
             _sessionTail.Child = null;

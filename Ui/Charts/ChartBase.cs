@@ -5,6 +5,8 @@ using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Posyra.ContextInsight.Ui.Charts;
 
@@ -14,6 +16,10 @@ internal abstract class ChartBase : Control
     private IDisposable? _run;
     private Dictionary<string, Color>? _colors;
     private string? _tip;
+    public bool InspectOnPause { get; init; }
+    private DispatcherTimer? _inspect;
+    private ScrollViewer? _viewport;
+    private Point _at;
 
     /// <summary>Eased progress of the current transition, 1 when settled.</summary>
     protected double T { get; private set; } = 1;
@@ -51,8 +57,50 @@ internal abstract class ChartBase : Control
     protected virtual void Hover(Point? at) { }
     protected virtual void Appeared() => Play();
 
-    protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); Hover(e.GetPosition(this)); }
-    protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); Hover(null); Tip(null); }
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var at = e.GetPosition(this);
+        if (!InspectOnPause) { Hover(at); return; }
+        if (_viewport is null && this.FindAncestorOfType<ScrollViewer>() is { } scroll)
+        {
+            _viewport = scroll;
+            scroll.ScrollChanged += Scrolled;
+        }
+        // One dwell timer for the chart under the pointer. Inspect adjacent points
+        // immediately once open. Scrolling cancels the inspection, even without motion.
+        if (_tip is not null) { Hover(at); return; }
+        if (_inspect is null)
+        {
+            _inspect = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            _inspect.Tick += Inspect;
+        }
+        if (_inspect.IsEnabled && Math.Abs(at.X - _at.X) < 3 && Math.Abs(at.Y - _at.Y) < 3) return;
+        _at = at;
+        _inspect.Stop();
+        _inspect.Start();
+    }
+
+    private void Inspect(object? sender, EventArgs e)
+    {
+        _inspect?.Stop();
+        if (IsPointerOver && IsEffectivelyVisible && this.IsAttachedToVisualTree()) Hover(_at);
+    }
+
+    private void Scrolled(object? sender, ScrollChangedEventArgs e)
+    {
+        if (e.OffsetDelta != default) EndInspection();
+    }
+
+    private void EndInspection()
+    {
+        _inspect?.Stop();
+        if (_viewport is not null) { _viewport.ScrollChanged -= Scrolled; _viewport = null; }
+        Hover(null);
+        Tip(null);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e) { base.OnPointerExited(e); EndInspection(); }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -65,7 +113,8 @@ internal abstract class ChartBase : Control
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        Tip(null);
+        if (_viewport is not null || _inspect is not null) EndInspection();
+        else Tip(null);
         _colors = null;
         base.OnDetachedFromVisualTree(e);
         ActualThemeVariantChanged -= ThemeChanged;

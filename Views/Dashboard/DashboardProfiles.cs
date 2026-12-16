@@ -27,7 +27,7 @@ internal sealed partial class DashboardPage
 
     private Border HourCard()
     {
-        var chart = new WeekProfile().Named("WeekProfile");
+        var chart = new WeekProfile { InspectOnPause = true }.Named("WeekProfile");
         var note = Text(null, 11.5, K.Muted, wrap: true);
         var selector = new Segmented([Tr.Of("词元", "Tokens"), Tr.Of("请求", "Calls")], _hourMetric, stretch: true)
             { Width = 120, HorizontalAlignment = HorizontalAlignment.Right };
@@ -44,7 +44,7 @@ internal sealed partial class DashboardPage
             var cell = _stats.WeekdayHours[peak];
             note.Text = Tr.Of($"高峰在{WeekProfile.SlotName(peak)}，{cell.Calls:N0} 次请求使用 {Fmt.Tokens(cell.Tokens)} 词元。",
                 $"Peak at {WeekProfile.SlotName(peak)} with {cell.Calls:N0} requests and {Fmt.Tokens(cell.Tokens)} tokens.");
-            note.Tip(Tr.Of("按本机时区的请求开始时刻统计。选择方格可查看相应会话。",
+            note.Describe(Tr.Of("按本机时区的请求开始时刻统计。选择方格可查看相应会话。",
                 "Based on the local start time of each request. Select a cell to see related chats."));
         }
     }
@@ -55,7 +55,7 @@ internal sealed partial class DashboardPage
         var share = _stats.Tokens > 0 ? (double)mix.Total / _stats.Tokens : 0;
         var header = Header(TablerIconKind.Stack2, Tr.Of("跨会话组成", "Context across chats"),
             Chip(Tr.Of($"覆盖 {Fmt.Percent(share)}", $"{Fmt.Percent(share)} covered"), Palette.Teal), Palette.Teal);
-        var bar = new StackBar(10);
+        var bar = new StackBar(10) { InspectOnPause = true };
         bar.Set(Shared.Parts(mix));
         var parts = Cats.All.Where(c => mix[c] > 0).OrderByDescending(c => mix[c]).ToArray();
         var legend = Col(0);
@@ -65,7 +65,7 @@ internal sealed partial class DashboardPage
                 () => Col(0, [.. parts.Skip(5).Select(Item)])).Root);
         var note = Text(Tr.Of($"本次启用后已核对 {_stats.MatchedCalls:N0} / {_stats.Calls:N0} 次请求，共 {Fmt.Tokens(mix.Total)} 词元。",
             $"Matched {_stats.MatchedCalls:N0} of {_stats.Calls:N0} requests since enabling, totaling {Fmt.Tokens(mix.Total)} tokens."), 11.5, K.Muted, wrap: true);
-        note.Tip(Tr.Of("仅汇总已查看分支中同时有输入和输出读数的请求。占比按这些请求的用量计算。",
+        note.Describe(Tr.Of("仅汇总已查看分支中同时有输入和输出读数的请求。占比按这些请求的用量计算。",
             "Includes only viewed requests with both input and output. Shares use the matched total."));
         return Card(Col(9, header, bar, legend, note), 16).Named("ContextComposition");
 
@@ -73,8 +73,8 @@ internal sealed partial class DashboardPage
         {
             var name = Tr.Name(cat);
             var line = Legend(Palette.Of(cat), name, Fmt.Approx(mix[cat]), Fmt.Percent(mix.Share(cat)));
-            return _settings.ShowSessions ? Clickable(line, () => FilterBy(new(Group.Category, cat.ToString(), name)), 3,
-                Tr.Of($"查看含{name}的会话", $"View chats with {name}")).Named($"Category.{cat}") : line;
+            return _settings.ShowSessions ? Clickable(line, () => FilterBy(new(Group.Category, cat.ToString(), name)), 3, animateHover: false)
+                .Describe(Tr.Of($"查看含{name}的会话", $"View chats with {name}")).Named($"Category.{cat}") : line;
         }
     }
 }

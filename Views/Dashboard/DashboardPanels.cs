@@ -24,7 +24,7 @@ internal sealed partial class DashboardPage
         void Add(TablerIconKind icon, string label, Color accent, string value, string detail, string? tip = null)
         {
             var tile = Col(5, Header(icon, label, tint: accent), FitNumber(Num(value, 23)), Text(detail, 11, K.Muted, wrap: true));
-            list.Children.Add(Card(tile, 13).Tip(tip));
+            list.Children.Add(Card(tile, 13).Describe(tip));
         }
         Add(TablerIconKind.MessageCircle, Tr.Of("活跃会话", "Active chats"), Palette.Indigo, Fmt.Exact(s.Chats.Length),
             Tr.Of($"共 {Fmt.Tokens(s.Turns)} 个轮次", $"{Fmt.Tokens(s.Turns)} turns"),
@@ -67,25 +67,25 @@ internal sealed partial class DashboardPage
                     new(Tr.Of("工具执行", "Tools"), s.ToolSeconds, Palette.Teal)];
                 var latency = Text(Tr.Of($"等待 P50 {Fmt.Duration(quality.WaitMedian)}    P95 {Fmt.Duration(quality.WaitP95)}    {Fmt.Rate(s.Throughput)}",
                     $"Wait P50 {Fmt.Duration(quality.WaitMedian)}    P95 {Fmt.Duration(quality.WaitP95)}    {Fmt.Rate(s.Throughput)}"), 11, K.Muted, wrap: true)
-                    .Tip(Tr.Of($"{quality.WaitSamples:N0} 次有效请求。等待按请求总时长减生成时长估计。", $"{quality.WaitSamples:N0} measured requests. Wait is elapsed time less generation time."));
+                    .Describe(Tr.Of($"{quality.WaitSamples:N0} 次有效请求。等待按请求总时长减生成时长估计。", $"{quality.WaitSamples:N0} measured requests. Wait is elapsed time less generation time."));
                 list.Children.Add(RingCard(TablerIconKind.Clock, Tr.Of("累计耗时", "Cumulative time"), Palette.Violet, times,
                     Fmt.Duration(times.Sum(t => t.Value)), Tr.Of("含并行", "summed"), v => Fmt.Duration(v), latency));
             }
         }
         if (_settings.ShowReliability)
         {
-            var bar = new StackBar(8);
+            var bar = new StackBar(8) { InspectOnPause = true };
             bar.Set([new(Tr.Of("成功", "Succeeded"), quality.Succeeded, Palette.Teal), new(Tr.Of("失败", "Failed"), s.Failures, Palette.Red),
                 new(Tr.Of("取消", "Canceled"), quality.Canceled, Palette.Amber), new(Tr.Of("未完成", "Unfinished"), quality.Unfinished, Palette.Slate)]);
             var coverage = Text(Tr.Of($"视觉采集 {quality.VisualCaptures:N0} 次，{quality.Screenshots:N0} 张截图，{quality.Images:N0} 张图像",
                 $"{quality.VisualCaptures:N0} captures, {quality.Screenshots:N0} screenshots, {quality.Images:N0} images"), 11, K.Muted, wrap: true);
-            coverage.Tip(Tr.Of($"识别 {quality.Elements:N0} 个界面元素。{quality.UnlinkedRequests:N0} 次请求无可打开的本机会话。",
+            coverage.Describe(Tr.Of($"识别 {quality.Elements:N0} 个界面元素。{quality.UnlinkedRequests:N0} 次请求无可打开的本机会话。",
                 $"{quality.Elements:N0} interface elements. {quality.UnlinkedRequests:N0} requests have no local chat to open."));
             var status = Col(8, Header(TablerIconKind.Checklist, Tr.Of("请求状态", "Request health"), tint: Palette.Teal),
                 Cols("*,Auto", 8, FitNumber(Num(Fmt.Percent(quality.SuccessRate(s.Failures)), 24)), Text(Tr.Of("成功率", "Success rate"), 11.5, K.Muted)),
                 bar, Pair(Tr.Of("成功 / 失败", "Succeeded / failed"), $"{quality.Succeeded:N0} / {s.Failures:N0}"),
-                Pair(Tr.Of("取消 / 未完成", "Canceled / unfinished"), $"{quality.Canceled:N0} / {quality.Unfinished:N0}",
-                    Tr.Of("取消和未完成的请求不参与成功率。", "Canceled and unfinished requests are excluded from the success rate.")), coverage);
+                Pair(Tr.Of("取消 / 未完成", "Canceled / unfinished"), $"{quality.Canceled:N0} / {quality.Unfinished:N0}")
+                    .Describe(Tr.Of("取消和未完成的请求不参与成功率。", "Canceled and unfinished requests are excluded from the success rate.")), coverage);
             list.Children.Add(Card(status, 16));
         }
         _breakdowns.Child = list;
@@ -94,13 +94,13 @@ internal sealed partial class DashboardPage
     private static Border RingCard(TablerIconKind icon, string heading, Color accent, DonutChart.Slice[] slices,
         string center, string caption, Func<double, string> format, Control tail)
     {
-        var ring = new DonutChart(107) { Thickness = 0.145, HorizontalAlignment = HorizontalAlignment.Center };
+        var ring = new DonutChart(107) { InspectOnPause = true, Thickness = 0.145, HorizontalAlignment = HorizontalAlignment.Center };
         ring.Set(slices, center, caption);
         var total = slices.Sum(t => t.Value);
         var legend = Col(2);
         legend.VerticalAlignment = VerticalAlignment.Center;
         foreach (var part in slices)
-            legend.Children.Add(Legend(part.Color, part.Label, format(part.Value), Fmt.Percent(total > 0 ? part.Value / total : null)).Tip(part.Tip));
+            legend.Children.Add(Legend(part.Color, part.Label, format(part.Value), Fmt.Percent(total > 0 ? part.Value / total : null)).Describe(part.Tip));
         return Card(Col(12, Header(icon, heading, tint: accent), new AdaptivePair(ring, legend, 294, 0.35, 10), tail), 16);
     }
 
@@ -125,7 +125,7 @@ internal sealed partial class DashboardPage
         if (programs) grid.Children.Add(Ranking(Group.Program, TablerIconKind.Terminal2, Tr.Of("程序调用", "Programs dispatched"), Palette.Teal, observed.Programs));
         var note = Text(Tr.Of($"本次启用后已查看 {observed.Chats} / {_stats.Chats.Length} 个会话，仅统计已加载的分支。",
             $"Viewed {observed.Chats} of {_stats.Chats.Length} chats since enablement. Only loaded branches are included."), 11.5, K.Muted, wrap: true);
-        note.Tip(Tr.Of($"其中 {observed.Partial} 个会话只覆盖部分内容。按读取 SKILL.md 和派发程序的次数统计，无法解析的动态命令会跳过。名称仅保存在内存中。",
+        note.Describe(Tr.Of($"其中 {observed.Partial} 个会话只覆盖部分内容。按读取 SKILL.md 和派发程序的次数统计，无法解析的动态命令会跳过。名称仅保存在内存中。",
             $"{observed.Partial} partially loaded chats. Counts SKILL.md reads and program dispatches. Dynamic names are skipped. Names stay in memory."));
         _observed.Child = Col(8, grid, note);
     }
@@ -170,11 +170,11 @@ internal sealed partial class DashboardPage
             {
                 var filter = new BucketFilter(group, bucket.Name, label);
                 tip += "\n" + Tr.Of("查看关联会话", "View related chats");
-                var link = Clickable(row, () => FilterBy(filter), 6, tip).Named($"Rank.{group}.{body.Children.Count}");
+                var link = Clickable(row, () => FilterBy(filter), 6, animateHover: false).Describe(tip).Named($"Rank.{group}.{body.Children.Count}");
                 AutomationProperties.SetName(link, Tr.Of($"筛选与 {label} 相关的会话", $"Filter chats by {label}"));
                 body.Children.Add(link);
             }
-            else body.Children.Add(row.Margin(6, 5, 6, 5).Tip(tip));
+            else body.Children.Add(row.Margin(6, 5, 6, 5).Describe(tip));
         }
         if (all.Count == 0) body.Children.Add(Empty(icon, Tr.Of("此时段暂无记录", "No activity in this period")));
         if (all.Count > limit)
@@ -186,7 +186,7 @@ internal sealed partial class DashboardPage
                 {
                     var label = group == Group.Purpose ? GlobalStatisticsStore.PurposeLabel(b.Name) : b.Name;
                     var pair = Pair(label, byCalls ? $"×{Fmt.Tokens(b.Calls)}" : Fmt.Tokens(b.Tokens));
-                    items.Children.Add(_settings.ShowSessions ? Clickable(pair, () => FilterBy(new(group, b.Name, label)), 5) : pair);
+                    items.Children.Add(_settings.ShowSessions ? Clickable(pair, () => FilterBy(new(group, b.Name, label)), 5, animateHover: false) : pair);
                 }
                 return items;
             });
