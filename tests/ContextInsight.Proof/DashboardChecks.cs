@@ -77,7 +77,9 @@ internal static class DashboardChecks
             Save("dashboard-light");
             var sort = Find<Segmented>("ChatSort")!;
             sort.Select(1);
+            var firstPage = grid.Children.ToArray();
             Click(Find<Button>("MoreChats")!);
+            check(firstPage.SequenceEqual(grid.Children.Take(firstPage.Length)), "loading more preserves the original controls and in-progress feedback");
             check(grid.Children.Count == 24, "load more appends the configured page size");
             var archived = Find<CheckBox>("Archived")!;
             archived.IsChecked = true;

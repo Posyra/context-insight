@@ -62,28 +62,55 @@ internal sealed partial class DashboardPage
         var grouping = _settings.SessionGrouping;
         _sessions.IsVisible = !compact && grouping == ChatGrouping.None;
         _grouped.IsVisible = !_sessions.IsVisible;
-        if (_sessions.IsVisible)
-        {
-            foreach (var chat in all.Take(_shown)) Add(_sessions, chat);
-            return;
-        }
-        // Page before grouping so switching modes preserves the globally sorted set of chats.
+        // Page through one sorted result. A filter or privacy change discards this
+        // continuation, but ordinary pagination never detaches existing cards.
         var totals = grouping == ChatGrouping.None ? null : all.GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (Count: g.Count(), Tokens: g.Sum(c => c.Tokens)), StringComparer.OrdinalIgnoreCase);
-        foreach (var group in all.Take(_shown).GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase))
+        var panels = new Dictionary<string, (Panel Rows, Border? Summary)>(StringComparer.OrdinalIgnoreCase);
+        Append();
+
+        void Append()
         {
-            if (totals is not null)
+            var stop = Math.Min(_shown, all.Length);
+            if (_sessions.IsVisible)
             {
-                var (total, tokens) = totals[group.Key];
-                var count = group.Count() < total ? $"{group.Count()}/{total}" : total.ToString("N0");
-                var stats = Row(9, Chip(count, Palette.Indigo), Num(Fmt.Tokens(tokens), 12))
-                    .Tip(Tr.Of($"已显示 {group.Count()} / {total} 个会话，本组共 {tokens:N0} 词元。", $"Showing {group.Count()} of {total} chats, {tokens:N0} tokens in this group."));
-                var glyph = grouping switch { ChatGrouping.Model => TablerIconKind.Cpu, ChatGrouping.WorkspaceDay => TablerIconKind.Folder, _ => TablerIconKind.Calendar };
-                _grouped.Children.Add(Header(glyph, group.Key, stats, Palette.Indigo).Named("SessionGroup").Tip(group.Key));
+                for (var i = _cards.Count; i < stop; i++) Add(_sessions, all[i]);
             }
-            Panel rows = compact ? Col(6) : new FlowGrid { MinColumnWidth = 302, Gap = 12, MaxColumns = 5 };
-            foreach (var chat in group) Add(rows, chat);
-            _grouped.Children.Add(rows);
+            else
+            {
+                var batch = all.Skip(_cards.Count).Take(stop - _cards.Count);
+                foreach (var group in batch.GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!panels.TryGetValue(group.Key, out var panel))
+                    {
+                        Panel rows = compact ? Col(6) : new FlowGrid { MinColumnWidth = 302, Gap = 12, MaxColumns = 5 };
+                        var summary = totals is null ? null : new Border();
+                        if (summary is not null)
+                        {
+                            var glyph = grouping switch { ChatGrouping.Model => TablerIconKind.Cpu, ChatGrouping.WorkspaceDay => TablerIconKind.Folder, _ => TablerIconKind.Calendar };
+                            _grouped.Children.Add(Header(glyph, group.Key, summary, Palette.Indigo).Named("SessionGroup").Tip(group.Key));
+                        }
+                        _grouped.Children.Add(rows);
+                        panels.Add(group.Key, panel = (rows, summary));
+                    }
+                    foreach (var chat in group) Add(panel.Rows, chat);
+                    if (panel.Summary is null || totals is null) continue;
+                    var (total, tokens) = totals[group.Key];
+                    var shown = panel.Rows.Children.Count;
+                    var count = shown < total ? $"{shown}/{total}" : total.ToString("N0");
+                    panel.Summary.Child = Row(9, Chip(count, Palette.Indigo), Num(Fmt.Tokens(tokens), 12))
+                        .Tip(Tr.Of($"已显示 {shown} / {total} 个会话，本组共 {tokens:N0} 词元。", $"Showing {shown} of {total} chats, {tokens:N0} tokens in this group."));
+                }
+            }
+            _sessionTail.Child = null;
+            _sessionTail.IsVisible = stop < all.Length;
+            _appendPage = null;
+            if (stop >= all.Length) return;
+            var more = Action(Tr.Of($"加载更多（剩余 {all.Length - stop} 个会话）", $"Show more ({all.Length - stop} remaining)"), "Secondary",
+                TablerIconKind.ChevronDown).Named("MoreChats");
+            more.HorizontalAlignment = HorizontalAlignment.Center;
+            _sessionTail.Child = more;
+            _appendPage = Append;
         }
 
         void Add(Panel panel, GlobalChat chat)

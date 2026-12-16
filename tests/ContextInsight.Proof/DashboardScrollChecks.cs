@@ -49,7 +49,7 @@ internal static class DashboardScrollChecks
                 Console.WriteLine($"BENCH load {count}→{count + 25} took {time.Elapsed.TotalMilliseconds:F2} ms, kept {initial.Count(grid.Children.Contains)}/25");
                 count += 25;
                 await Pump(Anim.Enabled ? 45 : 3);
-                check(grid.Children.Count == count, $"load page through {count} sessions");
+                check(grid.Children.Count == count && initial.SequenceEqual(grid.Children.Take(initial.Length)), $"load page through {count} sessions");
             }
             Measure(count);
             scroll.Offset = new Vector(0, scroll.Extent.Height);
@@ -61,6 +61,20 @@ internal static class DashboardScrollChecks
             await Pump(5);
             using var dark = Render();
             dark.Save(Path.Combine(output, "scroll-bottom-dark.png"), PngBitmapEncoderOptions.Default);
+            options.DashboardPageSize = 24;
+            options.SessionGrouping = ChatGrouping.Model;
+            options.CompactSessionList = true;
+            await Pump(7);
+            var groups = Find<StackPanel>("GroupedSessions")!;
+            Button[] Cards() => groups.GetVisualDescendants().OfType<Button>().Where(c =>
+                AutomationProperties.GetAutomationId(c)?.StartsWith("ContextInsight.Chat.", StringComparison.Ordinal) == true).ToArray();
+            var groupPage = Cards();
+            Find<Button>("MoreChats")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Pump(3);
+            var appended = Cards();
+            check(groupPage.Length == 24 && appended.Length == 48 && groupPage.All(appended.Contains) &&
+                appended.Select(AutomationProperties.GetAutomationId).Distinct().Count() == 48,
+                "grouped compact paging extends the same groups without duplicating chats");
 
             void Measure(int count)
             {

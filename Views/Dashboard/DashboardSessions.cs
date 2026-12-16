@@ -36,6 +36,7 @@ internal sealed partial class DashboardPage
     private bool? _sortAllowsCost, _archivedDefault;
     private bool _previewAllowed;
     private int _shown, _pageSize, _sortIndex;
+    private Action? _appendPage;
 
     private Control SessionSection()
     {
@@ -150,20 +151,14 @@ internal sealed partial class DashboardPage
         _sessionCount.Text = $"{all.Length} / {_stats.Chats.Length}";
         _sessionCount.Tip(Tr.Of("符合条件的会话 / 此时段内仍保留的会话", "Matching chats / retained chats active in the period"));
         ClearCards();
-        _sessionTail.Child = null;
-        RenderCards(all, initial);
-        if (all.Length > _shown)
+        if (all.Length == 0)
         {
-            var more = Action(Tr.Of($"加载更多（剩余 {all.Length - _shown} 个会话）", $"Show more ({all.Length - _shown} remaining)"), "Secondary",
-                TablerIconKind.ChevronDown).Named("MoreChats");
-            more.HorizontalAlignment = HorizontalAlignment.Center;
-            more.Click += (_, _) => { _shown += _pageSize; RenderSessions(false); };
-            _sessionTail.Child = more;
-        }
-        else if (all.Length == 0)
             _sessionTail.Child = Empty(TablerIconKind.MessageCircle, Tr.Of("未找到会话", "No matching chats"),
                 Tr.Of("更换日期范围、清除筛选或勾选含归档。", "Change the date range, clear filters or include archived chats."));
-        _sessionTail.IsVisible = _sessionTail.Child is not null;
+            _sessionTail.IsVisible = true;
+            return;
+        }
+        RenderCards(all, initial);
     }
 
     private Button SessionCard(GlobalChat chat)
@@ -222,7 +217,18 @@ internal sealed partial class DashboardPage
 
     private async void OpenSession(object? sender, RoutedEventArgs args)
     {
-        if (_isDisposed || args.Source is not Button { IsEnabled: true, Tag: ValueTuple<Guid, TextBlock> selection } card) return;
+        if (_isDisposed) return;
+        if (args.Source is Button next && next == _sessionTail.Child && _appendPage is { } append)
+        {
+            args.Handled = true;
+            var focus = next.IsKeyboardFocusWithin;
+            var first = _cards.Count;
+            _shown += _pageSize;
+            append();
+            if (focus && _cards.Count > first) _cards[first].Focus(NavigationMethod.Tab);
+            return;
+        }
+        if (args.Source is not Button { IsEnabled: true, Tag: ValueTuple<Guid, TextBlock> selection } card) return;
         args.Handled = true;
         var (id, note) = selection;
         card.IsEnabled = false;
@@ -257,6 +263,9 @@ internal sealed partial class DashboardPage
             card.Content = null;
             card.Tag = null;
         }
+        _appendPage = null;
+        _sessionTail.Child = null;
+        _sessionTail.IsVisible = false;
         _cards.Clear();
         _sessions.Children.Clear();
         _grouped.Children.Clear();
