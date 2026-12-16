@@ -119,6 +119,25 @@ internal static class DashboardScrollChecks
             check(groupPage.Length == 24 && appended.Length == 48 && groupPage.All(appended.Contains) &&
                 appended.Select(AutomationProperties.GetAutomationId).Distinct().Count() == 48,
                 "grouped compact paging extends the same groups without duplicating chats");
+            options.DashboardRefreshSeconds = 1;
+            await Pump(4);
+            var card = Cards()[0];
+            // Change only an isolated fixture stamp, then cross a periodic refresh
+            // while continuously alternating direction. Ordinary wheel movement
+            // must not detach the live controls even when fresh data is ready.
+            var priceFile = Path.Combine(fixture.CacheDirectory, "models-dev.json");
+            File.SetLastWriteTimeUtc(priceFile, File.GetLastWriteTimeUtc(priceFile).AddSeconds(2));
+            var scrolling = Stopwatch.StartNew();
+            var step = 0;
+            while (scrolling.ElapsedMilliseconds < 1490)
+            {
+                scroll.Offset = new Vector(0, 510 + step++ % 10 * 25);
+                await Pump(1);
+            }
+            check(card.IsAttachedToVisualTree(), "automatic refresh keeps the live cards during continuous scrolling");
+            for (var i = 0; i < 140 && card.IsAttachedToVisualTree(); i++) await Pump(1);
+            check(!card.IsAttachedToVisualTree() && Cards().Length == 48,
+                "when scrolling rests the pending refresh preserves the loaded page count");
 
             void Measure(int count)
             {

@@ -58,6 +58,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
     private DateOnly? _day;
     private bool _isAttached, _isDisposed, _isPending, _forceRead, _hasResult, _settingsQueued;
     private int _request;
+    private long _lastScroll;
 
     public DashboardPage(string modId, InsightSettings settings, IServiceProvider services, CancellationToken stop,
         GlobalStatisticsStore? store = null, ActivityIndex? activity = null)
@@ -97,6 +98,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         _body.HorizontalAlignment = HorizontalAlignment.Stretch;
         _body.Named("DashboardBody");
         _scroll = Scroll(_body).Named("DashboardScroll");
+        _scroll.ScrollChanged += ScrollChanged;
         Child = _scroll;
         _timer.Tick += Tick;
         _settings.PropertyChanged += OptionsChanged;
@@ -278,6 +280,23 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         Reload();
     }
 
+    private void ScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (e.OffsetDelta.Y != 0) _lastScroll = Environment.TickCount64;
+    }
+
+    // Database reads already happen in the background. Postpone only a passive
+    // result that would rebuild the dashboard during a wheel or inertial scroll.
+    // One existing read operation owns the wait. Never schedule work per wheel tick.
+    private async Task WaitForScrollAsync(CancellationToken token)
+    {
+        while (_lastScroll != 0 && Environment.TickCount64 - _lastScroll < 180)
+        {
+            var remaining = Math.Clamp(180 - (Environment.TickCount64 - _lastScroll), 1, 180);
+            await Task.Delay((int)remaining, token);
+        }
+    }
+
     private void Tick(object? sender, EventArgs e)
     {
         if (_isAttached && IsEffectivelyVisible && _refreshLoop.IsCompleted && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized }) Reload(false);
@@ -313,7 +332,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
             using var reader = CancellationTokenSource.CreateLinkedTokenSource(_stop);
             _reader = reader;
             var token = reader.Token;
-            _refresh.IsEnabled = false;
+            if (!shouldCheckStamp) _refresh.IsEnabled = false;
             if (!_hasResult) SetStatus(Tr.Of("正在读取本机统计…", "Reading local statistics…"));
             try
             {
@@ -323,7 +342,9 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
                     var stamp = _store.Stamp();
                     return (stamp, shouldCheckStamp && last == stamp ? null : _store.Read(query, token));
                 }, token);
-                if (serial != _request || token.IsCancellationRequested || _isDisposed || !_isAttached || result is null) continue;
+                if (result is null) continue;
+                if (shouldCheckStamp) await WaitForScrollAsync(token);
+                if (serial != _request || token.IsCancellationRequested || _isDisposed || !_isAttached) continue;
                 _stamp = result.Notice is null ? stamp : null;
                 SetStatus(result.Notice);
                 if (_hasResult && result.Notice is not null && result.Calls == 0 && _stats.Query == result.Query) continue;
@@ -387,6 +408,7 @@ internal sealed partial class DashboardPage : Border, IMainViewNavigationTopLeve
         _reader?.Cancel();
         _timer.Stop();
         _timer.Tick -= Tick;
+        _scroll.ScrollChanged -= ScrollChanged;
         _settings.PropertyChanged -= OptionsChanged;
         AttachedToVisualTree -= Attached;
         DetachedFromVisualTree -= Detached;
