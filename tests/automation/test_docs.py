@@ -19,6 +19,14 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn('遥测' if suffix else 'telemetry', bundled)
             self.assertGreater(min(size(ROOT / image)), 480)
 
+    def test_activity_references(self):
+        for suffix, route in (('', 'Activity → References'), ('.zh-Hans', '活动 → 引用')):
+            for folder in (ROOT, ROOT / 'docs/mod'):
+                guide = (folder / f'README{suffix}.md').read_text(encoding='utf-8')
+                self.assertIn(route, guide)
+                self.assertIn('MCP', guide)
+            self.assertIn('SKILL.md', (ROOT / f'README{suffix}.md').read_text(encoding='utf-8'))
+
     def test_language_pairs_and_covers(self):
         day = size(ROOT / 'docs/images/intro.png')
         self.assertEqual(day, size(ROOT / 'docs/images/intro-dark.png'))

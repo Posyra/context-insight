@@ -42,9 +42,9 @@ Click anywhere on a chat card to open it. Cards highlight at the edges without p
 | --- | --- |
 | **Expand a reply** · Check usage, caching and time across its steps. | **Compare requests** · See what compaction added or removed. |
 
-**Tools, files and subagents** · Distinguish work done by a subagent from results returned to the parent chat and check how much usage was reported.
+**Activity → References** · See which skills this chat read and which MCP servers it called. Expand an entry to check times, tool names and outcomes. Select a record to jump to that step on the timeline.
 
-[![Tool activity, subagent usage and reporting coverage.](docs/images/activity.png)](docs/images/activity.png)
+[![Skills, MCP servers, subagent usage and reporting coverage.](docs/images/activity.png)](docs/images/activity.png)
 
 Every screenshot comes from the isolated test host. Conversations, usage, prices and activity are synthetic. The **Mods → Context Insight → Overview** gallery also works offline.
 
@@ -89,6 +89,14 @@ To keep your preferences and token counts, rename the previous folder under `mod
 - **Compare prompts.** In the browser, group items by category, follow their send order or sort by size. Use **Diff** to compare the previous step or turn. Check file, command and tool activity, then inspect individual subagents and their reports.
 
 The ring-shaped face at the top left of the chat opens the inspector. Select History to switch panes, or press the active button again to close the drawer. The composer ring opens a quick view of occupancy, the compaction threshold and recent growth. Voice input and the original send controls stay in place.
+
+### Which skills and MCP servers did this chat use?
+
+Open **Activity → References** or select a skill or MCP badge in the composer ring. The list covers loaded messages on the current branch, including steps before compaction. It excludes separate subagent chats and entries that only appeared in the available catalog.
+
+- **Skills** are grouped by `SKILL.md` path. The list includes successful `read_file` reads and simple `cat` or `Get-Content` commands with one absolute path and a recorded successful exit. Scripts, pipes and variable expansions are skipped.
+- **MCP servers** are grouped by their recorded identifiers. A short ID distinguishes servers with the same name. Older calls without a server ID appear under **Server not recorded** and do not increase the server count.
+- Turning off **Show chat titles and content previews** leaves only counts here. Turning off **Tool statistics** hides the MCP card.
 
 ### One sidebar for both tabs
 

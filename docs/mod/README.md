@@ -11,6 +11,7 @@ Once enabled, select a screenshot above to enlarge it. Use left and right arrows
 1. **Home** shows usage trends, an activity calendar, models and tools. Pick a date, search for a chat and select its card to open it.
 2. **In chat**, select the ring-shaped face at the top left to open the inspector. Switch directly to History or press the active button to close the drawer. The composer ring shows occupancy and recent growth.
 3. **Below a reply**, expand the summary and select a bar to locate a request. Compare the previous step or turn in the browser. Inspect file operations, commands and individual subagents.
+4. **Activity → References** groups skill reads and MCP calls on the loaded branch, including steps before compaction. Expand a skill or server to see paths, tools and outcomes. Select an entry to locate it on the timeline. Disable content previews to show counts only or turn off tool statistics to hide the MCP card.
 
 Click anywhere on a chat card to open it. Cards highlight at the edges without popups. Pause over a chart for exact figures. Scrolling dismisses chart details and postpones background updates until you stop.
 

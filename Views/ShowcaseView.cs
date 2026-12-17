@@ -29,8 +29,8 @@ internal sealed class ShowcaseView
             "Expand a reply and select a growth bar. The drawer compares the latest reading with the next input estimate.")),
         new("requests", Of("请求对比", "Requests"), Of("时间线标出了压缩发生的位置。切到“变化”查看移除的工具结果与新增的摘要。",
             "Find a compaction on the timeline. Diff shows removed tool results and the summary that replaced them.")),
-        new("activity", Of("工具与编队", "Tools and agents"), Of("按调用次数或占用查看工具，区分子代理用量和回传给主会话的内容，在诊断中核对差额。",
-            "Rank tools by calls or context, compare each agent’s usage with its report to the parent, and check attribution in Health."))
+        new("activity", Of("引用与编队", "References and agents"), Of("展开技能或 MCP 服务器，查看每次引用对应的步骤。在编队中查看子代理用量，在诊断中核对差额。",
+            "Expand a skill or MCP server to locate each use. Check subagent usage in Agents and compare estimates in Health."))
     ];
     private readonly string _suffix = Chinese ? ".zh-Hans.png" : ".png";
     private readonly string _directory;

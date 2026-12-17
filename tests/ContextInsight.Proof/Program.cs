@@ -311,7 +311,7 @@ try
                         .Analyze(Scenario.Build(useExampleAnswers: true), prefix)));
                     var step = demo.Analysis.Events.First(e => e.Kind == EventKind.Compaction).Step;
                     await ExampleAsync("requests", ThemeVariant.Light, [$"timeline:{step}", $"browser:{step}", "activity:files"]);
-                    await ExampleAsync("activity", ThemeVariant.Dark, ["activity:tools", "fleet", "diagnostics"]);
+                    await ExampleAsync("activity", ThemeVariant.Dark, ["activity:references", "fleet", "diagnostics"]);
 
                     async Task ExampleAsync(string name, ThemeVariant theme, string[] pages)
                     {
@@ -328,13 +328,31 @@ try
                                 instances.Add(pane);
                                 pane.Root.Width = 396;
                                 pane.Root.Height = 816;
-                                pane.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => pane.Navigate(target));
+                                pane.Root.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+                                {
+                                    pane.Navigate(target);
+                                    if (target != "activity:references") return;
+                                    pane.Root.UpdateLayout();
+                                    foreach (var kind in new[] { "SkillGroup", "McpGroup" })
+                                    {
+                                        var row = pane.Root.GetVisualDescendants().OfType<Border>()
+                                            .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "ContextInsight." + kind);
+                                        row?.RaiseEvent(new Avalonia.Input.KeyEventArgs
+                                            { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+                                    }
+                                });
                                 group.Children.Add(Frame(pane.Root));
                             }
                             var language = chinese ? "zh-Hans" : "en";
                             await Shot(host, group, Path.Combine(output, $"{name}-{language}.png"), inspect: () =>
+                            {
                                 Check(instances.Select(s => s.SelectedTab).SequenceEqual(name == "requests" ? new[] { 1, 2, 3 } : [3, 4, 5]),
-                                    $"{language} {name} example uses the requested live drawer tabs"));
+                                    $"{language} {name} example uses the requested live drawer tabs");
+                                if (name == "activity")
+                                    Check(group.GetVisualDescendants().OfType<Border>().Count(c =>
+                                        AutomationProperties.GetAutomationId(c) == "ContextInsight.ReferenceLocate") == 3,
+                                        $"{language} example shows one skill read and two server calls");
+                            });
                         }
                         finally { foreach (var view in instances) view.Dispose(); }
                     }

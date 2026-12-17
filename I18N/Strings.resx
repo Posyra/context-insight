@@ -383,7 +383,7 @@
     <value>Show chat titles and content previews</value>
   </data>
   <data name="ContextInsight_AllowContentPreview_Help" xml:space="preserve">
-    <value>Turning this off hides titles, messages, paths, commands, web targets and agent reports, and clears skill and program rankings. Models, tool names and counts remain visible.</value>
+    <value>Turning this off hides titles, messages, paths, commands, web targets and agent reports, and clears skill and program rankings. The References tab shows counts only. Models and tool names remain visible elsewhere.</value>
   </data>
   <data name="ContextInsight_SavePrefixCounts" xml:space="preserve">
     <value>Remember prompt and tool counts</value>

@@ -151,7 +151,7 @@ internal static class ShowcaseChecks
         await WaitAsync(Ready);
         Tap(".Open.3");
         await WaitAsync(() => Find<Image>(".Image")?.Source is Bitmap);
-        check(Find<Border>(".Viewer")?.IsEffectivelyVisible == true, "the dark tools example is open before a hot disable");
+        check(Find<Border>(".Viewer")?.IsEffectivelyVisible == true, "the dark references example is open before a hot disable");
         var disabled = await host.ModManager.SetEnabledAsync(PackageChecks.ModId, false);
         await drain(8);
         check(!host.ModManager.IsRestartRequired && disabled.Diagnostics.Count == 0 && Find<Border>(".Viewer") is null && Find<StackPanel>("") is null &&
