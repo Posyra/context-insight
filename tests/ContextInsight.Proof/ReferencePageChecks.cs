@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -91,6 +92,19 @@ internal static class ReferencePageChecks
             check(wasCompact && captions.Length == 6 && captions[^1].Text == "References" &&
                 captions.All(t => t.TextLayout.TextLines.All(line => !line.HasCollapsed)),
                 "six English activity labels fit at 358px and compact icons retain keyboard access at 234px");
+            var dark = Show();
+            var labels = dark.Root.GetVisualDescendants().OfType<Segmented>().First().GetVisualDescendants().OfType<TextBlock>()
+                .Where(t => t.IsEffectivelyVisible).ToArray();
+            foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                window.RequestedThemeVariant = theme;
+                await host.DrainUIAsync();
+                window.UpdateLayout();
+                var surface = AccentText.Surface(theme == ThemeVariant.Dark);
+                check(labels.Length == 6 && labels.All(t => t.TextLayout.TextLines.SelectMany(l => l.TextRuns).Any(r =>
+                    r.Properties?.ForegroundBrush is ISolidColorBrush ink && AccentText.Contrast(ink.Color, surface) >= 4.5)),
+                    $"activity tab glyphs use high-contrast ink on initial display and theme changes ({theme})");
+            }
             Tr.Chinese = true;
             var active = Show();
             settings.AllowContentPreview = false;

@@ -325,9 +325,10 @@ internal sealed class Segmented : Border
             var label = Kit.Text(labels[i], fontSize, K.Ink, FontWeight.Medium);
             if (widths is not null)
             {
-                // Give long captions room before falling back to the equal-width icon strip.
-                label.Measure(Size.Infinity);
-                widths[i] = Math.Max(32, Math.Ceiling(label.DesiredSize.Width) + 12);
+                // Measuring the detached TextBlock would cache its fallback ink before the theme is available.
+                var text = new FormattedText(labels[i], System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface(label.FontFamily, label.FontStyle, label.FontWeight), fontSize, Brushes.Black);
+                widths[i] = Math.Max(32, Math.Ceiling(text.Width) + 12);
                 minimum += widths[i];
             }
             Control content = label;
