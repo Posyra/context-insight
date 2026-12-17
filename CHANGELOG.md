@@ -1,5 +1,19 @@
 # 更新日志 / Changelog
 
+## [1.3.3] - 2026-12-17
+
+### 在对话中查看技能和 MCP 引用
+
+- 打开 **活动 → 引用**，或点击输入框占用环里的技能、MCP 标签。按技能文件和服务器查看使用次数，展开后可从单条记录跳到时间线。当前分支中已加载的压缩前记录也能查看。
+- 技能统计包含成功读取 `SKILL.md` 的 `read_file` 调用，以及用单个绝对路径成功执行的简单 `cat` 和 `Get-Content` 命令。MCP 按服务器标识分组，缺少归属的旧调用单独显示。仅在可用目录中列出的项目不计入引用。
+- 关闭内容预览后，引用页仅显示数量。关闭工具调用统计可隐藏 MCP 卡片。直接导入新版 ZIP 即可升级，原有设置和计数缓存继续可用。
+
+### Skills and MCP servers used in this chat
+
+- Open **Activity → References** or select a skill or MCP badge in the composer ring. Expand a skill or server to see each use and jump to its timeline step. Loaded records from before compaction remain available on the current branch.
+- Skill reads include successful `read_file` calls for `SKILL.md` and simple `cat` or `Get-Content` commands that succeeded with a single absolute path. MCP calls are grouped by server ID. Older calls without a recorded server appear separately. Catalog entries alone do not count.
+- Disable content previews to show only counts in References. Turning off tool statistics hides the MCP card. Import the new ZIP to upgrade with your existing preferences and count cache.
+
 ## [1.3.2] - 2026-12-17
 
 ### 滚动浏览会话时减少干扰
