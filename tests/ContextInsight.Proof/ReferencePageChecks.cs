@@ -78,7 +78,9 @@ internal static class ReferencePageChecks
                 shot.Save(Path.Combine(folder, narrow ? "references-dark-en.png" : "references-light-zh.png"), PngBitmapEncoderOptions.Default);
                 Press(Find<Border>("SkillGroup").First());
                 Press(Find<Border>("ReferenceLocate").First());
-                check(target == data.Skills[0].Uses[^1].Step && Find<TextBlock>("ReferenceSource").Any(t => t.Text == data.Skills[0].Source),
+                var path = data.Skills[0].Source;
+                check(target == data.Skills[0].Uses[^1].Step && Find<TextBlock>("ReferenceSource").Any(t => t.Text == path) &&
+                    window.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == path && t.IsEffectivelyVisible) == 1,
                     "skill drill-down shows the recorded source path and opens its own timeline step");
             }
 
@@ -148,6 +150,24 @@ internal static class ReferencePageChecks
             active.Update(snapshot with { Analysis = SessionAnalysis.Empty(Guid.NewGuid()) with { Coverage = new(2, 1, 0, 0, false) } });
             check(Find<TextBlock>("SkillEmpty").Any() && Find<TextBlock>("McpEmpty").Any() && Find<TextBlock>("ReferenceCoverage").Any() &&
                 !Find<Border>("ReferenceLocate").Any(), "a new chat clears old rows and distinguishes unloaded history from a complete empty branch");
+
+            var routes = new List<string>();
+            engine.NavigateRequested += routes.Add;
+            engine.Preview(snapshot);
+            using var ring = new RingView(engine);
+            window.Content = ring.Root;
+            window.UpdateLayout();
+            var badges = ring.Root.GetVisualDescendants().OfType<Border>().Where(c =>
+                ToolTip.GetTip(c) is string tip && (tip == $"技能 {data.SkillCount}" || tip == $"MCP {data.ServerCount}")).ToArray();
+            foreach (var badge in badges) Press(badge);
+            var overview = new OverviewPage(engine);
+            overview.Update(snapshot);
+            window.Content = Kit.Scroll(overview.Root);
+            window.UpdateLayout();
+            var tile = overview.Root.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Text == "技能加载");
+            Press(tile.GetVisualAncestors().OfType<Border>().First(b => b.Focusable));
+            check(routes.Count == 3 && routes.All(route => route == "activity:references"),
+                "the skill and MCP ring badges and overview skill tile all open the reference section");
         }
         finally { window.Close(); Tr.Chinese = chinese; Anim.Enabled = motion; await engine.StopAsync(); }
     }

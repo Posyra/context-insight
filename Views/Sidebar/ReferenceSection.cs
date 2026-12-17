@@ -103,7 +103,13 @@ internal sealed class ReferenceSection(SessionEngine engine)
         var disclosure = new Disclosure(header, () => Details(group, skill || duplicate), _expanded.Contains(key), 12);
         disclosure.Header.Named(skill ? "SkillGroup" : "McpGroup");
         AutomationProperties.SetName(disclosure.Header, $"{title} · {summary} · ×{group.Uses.Length:N0}");
-        disclosure.Toggled += open => { if (open) _expanded.Add(key); else _expanded.Remove(key); };
+        detail.IsVisible = !skill || !disclosure.IsOpen;
+        disclosure.Toggled += open =>
+        {
+            // The expanded skill body already contains the full, wrapped path.
+            if (skill) detail.IsVisible = !open;
+            if (open) _expanded.Add(key); else _expanded.Remove(key);
+        };
         return disclosure.Root;
     }
 
