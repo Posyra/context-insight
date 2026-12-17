@@ -76,7 +76,7 @@ internal sealed record StepActual(Guid InvocationId, string Model, long? Input, 
 internal enum EventKind { Compaction, CompactionFailed, Prune, Inject, SkillLoad, ModelSwitch, Subagent, Steer, BackgroundJob, Error, Canceled }
 
 internal sealed record ContextEvent(EventKind Kind, DateTimeOffset Time, int Step, int Turn, string Title, string? Detail,
-    long? TokenDelta, Guid? NodeId);
+    long? TokenDelta, Guid? NodeId, string? Tool = null);
 
 internal sealed record StepInfo(int Index, int Turn, int IndexInTurn, Guid NodeId, DateTimeOffset Started, DateTimeOffset? Finished,
     Mix Context, Mix Delta, int OutReasoning, int OutAnswer, int OutToolCalls, int ToolCount, double ToolSeconds,

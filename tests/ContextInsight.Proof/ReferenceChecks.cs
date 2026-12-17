@@ -1,8 +1,10 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
 using Everywhere.Harness;
 using Everywhere.I18N;
+using Everywhere.Terminal;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
 using Tabler.Avalonia;
@@ -21,6 +23,7 @@ internal static class ReferenceChecks
     {
         using var chat = new ChatData();
         var analyzer = new ConversationAnalyzer(counter);
+        CheckTerminalReads(analyzer, check);
         var prefix = Scenario.Prefix() with
         {
             McpServerNames = new Dictionary<string, string> { [First] = "Renamed", [Second] = "Docs", ["mcp.unused"] = "Unused" }
@@ -95,6 +98,51 @@ internal static class ReferenceChecks
         chat.SelectChild(start, answer);
         check(sibling != answer && alternate.References == ActivityReferences.Empty && analyzer.Analyze(chat, prefix).References.McpCalls == 7,
             "changing the selected branch removes and restores only that branch's references without double counting");
+    }
+
+    // Recreate the durable display block without a PTY or an actual command invocation.
+    [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
+    private static extern ChatPluginTerminalDisplayBlock TerminalBlock(ShellType shell, string command, DateTimeOffset createdAt);
+
+    private static void CheckTerminalReads(ConversationAnalyzer analyzer, Action<bool, string> check)
+    {
+        using var chat = new ChatData();
+        chat.StartTurn(new UserChatMessage("Read the guide", []));
+        var reply = new AssistantChatMessage();
+        Add(reply, Call("read_file", FilePlugin, "instructions", "/skills/release/SKILL.md"));
+        Run("/bin/cat -- '/skills/release/SKILL.md'", ShellType.Zsh);
+        Run(@"Get-Content -LiteralPath 'C:\Program Files\skills\review\SKILL.md' -Raw", ShellType.PowerShell);
+        Run("cat /skills/missing/SKILL.md", exit: 1);
+        Run("cat /skills/incomplete/SKILL.md", exit: null);
+        Run("cat /skills/stopped/SKILL.md", canceled: true);
+        Run("cat /skills/mismatch/SKILL.md", recorded: "true");
+        Run("cat /skills/hidden/SKILL.md | head");
+        Run("echo /skills/other/SKILL.md");
+        Run("cat /skills/$name/SKILL.md");
+        Run("cat /skills/*/SKILL.md");
+        Run("cat /skills/other/SKILL.md; true");
+        Run("cat /skills/multi/SKILL.md /skills/second/SKILL.md");
+        Run("cat /skills/other/NO_SKILL.md");
+        chat.Append(reply);
+        var a = analyzer.Analyze(chat, PrefixContent.None);
+        check(a.References is { SkillCount: 2, SkillLoads: 3 } && a.References.Skills[0] is { Name: "review", Uses: [{ Tool: "Get-Content" }] } &&
+            a.References.Skills[1].Uses.Select(u => u.Tool).SequenceEqual([null, "cat"]) && a.Files.Length == 2,
+            "only completed, successful single-file cat and Get-Content commands with literal paths add skill references");
+        check(a.Events.Count(e => e.Kind == EventKind.SkillLoad && e.TokenDelta is null) == 2 &&
+            a.Current[Cat.Skills] == a.Items.Single(i => i.Kind == ItemKind.SkillLoad).Tokens &&
+            a.Commands.Length == 13 && a.Current.Total == a.ItemsAt(a.Head).Sum(i => (long)i.Tokens),
+            "terminal reads remain in command history and their output is never charged to skills a second time");
+
+        void Run(string command, ShellType shell = ShellType.Bash, int? exit = 0, bool canceled = false, string? recorded = null)
+        {
+            var call = new FunctionCallChatMessage(TablerIconKind.Terminal2, new DirectLocaleKey("Terminal"));
+            call.AddCall(new ToolCallRecord("execute_in_terminal", "builtin.terminal", "test", new Dictionary<string, object?> { ["command"] = command }));
+            var block = TerminalBlock(shell, recorded ?? command, call.CreatedAt);
+            block.Complete(exit, isCancelled: canceled);
+            call.DisplaySink.Add(block);
+            call.AddResult(new ToolResultRecord("execute_in_terminal", "builtin.terminal", "test", "output"));
+            Add(reply, call);
+        }
     }
 
     private static ToolContentResult Error() => new() { IsError = true, Blocks = [new ToolContentBlock.Text("failed")] };

@@ -17,7 +17,7 @@ internal static class ContentPrivacy
         })],
         Steps = [.. source.Steps.Select(step => step with { InBrief = string.Empty, ResponseBrief = string.Empty })],
         Turns = [.. source.Turns.Select(turn => turn with { UserBrief = string.Empty })],
-        Events = [.. source.Events.Select(item => item with { Title = Tr.Name(item.Kind), Detail = null })],
+        Events = [.. source.Events.Select(item => item with { Title = Tr.Name(item.Kind), Detail = null, Tool = null })],
         Files = [.. source.Files.Select((file, i) => file with { Path = Tr.Of($"文件 {i + 1}", $"File {i + 1}") })],
         Commands = [.. source.Commands.Select((run, i) => run with
             { Command = Tr.Of($"命令 {i + 1}", $"Command {i + 1}"), Description = null, Programs = [] })],

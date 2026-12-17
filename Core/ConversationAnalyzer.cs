@@ -740,6 +740,13 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                         ?? blocks.OfType<ChatPluginTerminalDisplayBlock>().FirstOrDefault();
                     double? seconds = terminal?.FinishedAt is { } f ? Math.Max(0, (f - terminal.CreatedAt).TotalSeconds) : group.IsBusy ? null : group.ElapsedSeconds;
                     var exit = terminal?.ExitCode;
+                    if (ok == true && !group.IsBusy && group.Calls.Length == 1 &&
+                        ReferenceCollector.TerminalSkill(command, terminal) is { } read)
+                    {
+                        // The terminal envelope stays in ToolResults. Do not assign the entire transcript to the skill.
+                        File(read.Path, FileUse.Read);
+                        _events.Add(new(EventKind.SkillLoad, at, step.Index, step.Turn, SkillName(read.Path), read.Path, null, null, read.Reader));
+                    }
                     _commands.Add(new(command, Arg(args, "description"), name, step.Index, step.Turn, at, seconds, exit,
                         exit is { } code ? code == 0 && ok != false : ok, group.IsBusy && terminal?.FinishedAt is null, ProgramNames.Read(command), resultKey));
                     break;

@@ -3,6 +3,7 @@ using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
 using Everywhere.Harness;
 using Everywhere.I18N;
+using Everywhere.Terminal;
 
 namespace Posyra.ContextInsight.Core;
 
@@ -54,6 +55,43 @@ internal sealed class ReferenceCollector
         return Path.GetFileName(path).Equals("SKILL.md", StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
+    /// <summary>Recognize one successful literal file read. Do not interpret scripts, shell expansions or output.</summary>
+    public static (string Path, string Reader)? TerminalSkill(string command, ChatPluginTerminalDisplayBlock? terminal)
+    {
+        if (terminal is not { ExitCode: 0, FinishedAt: not null, FailureReasonKey: null } || terminal.Command != command ||
+            !command.Contains("SKILL.md", StringComparison.OrdinalIgnoreCase)) return null;
+        var input = command.AsSpan().Trim();
+        var space = input.IndexOfAny(' ', '\t');
+        if (space <= 0) return null;
+        var executable = input[..space];
+        var path = input[space..].TrimStart();
+        string reader;
+        if (terminal.ShellType is ShellType.Bash or ShellType.Zsh && executable is "cat" or "/bin/cat" or "/usr/bin/cat")
+        {
+            reader = "cat";
+            if (path.StartsWith("-- ", StringComparison.Ordinal)) path = path[3..].TrimStart();
+            if (path.Contains('\\')) return null;
+        }
+        else if (terminal.ShellType == ShellType.PowerShell && executable.Equals("Get-Content", StringComparison.OrdinalIgnoreCase))
+        {
+            reader = "Get-Content";
+            if (path.StartsWith("-Raw ", StringComparison.OrdinalIgnoreCase)) path = path[5..].TrimStart();
+            if (path.StartsWith("-LiteralPath ", StringComparison.OrdinalIgnoreCase)) path = path[13..].TrimStart();
+            else if (path.StartsWith("-Path ", StringComparison.OrdinalIgnoreCase)) path = path[6..].TrimStart();
+            if (path.EndsWith(" -Raw", StringComparison.OrdinalIgnoreCase)) path = path[..^5].TrimEnd();
+        }
+        else return null;
+
+        if (path.Length >= 2 && path[0] is '\'' or '"' && path[^1] == path[0]) path = path[1..^1];
+        else if (path.ContainsAny(' ', '\t')) return null;
+        if (path.ContainsAny("\r\n\t$`|;&<>*?[]{}()'\"#,")) return null;
+        var absolute = path.StartsWith("/", StringComparison.Ordinal) ||
+            (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '/' or '\\');
+        if (!absolute || !path.EndsWith("SKILL.md", StringComparison.OrdinalIgnoreCase)) return null;
+        var normalized = path.ToString().Replace('\\', '/');
+        return normalized.EndsWith("/SKILL.md", StringComparison.OrdinalIgnoreCase) ? (normalized, reader) : null;
+    }
+
     public static bool IsMcp(string? plugin, string name) =>
         plugin?.StartsWith("mcp.", StringComparison.Ordinal) == true ||
         (name.StartsWith(McpChatPluginSnapshot.NamespacePrefix, StringComparison.Ordinal) &&
@@ -87,7 +125,7 @@ internal sealed class ReferenceCollector
     {
         var skills = events.Where(e => e.Kind == EventKind.SkillLoad && e.Detail is not null)
             .GroupBy(e => e.Detail!, StringComparer.Ordinal)
-            .Select(g => new ReferenceGroup(g.First().Title, g.Key, [.. g.Select(e => new ReferenceUse(e.Step, e.Time, null, true))]))
+            .Select(g => new ReferenceGroup(g.First().Title, g.Key, [.. g.Select(e => new ReferenceUse(e.Step, e.Time, e.Tool, true))]))
             .OrderByDescending(g => g.Uses[^1].Step).ToImmutableArray();
         if (skills.IsEmpty && _servers.Count == 0 && _unassigned.Count == 0) return ActivityReferences.Empty;
         var servers = _servers.Select(pair => new ReferenceGroup(
