@@ -176,7 +176,11 @@ internal sealed class SidebarView : IDisposable
             if (Page(index) is BrowserPage browser) browser.ShowRequest(step);
             else if (Page(index) is TimelinePage timeline) timeline.Pin(step);
         }
-        else if (parts.Length > 1 && Page(index) is ActivityPage activity) activity.ShowSection(parts[1]);
+        else if (parts.Length > 1 && Page(index) is ActivityPage activity)
+        {
+            activity.ShowSection(parts[1]);
+            _scrolls[index]?.ScrollToHome();
+        }
     }
 
     private async Task ExportAsync(Button button)
@@ -298,7 +302,7 @@ internal sealed class OverviewPage : IPage
         }
 
         var compactions = a.Events.Count(e => e.Kind == EventKind.Compaction);
-        var tileKey = (a.Turns.Length, a.Steps.Length, a.ToolCalls, a.FailedTools, a.Agents.Length, compactions, s.Cost, a.SkillLoads, s.History?.Calls);
+        var tileKey = (a.Turns.Length, a.Steps.Length, a.ToolCalls, a.FailedTools, a.Agents.Length, compactions, s.Cost, a.SkillLoads, a.References.ServerCount, s.History?.Calls);
         if (!tileKey.Equals(_tileKey))
         {
             _tileKey = tileKey;
@@ -313,7 +317,10 @@ internal sealed class OverviewPage : IPage
             if (settings.ShowTools) Tile(Tr.Of("工具调用", "Tool calls"), a.ToolCalls.ToString(), a.FailedTools > 0 ? Tr.Of($"{a.FailedTools} 次失败", $"{a.FailedTools} failed") : Tr.Of($"{a.Tools.Length} 种", $"{a.Tools.Length} kinds"), Palette.Blue, "activity:tools");
             if (settings.ShowFleet) Tile(Tr.Of("子代理", "Subagents"), a.Agents.Length.ToString(), a.Agents.Count(x => x.Running) is > 0 and var r ? Tr.Of($"{r} 个运行中", $"{r} running") : null, Palette.Indigo, "fleet");
             Tile(Tr.Of("压缩", "Compactions"), compactions.ToString(), Tr.Of($"{a.Events.Length} 个事件", $"{a.Events.Length} events"), Palette.Red, "activity:events");
-            Tile(Tr.Of("技能加载", "Skill loads"), a.SkillLoads.ToString(), Tr.Of($"{a.Files.Length} 个文件", $"{a.Files.Length} files"), Palette.Orange, "activity:files");
+            var references = a.References;
+            var note = settings.ShowTools && references.ServerCount > 0 ? Tr.Of($"{references.ServerCount} 个 MCP 服务器",
+                references.ServerCount == 1 ? "1 MCP server" : $"{references.ServerCount} MCP servers") : Tr.Of($"{a.Files.Length} 个文件", $"{a.Files.Length} files");
+            Tile(Tr.Of("技能加载", "Skill loads"), a.SkillLoads.ToString(), note, Palette.Orange, "activity:references");
             if (settings.ShowCostEstimates) Tile(Tr.Of("预估费用", "Est. cost"), settings.ShowCostEstimates ? Fmt.Usd(s.Cost.Usd) : Fmt.None, s.Cost.Requests > 0 ? Tr.Of($"已计价 {s.Cost.Priced}/{s.Cost.Requests}", $"priced {s.Cost.Priced}/{s.Cost.Requests}") : null, Palette.Green, "diagnostics",
                 Tr.Of("按本地 models.dev 价目逐请求估算，含标题生成、工具审批等辅助调用；以服务商账单为准。", "Estimated per request from the local models.dev catalog, including auxiliary calls. Your provider's bill is authoritative."));
             _tiles.Child = grid;

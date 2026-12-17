@@ -1,4 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Messaging;
 using Everywhere.Chat;
@@ -34,6 +36,20 @@ internal static class BubbleChecks
         var percent = meter.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "ContextInsightBubblePercent");
         check(percent.Text == "8.9%" && details is { Bounds.Width: > 240 and <= 338 } &&
             details.GetVisualDescendants().OfType<ScrollViewer>().Any(), "a 338px bubble mounts the live ring and the real scrollable sidebar page");
+        async Task SelectTab(string zh, string en)
+        {
+            var tab = details.GetVisualDescendants().OfType<Border>().Single(c => c.Focusable &&
+                (AutomationProperties.GetName(c) == zh || AutomationProperties.GetName(c) == en));
+            tab.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await host.DrainUIAsync();
+            bubble.UpdateLayout();
+        }
+        await SelectTab("活动", "Activity");
+        await SelectTab("引用", "References");
+        var names = details.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => AutomationProperties.GetAutomationId(t) == "ContextInsight.ReferenceName").Select(t => t.Text).ToArray();
+        check(names.Contains("code-review") && names.Contains("GitHub") && names.Contains("Docs"),
+            "the packaged bubble shows skill and MCP references while its parent chat is hidden");
         var current = chat.ViewModel.ChatContextManager.Current;
         async Task Report(int input)
         {

@@ -20,7 +20,7 @@ internal static class Scenario
         var system = "You are a helpful assistant named \"Everywhere\".\nYou assist users directly on their screens.\n\n<SystemInformation>\nOS: macOS 27\nLanguage: zh-Hans\n</SystemInformation>\n\n" +
             skills + "\n\n<FormatInstructions>\n" + Lorem(90) + "\n</FormatInstructions>\n\n<ToolCallingInstructions>\n" + Lorem(160) + "\n</ToolCallingInstructions>";
         string[] names = ["execute_in_terminal", "read_file", "apply_patch", "search_files", "search_file_content", "web_search", "web_extract", "run_subagent", "view_image",
-            "manage_todo", "query_visual", "mod__describe_context", "mcp__github__create_issue", "mcp__github__list_pulls"];
+            "manage_todo", "query_visual", "mod__describe_context", "mcp__search_issues", "mcp__list_pulls", "mcp__search_docs"];
         var tools = names.Select((n, i) => new ToolSchema(n, "Tool " + n + ". " + Lorem(18 + i * 7),
             "{\"type\":\"object\",\"properties\":{" + string.Join(',', Enumerable.Range(0, 2 + i % 5).Select(k => $"\"arg{k}\":{{\"type\":\"string\",\"description\":\"{Lorem(8)}\"}}")) + "}}")).ToArray();
         return new(PrefixSource.Observed, system, tools, Model: Model, ContextLimit: 200_000);
@@ -111,6 +111,17 @@ internal static class Scenario
                     _ => Call("execute_in_terminal", "builtin.terminal", new() { ["description"] = Tr.Of("查看改动", "Review changes"), ["command"] = commands[1] }, Lorem(160), seconds)
                 };
                 var span = new AssistantChatMessageFunctionCallSpan(call) { CreatedAt = clock };
+                if (s == 0 && turn is 0 or 2 or 4)
+                {
+                    var server = turn == 2 ? "Docs" : "GitHub";
+                    var plugin = turn == 2 ? "mcp.12345678-1111-7000-8000-000000000001" : "mcp.12345678-1111-7000-8000-000000000002";
+                    var tool = turn switch { 0 => "search_issues", 2 => "search_docs", _ => "list_pulls" };
+                    var remote = Call("mcp__" + tool, plugin, new(), "Sample results", 0.25);
+                    remote.HeaderKey = new AggregateDynamicLocaleKey([new DirectLocaleKey(server), new DirectLocaleKey(tool)], " / ");
+                    span.Add(remote);
+                }
+                if (s == 1 && turn == 1)
+                    span.Add(Call("read_file", "builtin.file_system", new() { ["path"] = "/Users/demo/.agents/skills/code-review/SKILL.md" }, "Review guide", 0.15));
                 clock = clock.AddSeconds(0.4 + seconds); span.FinishedAt = clock;
                 assistant.AddSpan(span);
             }

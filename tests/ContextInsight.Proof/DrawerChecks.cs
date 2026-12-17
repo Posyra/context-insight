@@ -240,5 +240,27 @@ internal static class DrawerChecks
             await Settle(12);
         }
         else check(false, "visible hosted turn summary");
+
+        var inspector = chat.GetVisualDescendants().OfType<Border>().Single(c => AutomationProperties.GetAutomationId(c) == "ContextInsight.Sidebar");
+        Border Tab(string zh, string en) => inspector.GetVisualDescendants().OfType<Border>().Single(c => c.Focusable &&
+            (AutomationProperties.GetName(c) == zh || AutomationProperties.GetName(c) == en));
+        IEnumerable<Border> Find(string id) => inspector.GetVisualDescendants().OfType<Border>()
+            .Where(c => AutomationProperties.GetAutomationId(c) == "ContextInsight." + id);
+        Click(Tab("活动", "Activity"));
+        await Settle(12);
+        Click(Tab("引用", "References"));
+        await Settle(12);
+        Click(Find("McpGroup").First());
+        await Settle(12);
+        check(Find("SkillGroup").Count() == 2 && Find("McpGroup").Count() == 2 && Find("ReferenceLocate").Count() == 2,
+            "pointer navigation in the packaged chat drawer opens the selected branch's reference history");
+        Render($"chat-references-{language}");
+        Click(Find("ReferenceLocate").Last());
+        await Settle(12);
+        check(inspector.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&
+            (t.Text?.StartsWith("第 1 轮  第 1/", StringComparison.Ordinal) == true || t.Text?.StartsWith("Turn 1, step 1/", StringComparison.Ordinal) == true)),
+            "the oldest MCP call opens its pre-compaction timeline step in the mounted drawer");
+        Click(Tab("概览", "Overview"));
+        await Settle(12);
     }
 }

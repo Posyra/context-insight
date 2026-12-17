@@ -10,16 +10,17 @@ using static Posyra.ContextInsight.Ui.Kit;
 
 namespace Posyra.ContextInsight.Views;
 
-/// <summary>What the agent did: events, files, commands, tools and web access, each with its own filters.</summary>
+/// <summary>What the agent did: events, files, commands, tools, web access and references.</summary>
 internal sealed class ActivityPage : IPage
 {
-    private static readonly string[] Keys = ["events", "files", "commands", "tools", "web"];
+    private static readonly string[] Keys = ["events", "files", "commands", "tools", "web", "references"];
     private readonly SessionEngine _engine;
     private readonly Segmented _tabs;
     private readonly int[] _visible;
     private readonly PageHost _host = new();
-    private readonly Border[] _sections = [new(), new(), new(), new(), new()];
-    private readonly object?[] _keys = new object?[5], _data = new object?[5];
+    private readonly Border[] _sections = [.. Keys.Select(_ => new Border())];
+    private readonly object?[] _keys = new object?[Keys.Length], _data = new object?[Keys.Length];
+    private ReferenceSection? _references;
     private SessionAnalysis _a = SessionAnalysis.Empty(Guid.Empty);
     private int _fileFilter, _fileSort, _commandFilter, _commandSort, _toolSort;
     private string? _fileQuery, _commandQuery, _program;
@@ -31,9 +32,9 @@ internal sealed class ActivityPage : IPage
     {
         _engine = engine;
         _fileSort = Math.Clamp(engine.Settings.FileSort, 0, 3);
-        _visible = engine.Settings.ShowTools ? [0, 1, 2, 3, 4] : [0, 1, 2, 4];
-        string[] labels = [Tr.Of("事件", "Events"), Tr.Of("文件", "Files"), Tr.Of("命令", "Commands"), Tr.Of("工具", "Tools"), Tr.Of("网络", "Web")];
-        TablerIconKind[] icons = [TablerIconKind.Bolt, TablerIconKind.Files, TablerIconKind.Terminal2, TablerIconKind.Tool, TablerIconKind.World];
+        _visible = [.. Enumerable.Range(0, Keys.Length).Where(i => Keys[i] != "tools" || engine.Settings.ShowTools)];
+        string[] labels = [Tr.Of("事件", "Events"), Tr.Of("文件", "Files"), Tr.Of("命令", "Commands"), Tr.Of("工具", "Tools"), Tr.Of("网络", "Web"), Tr.Of("引用", "References")];
+        TablerIconKind[] icons = [TablerIconKind.Bolt, TablerIconKind.Files, TablerIconKind.Terminal2, TablerIconKind.Tool, TablerIconKind.World, TablerIconKind.Link];
         _tabs = new Segmented([.. _visible.Select(i => labels[i])], 0, [.. _visible.Select(i => icons[i])], true);
         _tabs.Changed += i => { _host.Show(_sections[_visible[i]], 1); Render(); };
         _host.Show(_sections[0], 0);
@@ -53,6 +54,7 @@ internal sealed class ActivityPage : IPage
         if (_a.ChatId != snapshot.Analysis.ChatId)
         {
             _fileQuery = _commandQuery = _program = null;
+            _references = null;
             _fileFilter = _commandFilter = 0;
             Array.Clear(_keys);
             Array.Clear(_data);
@@ -65,6 +67,12 @@ internal sealed class ActivityPage : IPage
     private void Render()
     {
         var i = _visible[_tabs.Selected];
+        if (Keys[i] == "references")
+        {
+            _references ??= new ReferenceSection(_engine);
+            _sections[i].Child = _references.Render(_a);
+            return;
+        }
         object key = i switch
         {
             0 => _a.Events, 1 => (_a.Files, _fileFilter, _fileSort, _fileQuery), 2 => (_a.Commands, _commandFilter, _commandSort, _commandQuery, _program),

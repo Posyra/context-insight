@@ -122,6 +122,7 @@ try
         ReadabilityChecks.Run(Check);
         TimelineChecks.Run(output, Check);
         await ActivityPageChecks.RunAsync(host, snapshot, output, Check);
+        await ReferencePageChecks.RunAsync(host, snapshot, output, Check);
         await RequestLedgerChecks.RunAsync(snapshot, output, Check);
         var settings = new InsightSettings();
         var brand = Kit.Row(16, Brand.Mark(124), Brand.Mark(42), Brand.Mark(32), Brand.Mark(20), Brand.Mark(15));

@@ -110,7 +110,7 @@ internal sealed class RingView : LiveSurface
             _recent.TipOf = i => { var step = a.Steps[first + i]; return $"{Shared.StepName(a, step.Index)}\nΔ {Fmt.Signed(step.InputDelta.Total, false)} → ≈{Fmt.Exact(step.InputMix.Total)}"; };
             _recent.Set([.. a.Steps.Skip(first).Select(x => new TimelineBar(string.Empty, x.InputDelta, null, [], x.Turn))], true);
         }
-        var countKey = (a.ChatId, a.ToolCalls, a.Commands.Length, a.Files.Length, a.SkillLoads, a.Agents.Length, a.Events.Length, settings.ShowTools, settings.ShowActivity, settings.ShowSidebar, settings.ShowFleet);
+        var countKey = (a.ChatId, a.ToolCalls, a.Commands.Length, a.Files.Length, a.References.SkillCount, a.References.ServerCount, a.Agents.Length, a.Events.Length, settings.ShowTools, settings.ShowActivity, settings.ShowSidebar, settings.ShowFleet);
         if (countKey.Equals(_countKey)) return;
         _countKey = countKey;
         var chips = Wrap(5);
@@ -122,7 +122,10 @@ internal sealed class RingView : LiveSurface
         if (settings.ShowTools) Add(Tr.Of($"工具 {a.ToolCalls}", $"{a.ToolCalls} tools"), Palette.Amber, TablerIconKind.Tool, "activity:tools");
         Add(Tr.Of($"命令 {a.Commands.Length}", $"{a.Commands.Length} commands"), Palette.Slate, TablerIconKind.Terminal2, "activity:commands");
         Add(Tr.Of($"文件 {a.Files.Length}", $"{a.Files.Length} files"), Palette.Green, TablerIconKind.Files, "activity:files");
-        if (a.SkillLoads > 0) Add(Tr.Of($"技能 {a.SkillLoads}", $"{a.SkillLoads} skills"), Palette.Orange, TablerIconKind.Book2, "activity:events");
+        if (a.References.SkillCount is > 0 and var skills)
+            Add(Tr.Of($"技能 {skills}", skills == 1 ? "1 skill" : $"{skills} skills"), Palette.Violet, TablerIconKind.Book2, "activity:references");
+        if (settings.ShowTools && a.References.ServerCount is > 0 and var servers)
+            Add($"MCP {servers}", Palette.Teal, TablerIconKind.Mcp, "activity:references");
         if (settings.ShowFleet && a.Agents.Length > 0) Add(Tr.Of($"子代理 {a.Agents.Length}", $"{a.Agents.Length} subagents"), Palette.Indigo, TablerIconKind.Robot, "fleet");
         if (a.Events.Length > 0) Add(Tr.Of($"事件 {a.Events.Length}", $"{a.Events.Length} events"), Palette.Red, TablerIconKind.Bolt, "activity:events");
         _counts.Child = chips;
