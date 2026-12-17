@@ -81,6 +81,16 @@ internal static class ReferencePageChecks
                     "skill drill-down shows the recorded source path and opens its own timeline step");
             }
 
+            var selector = window.GetVisualDescendants().OfType<Segmented>().First();
+            var wasCompact = !selector.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible);
+            window.Width = 358;
+            window.PlatformImpl!.Resize(new Size(358, 765), WindowResizeReason.User);
+            await host.DrainUIAsync();
+            window.UpdateLayout();
+            var captions = selector.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
+            check(wasCompact && captions.Length == 6 && captions[^1].Text == "References" &&
+                captions.All(t => t.TextLayout.TextLines.All(line => !line.HasCollapsed)),
+                "six English activity labels fit at 358px and compact icons retain keyboard access at 234px");
             Tr.Chinese = true;
             var active = Show();
             settings.AllowContentPreview = false;

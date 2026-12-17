@@ -303,7 +303,8 @@ internal sealed class Segmented : Border
     public int Selected { get; private set; }
     public event Action<int>? Changed;
 
-    public Segmented(IReadOnlyList<string> labels, int selected = 0, IReadOnlyList<TablerIconKind>? icons = null, bool stretch = false, double fontSize = 11.5)
+    public Segmented(IReadOnlyList<string> labels, int selected = 0, IReadOnlyList<TablerIconKind>? icons = null, bool stretch = false,
+        double fontSize = 11.5, bool fitLabels = false)
     {
         ArgumentOutOfRangeException.ThrowIfZero(labels.Count);
         Selected = Math.Clamp(selected, 0, labels.Count - 1);
@@ -315,11 +316,20 @@ internal sealed class Segmented : Border
         layer.Children.Add(_pill); layer.Children.Add(_grid);
         Child = layer;
         var minWidth = labels.Max(s => s.Sum(c => c < 128 ? 0.6 : 1d)) * fontSize + 7;
+        var widths = fitLabels && stretch && icons?.Count == labels.Count ? new double[labels.Count] : null;
+        var minimum = widths is null ? labels.Count * minWidth : 0;
         for (var i = 0; i < labels.Count; i++)
         {
             var index = i;
             _grid.ColumnDefinitions.Add(new ColumnDefinition(stretch ? GridLength.Star : GridLength.Auto));
             var label = Kit.Text(labels[i], fontSize, K.Ink, FontWeight.Medium);
+            if (widths is not null)
+            {
+                // Give long captions room before falling back to the equal-width icon strip.
+                label.Measure(Size.Infinity);
+                widths[i] = Math.Max(32, Math.Ceiling(label.DesiredSize.Width) + 12);
+                minimum += widths[i];
+            }
             Control content = label;
             if (icons is not null && i < icons.Count)
             {
@@ -328,7 +338,9 @@ internal sealed class Segmented : Border
                 content = new Panel { Children = { glyph, label }, MinHeight = 16 };
                 _grid.SizeChanged += (_, e) =>
                 {
-                    var compact = stretch && e.NewSize.Width < labels.Count * minWidth;
+                    var compact = stretch && e.NewSize.Width < minimum;
+                    if (widths is not null)
+                        _grid.ColumnDefinitions[index].Width = compact ? GridLength.Star : new GridLength(widths[index], GridUnitType.Star);
                     glyph.IsVisible = compact;
                     label.IsVisible = !compact;
                     content.Tip(compact ? labels[index] : null);

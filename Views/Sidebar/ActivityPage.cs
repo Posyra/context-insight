@@ -35,7 +35,7 @@ internal sealed class ActivityPage : IPage
         _visible = [.. Enumerable.Range(0, Keys.Length).Where(i => Keys[i] != "tools" || engine.Settings.ShowTools)];
         string[] labels = [Tr.Of("事件", "Events"), Tr.Of("文件", "Files"), Tr.Of("命令", "Commands"), Tr.Of("工具", "Tools"), Tr.Of("网络", "Web"), Tr.Of("引用", "References")];
         TablerIconKind[] icons = [TablerIconKind.Bolt, TablerIconKind.Files, TablerIconKind.Terminal2, TablerIconKind.Tool, TablerIconKind.World, TablerIconKind.Link];
-        _tabs = new Segmented([.. _visible.Select(i => labels[i])], 0, [.. _visible.Select(i => icons[i])], true);
+        _tabs = new Segmented([.. _visible.Select(i => labels[i])], 0, [.. _visible.Select(i => icons[i])], stretch: true, fitLabels: true);
         _tabs.Changed += i => { _host.Show(_sections[_visible[i]], 1); Render(); };
         _host.Show(_sections[0], 0);
         Root = Col(10, _tabs, _host);
