@@ -169,12 +169,13 @@ internal sealed record SessionAnalysis(Guid ChatId, string Title, DateTimeOffset
     ImmutableArray<ContextItem> Items, ImmutableArray<StepInfo> Steps, ImmutableArray<TurnInfo> Turns,
     ImmutableArray<ContextEvent> Events, ImmutableArray<FileActivity> Files, ImmutableArray<CommandRun> Commands,
     ImmutableArray<WebAccess> Web, ImmutableArray<ToolStat> Tools, ImmutableArray<AgentInfo> Agents,
-    Mix Current, TimingMix Timing, PrefixInfo Prefix, AnalysisCoverage Coverage, int SkillLoads)
+    Mix Current, TimingMix Timing, PrefixInfo Prefix, AnalysisCoverage Coverage, ActivityReferences References)
 {
+    public int SkillLoads => References.SkillLoads;
     public Mix Billed { get; init; }
     public ImmutableArray<Guid> ChildIds => [.. Agents.Select(a => a.ChatId).Where(id => id != ChatId && id != Guid.Empty).Distinct().Order()];
     public static SessionAnalysis Empty(Guid id) => new(id, string.Empty, DateTimeOffset.UtcNow, -1, [], [], [], [], [], [], [], [], [],
-        Mix.Zero, TimingMix.Empty, PrefixInfo.None, new(0, 0, 0, 0, false), 0);
+        Mix.Zero, TimingMix.Empty, PrefixInfo.None, new(0, 0, 0, 0, false), ActivityReferences.Empty);
     /// <summary>The virtual request index that represents the next prompt.</summary>
     public int Head => Steps.Length;
     public IEnumerable<ContextItem> ItemsAt(int request) => Items.Where(i => i.PresentAt(request));

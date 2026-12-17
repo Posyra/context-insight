@@ -102,6 +102,7 @@ try
         UsageChecks.Run(raw, Check);
         CalibrationChecks.Run(raw, Check);
         ActivityIndexChecks.Run(raw, Check);
+        ReferenceChecks.Run(counter, Check);
         SessionProjectionChecks.Run(raw, Check);
         DashboardFixture.Check(profile, Check);
         var analysis = Scenario.WithActuals(raw);

@@ -77,6 +77,17 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         catch (ObjectDisposedException) { return "{}"; }
     }
 
+    /// <summary>Copy display names on the UI thread for older calls without a saved server title.</summary>
+    public IReadOnlyDictionary<string, string>? CaptureMcpNames()
+    {
+        if (_plugins is null) return null;
+        Dictionary<string, string>? names = null;
+        foreach (var plugin in _plugins.McpPlugins)
+            if (plugin.TransportConfiguration?.Name is { } name && !string.IsNullOrWhiteSpace(name))
+                (names ??= new(StringComparer.Ordinal))[plugin.Key] = name;
+        return names;
+    }
+
     /// <summary>Capture host-owned collections on the caller's thread. No file I/O occurs here.</summary>
     public PrefixContent Capture(ChatContext context, CustomAssistant? assistant, IToolRulesets? globalRules, int contextLimit)
     {

@@ -16,6 +16,7 @@ internal sealed record PrefixContent(PrefixSource Source, string? SystemPrompt, 
     int MaxContextRounds = -1, int ContextLimit = 0, int SkillTokens = 0, RequestFormat? Format = null)
 {
     public static readonly PrefixContent None = new(PrefixSource.Unavailable, null, []);
+    public IReadOnlyDictionary<string, string>? McpServerNames { get; init; }
     public IReadOnlyDictionary<Guid, string>? RenderedStrategies { get; init; }
     public IReadOnlyList<string> Reminders { get; init; } = [];
     public Guid? TemplateId { get; init; }
@@ -79,13 +80,14 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         private readonly List<TurnInfo> _turns = [];
         private readonly List<ContextEvent> _events = [];
         private readonly Dictionary<string, List<FileOp>> _files = new(StringComparer.Ordinal);
+        private readonly ReferenceCollector _references = new();
         private readonly List<CommandRun> _commands = [];
         private readonly List<WebAccess> _web = [];
         private readonly Dictionary<string, ToolStat> _tools = new(StringComparer.Ordinal);
         private readonly List<AgentInfo> _agents = [];
         private Mix _cur = Mix.Zero, _pending = Mix.Zero;
         private OpenStep? _open;
-        private int _request, _turn = -1, _unloaded, _unmeasured, _images, _skillLoads;
+        private int _request, _turn = -1, _unloaded, _unmeasured, _images;
         private double _waiting, _thinking, _answering, _toolArgs, _toolRuns, _other;
 
         public SessionAnalysis Execute(ChatData data, PrefixContent prefix, int depth)
@@ -198,12 +200,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         internal static string ToolSource(string name)
         {
-            if (name.StartsWith("mcp__", StringComparison.Ordinal))
-            {
-                var rest = name.AsSpan(5);
-                var cut = rest.IndexOf("__");
-                return "mcp:" + (cut > 0 ? rest[..cut].ToString() : rest.ToString());
-            }
+            if (name.StartsWith(McpChatPluginSnapshot.NamespacePrefix, StringComparison.Ordinal)) return "mcp";
             return name.StartsWith("mod__", StringComparison.Ordinal) ? "mod" : "builtin";
         }
 
@@ -528,7 +525,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 if (result is null && calls.Length == 1 && results.Length == 1 &&
                     (string.IsNullOrEmpty(call.Id) || string.IsNullOrEmpty(results[0].CallId)) &&
                     (results[0].FunctionName is null || results[0].FunctionName == name)) result = results[0];
-                var failed = group.ErrorMessageKey is not null && calls.Length == 1 || result?.Result is ToolContentResult { IsError: true };
+                var failed = group.ErrorMessageKey is not null && calls.Length == 1 ||
+                    result?.Result is ToolContentResult { IsError: true } or ChatFunctionResult { Value: ToolContentResult { IsError: true } };
                 bool? ok = result is null ? group.IsBusy ? null : false : !failed;
                 var brief = ToolBrief(name, args);
                 step.Calls += argTokens; step.Tools++;
@@ -539,8 +537,13 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
                 var resultTokens = 0;
                 var resultKey = $"{key}.r{c}";
-                var skill = ok == true && name == "read_file" && IsSkillPath(Arg(args, "path"));
-                var isReport = name == "run_subagent" && ok == true;
+                var plugin = string.IsNullOrWhiteSpace(call.PluginName) ? result?.PluginName : call.PluginName;
+                var mcp = ReferenceCollector.IsMcp(plugin, name);
+                var skillPath = !mcp && name == "read_file" && ok == true && result?.Result is not null &&
+                    plugin?.StartsWith("mod.", StringComparison.Ordinal) != true && !ReferenceCollector.WasSkipped(result)
+                    ? ReferenceCollector.SkillPath(Arg(args, "path"), blocks, calls.Length == 1) : null;
+                var skill = skillPath is not null;
+                var isReport = !mcp && name == "run_subagent" && ok == true;
                 if (result is not null)
                 {
                     var record = result;
@@ -577,9 +580,14 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 _tools[toolId] = stat with { Calls = stat.Calls + 1, Failures = stat.Failures + (ok == false ? 1 : 0), ResultTokens = stat.ResultTokens + resultTokens,
                     ArgTokens = stat.ArgTokens + argTokens, Seconds = stat.Seconds + share, Latest = group.CreatedAt > stat.Latest ? group.CreatedAt : stat.Latest };
 
+                if (mcp)
+                {
+                    if (!ReferenceCollector.WasSkipped(result)) _references.RecordMcp(plugin, name, group, step.Index, ok);
+                    continue;
+                }
                 ChatData? child = null;
                 if (name == "run_subagent" && subagentIndex < subagents.Length) child = subagents[subagentIndex++].ChatData;
-                Activity(name, args, group, blocks, step, ok, resultTokens, resultKey, skill, child, depth);
+                Activity(name, args, group, blocks, step, ok, resultTokens, resultKey, skillPath, child, depth);
             }
         }
 
@@ -642,9 +650,6 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             return Brief(text, 110);
         }
 
-        internal static bool IsSkillPath(string? path) => path is { Length: > 0 } &&
-            Path.GetFileName(path.Replace('\\', '/')).Equals("SKILL.md", StringComparison.OrdinalIgnoreCase);
-
         private Draft? AddCaption(PromptImage source, string key, Guid nodeId, DateTimeOffset at, int position, bool offloaded,
             List<Draft>? destination = null, Draft? replaces = null)
         {
@@ -696,7 +701,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         // ---- activity -------------------------------------------------------------------------------------
 
         private void Activity(string name, IReadOnlyDictionary<string, object?>? args, FunctionCallChatMessage group, ChatPluginDisplayBlock[] blocks,
-            OpenStep step, bool? ok, int resultTokens, string resultKey, bool skill, ChatData? child, int depth)
+            OpenStep step, bool? ok, int resultTokens, string resultKey, string? skillPath, ChatData? child, int depth)
         {
             var at = group.CreatedAt;
             void File(string? path, FileUse use, int added = 0, int removed = 0)
@@ -709,11 +714,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             {
                 case "read_file":
                     File(Arg(args, "path"), FileUse.Read);
-                    if (skill)
-                    {
-                        _skillLoads++;
-                        Event(EventKind.SkillLoad, at, SkillName(Arg(args, "path")!), Arg(args, "path"), resultTokens, null);
-                    }
+                    if (skillPath is not null) Event(EventKind.SkillLoad, at, SkillName(skillPath), skillPath, resultTokens, null);
                     break;
                 case "get_file_info": File(Arg(args, "path"), FileUse.Read); break;
                 case "view_image": foreach (var p in ArgList(args, "paths")) File(p, FileUse.Image); break;
@@ -770,9 +771,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
 
         private static string SkillName(string path)
         {
-            var dir = Path.GetFileName(Path.GetDirectoryName(path.Replace('\\', '/')) ?? string.Empty);
-            var file = Path.GetFileName(path.Replace('\\', '/'));
-            return file.Equals("SKILL.md", StringComparison.OrdinalIgnoreCase) && dir.Length > 0 ? dir : file;
+            var dir = Path.GetFileName(Path.GetDirectoryName(path) ?? string.Empty);
+            return dir.Length > 0 && dir is not ("." or "..") ? dir : Path.GetFileName(path);
         }
 
         private AgentInfo Subagent(ChatData child, string title, string prompt, OpenStep parent, bool? ok, int depth)
@@ -977,7 +977,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     ProtectedBlocks = items.Count(i => i.IsProtected && i.To == ContextItem.Open),
                     AttachmentPlaceholders = items.Count(i => i.Kind == ItemKind.AttachmentPlaceholder && i.To == ContextItem.Open),
                     OmittedReasoning = _omittedReasoning, OffloadedImages = _offloadedImages
-                }, _skillLoads);
+                }, _references.Build(_events, prefix.McpServerNames));
         }
     }
 }

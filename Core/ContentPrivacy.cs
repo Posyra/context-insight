@@ -9,6 +9,7 @@ internal static class ContentPrivacy
     public static SessionAnalysis CountsOnly(this SessionAnalysis source) => source with
     {
         Title = string.Empty,
+        References = source.References.CountsOnly(),
         Items = [.. source.Items.Select(item => item with
         {
             Title = item.Kind is ItemKind.ToolResult or ItemKind.ToolCall or ItemKind.ToolSchema ? item.Title : Tr.Name(item.Cat),

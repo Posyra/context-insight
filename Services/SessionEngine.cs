@@ -165,6 +165,7 @@ internal sealed class SessionEngine
     {
         if (e.PropertyName is nameof(InsightSettings.SavePrefixCounts) or nameof(InsightSettings.EstimateImages)
             or nameof(InsightSettings.ShowSkillRanking) or nameof(InsightSettings.ShowProgramRanking) or nameof(InsightSettings.AllowContentPreview)
+            or nameof(InsightSettings.ShowTools)
             or nameof(InsightSettings.ShowRankings) or nameof(InsightSettings.ShowDashboard) or nameof(InsightSettings.ShowContextComposition))
             Interlocked.Exchange(ref _dirty, 1);
         if (e.PropertyName == nameof(InsightSettings.RefreshSeconds)) _nextRead = default;
@@ -309,13 +310,14 @@ internal sealed class SessionEngine
             var token = _stop.Token;
             var saveCounts = Settings.SavePrefixCounts;
             var estimateImages = Settings.EstimateImages;
+            var mcpNames = Settings.AllowContentPreview && Settings.ShowTools ? _prefix.CaptureMcpNames() : null;
             _analysisGeneration = _generation;
             var scope = ActivityIndex.Scope.From(Settings);
             var temporary = data.Metadata.IsTemporary;
             _analysis = Task.Run(async () =>
             {
                 var prefix = await _prefix.ResolveAsync(root, captured, saveCounts, token).ConfigureAwait(false);
-                var result = _analyzer.Analyze(data, prefix with { EstimateImages = estimateImages }, token);
+                var result = _analyzer.Analyze(data, prefix with { EstimateImages = estimateImages, McpServerNames = mcpNames }, token);
                 if (saveCounts && Settings.SavePrefixCounts) _prefix.Remember(data, result.Prefix);
                 return new AnalysisBatch(result, ActivityIndex.Prepare(result, temporary, scope));
             }, token);
