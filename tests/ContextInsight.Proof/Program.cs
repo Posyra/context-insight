@@ -32,6 +32,7 @@ try
 {
     await ModTestHost.RunAsync(async host =>
     {
+        Check(host.Mods.IsAvailable("everywhere.api"), "the SDK stages and activates the bundled Everywhere API");
         if (args.Contains("--replay"))
         {
             await Task.Run(() => ReplayChecks.RunAsync(host.Services, Check));
@@ -471,7 +472,7 @@ try
                 "legacy settings are retained, bounds normalized and new defaults persisted after reactivation");
             chat.Close();
         }
-    }, new ModTestHostOptions { IsOnlyDevMods = true, ShouldAutoLoadStagedMods = false });
+    }, new ModTestHostOptions { IsOnlyDevMods = true });
 }
 catch (Exception error)
 {

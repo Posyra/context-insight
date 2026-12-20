@@ -1,16 +1,17 @@
-<Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.4">
+<Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.5">
   <Import Project="../../Everywhere.local.props" Condition="'$(EverywhereHost)' == '' And Exists('../../Everywhere.local.props')" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <EverywhereModRole>Test</EverywhereModRole>
-    <EverywhereHostVersion>[1.0.0-canary.20261214.40,2.0.0)</EverywhereHostVersion>
+    <EverywhereHostVersion>[1.0.0-canary.20261219.42,2.0.0)</EverywhereHostVersion>
     <EverywhereEnableI18N>false</EverywhereEnableI18N>
     <Nullable>enable</Nullable>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <RootNamespace>Posyra.ContextInsight.Proof</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Everywhere.Modding.Testing" Version="1.0.0-beta.4" GeneratePathProperty="true" ExcludeAssets="compile;runtime" />
+    <EverywhereModDependency Include="everywhere.api" />
+    <PackageReference Include="Everywhere.Modding.Testing" Version="1.0.0-beta.5" GeneratePathProperty="true" ExcludeAssets="compile;runtime" />
     <Reference Include="$(PkgEverywhere_Modding_Testing)/lib/net11.0/Everywhere.Modding.Testing.dll" />
     <ProjectReference Include="../../ContextInsight.csproj" />
   </ItemGroup>

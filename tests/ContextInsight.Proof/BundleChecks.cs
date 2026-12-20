@@ -1,5 +1,6 @@
 using Everywhere.Modding.Abstractions;
 using Everywhere.Modding.DevHost;
+using Everywhere.Modding.Testing;
 using Everywhere.ProcessIsolation.ModDevHost;
 using Everywhere.Views;
 using static Posyra.ContextInsight.Proof.PackageChecks;
@@ -25,9 +26,15 @@ internal static class BundleChecks
         var session = await service.LaunchAsync(new ModDevHostLaunchOptions
         {
             HostExecutablePath = executable, OnlyDevMods = true, IsHeadless = true,
-            StartupTimeout = TimeSpan.FromSeconds(50), DevModPaths = [upgrade ? previous! : zip]
+            StartupTimeout = TimeSpan.FromSeconds(50), DevModPaths =
+            [
+                .. HostAssemblyBootstrap.GetStagedModPathsFromAssembly(typeof(BundleChecks).Assembly),
+                upgrade ? previous! : zip
+            ]
         }, token);
         var status = await session.GetStatusAsync(token);
+        check(status.Mods.Any(m => m.Id == "everywhere.api" && m.State == ModState.Active),
+            "platform dev host activates the official API in isolation");
         check(status.IsReady && status.IsHeadless && status.Mods.Any(m => m.Id == ModId && m.State == ModState.Active),
             $"platform dev host activates the packaged plugin ({status.Mods.FirstOrDefault(m => m.Id == ModId)?.Version})");
         if (upgrade)

@@ -60,7 +60,7 @@ With [Chatlet 1.1 or later](https://github.com/Posyra/chatlet), click the live m
 
 ## Install and choose a home page
 
-Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261214.40` and `<2.0.0`.
+Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261219.42` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled.
 
 1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
 2. Open **Mods → … → Import package (.zip)** in Everywhere. Select the downloaded ZIP without unpacking it.
@@ -136,7 +136,7 @@ Configure individual cards, chat surfaces, timeline defaults, warning thresholds
 
 ## Build from source
 
-Builds use .NET 11 and `Everywhere.Modding.Sdk 1.0.0-beta.4`. CI generates a V2 repository index with the SDK’s `build-index` and checks it against the ZIP. The Linux build job attests the release archive. Windows and macOS verify the same file.
+Builds use .NET 11 and `Everywhere.Modding.Sdk 1.0.0-beta.5`. CI generates a V2 repository index with the SDK’s `build-index` and checks it against the ZIP. The Linux build job attests the release archive. Windows and macOS verify the same file.
 
 Copy `Everywhere.local.props.example` to `Everywhere.local.props`. Set `EverywhereHost` to the macOS application bundle or the folder containing `mod-host.json` on Windows or Linux. You can also pass it directly.
 

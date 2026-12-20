@@ -17,6 +17,12 @@ internal static class PackageChecks
         using var json = JsonDocument.Parse(source);
         var root = json.RootElement;
         var mod = root.GetProperty("entry");
+        var dependencies = mod.GetProperty("dependencies").EnumerateArray().ToArray();
+        var api = dependencies.Single(d => !d.GetProperty("isOptional").GetBoolean());
+        check(api.GetProperty("id").GetString() == "everywhere.api" &&
+            api.GetProperty("assemblies").EnumerateArray().Single().GetString() == "Everywhere.Mods.Api" &&
+            mod.GetProperty("hostVersion").GetString() == "[1.0.0-canary.20261219.42,2.0.0)",
+            "the package requires the built-in chat API and excludes pre-redesign hosts");
         check(root.GetProperty("id").GetString() == ModId && root.GetProperty("version").GetString() == version &&
             mod.GetProperty("$type").GetString() == "universal" && mod.GetProperty("framework").GetString() == "net11.0" &&
             files.Contains(root.GetProperty("icon").GetString()!) && files.Contains(root.GetProperty("license").GetProperty("file").GetString()!),

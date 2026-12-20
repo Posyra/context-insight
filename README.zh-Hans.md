@@ -60,7 +60,7 @@
 
 ## 安装和首页
 
-适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261214.40` 且 `<2.0.0`。
+适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261219.42` 且 `<2.0.0`。请启用随客户端提供的 `everywhere.api`（Everywhere 标准扩展 API）。
 
 1. 在 [Releases](https://github.com/Posyra/context-insight/releases/latest) 的 **Assets** 中下载 `posyra.context-insight-版本号.zip`。Windows、macOS 和 Linux 共用这一个文件。`.sha256` 用于[校验下载](docs/releasing.md#verify-a-download)，`Source code` 是源码。
 2. 在 Everywhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，直接选择下载的 ZIP，无需解压。
@@ -136,7 +136,7 @@
 
 ## 从源码构建
 
-构建使用 .NET 11 和 `Everywhere.Modding.Sdk 1.0.0-beta.4`。CI 用 SDK 的 `build-index` 生成并校验 V2 仓库索引。Linux 打包任务对发布 ZIP 签发 GitHub 构建溯源证明，Windows 和 macOS 验证同一份文件。
+构建使用 .NET 11 和 `Everywhere.Modding.Sdk 1.0.0-beta.5`。CI 用 SDK 的 `build-index` 生成并校验 V2 仓库索引。Linux 打包任务对发布 ZIP 签发 GitHub 构建溯源证明，Windows 和 macOS 验证同一份文件。
 
 复制 `Everywhere.local.props.example` 为 `Everywhere.local.props`，将 `EverywhereHost` 设为 macOS 应用包或 Windows、Linux 中包含 `mod-host.json` 的目录。也可直接指定路径。
 
