@@ -1,4 +1,5 @@
 using System.Reactive.Disposables;
+using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -6,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using Everywhere.Extensions;
 using Everywhere.I18N;
@@ -87,8 +89,27 @@ internal sealed class InsightWorkspace : IDisposable
     }
 
     private ChatRightSidebarTabDescriptor Descriptor() => new(TabId, _action.TitleKey, CreateView,
-        IconFactory: _ => Brand.Mark(16), KeepAliveWhenInactive: true,
+        IconFactory: _ => TabIcon(), KeepAliveWhenInactive: true,
         ShouldAutoOpenInExpanded: _engine.Settings.AutoOpenSidebar);
+
+    private static Control TabIcon()
+    {
+        var icon = Brand.Mark(16);
+        // The host scrolls multiple tabs horizontally. Limit only this tab to one viewport,
+        // allowing the native ellipsis to trim long translations before it clips the close button.
+        IDisposable? fit = null;
+        icon.AttachedToVisualTree += (_, _) =>
+        {
+            if (icon.FindAncestorOfType<Button>() is not { } button ||
+                button.FindAncestorOfType<ScrollViewer>() is not { } viewport ||
+                viewport.Content is not Panel tabs || button.Parent != tabs) return;
+            fit = button.Bind(Control.MaxWidthProperty, viewport.GetObservable(Control.BoundsProperty)
+                .Select(bounds => bounds.Width > 0 ? Math.Max(64, Math.Floor(bounds.Width)) : double.PositiveInfinity),
+                BindingPriority.Template);
+        };
+        icon.DetachedFromVisualTree += (_, _) => { fit?.Dispose(); fit = null; };
+        return icon;
+    }
 
     private ChatSurfaceViewLease CreateView(ChatSurfaceContext surface)
     {

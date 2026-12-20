@@ -176,6 +176,19 @@ internal static class DrawerChecks
             if (width == 400)
             {
                 Render($"chat-minimum-{language}");
+                // Also model a wide system button group or additional right-side actions even
+                // when the current desktop happens to have room for the entire localized title.
+                using (scroller.SetValue(Control.MaxWidthProperty, 105d, Avalonia.Data.BindingPriority.Animation))
+                {
+                    await Settle();
+                    var closeButton = TabButton()!.GetVisualDescendants().OfType<Button>().Single();
+                    var end = closeButton.TranslatePoint(new Point(closeButton.Bounds.Width, 0), scroller)!.Value.X;
+                    check(scroller.Bounds.Width <= 105 && scroller.Offset.X == 0 && end > 0 && end <= scroller.Bounds.Width &&
+                        TabButton()!.Bounds.Width <= scroller.Bounds.Width,
+                        $"the native title trims before the close button is clipped ({end:0} <= {scroller.Bounds.Width:0})");
+                }
+                await Settle();
+                CheckCompactTitle();
                 using (OpenCompanionTab())
                 {
                     await Settle(12);
