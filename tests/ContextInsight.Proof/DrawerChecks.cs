@@ -137,10 +137,14 @@ internal static class DrawerChecks
         check(chat.Morphology == ChatWindowMorphology.Compact && drawer.DisplayMode == DrawerDisplayMode.Overlay &&
             shell.Bounds.Width <= chat.ClientSize.Width && state.ChatWindowRightSidebarDrawerWidth == 409 && Showing(),
             $"Compact mode constrains the overlay ({shell.Bounds.Width}/{chat.ClientSize.Width})");
+        var toggle = chat.FindControl<ToggleButton>("HistoryButton")!;
+        var toggleEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
+        var tabStart = TabButton()!.TranslatePoint(default, chat)!.Value.X;
+        check(tabStart > toggleEnd, $"the overlay tab clears the native history toggle ({tabStart:0} > {toggleEnd:0})");
         Render($"chat-compact-{language}");
         drawer.SetCurrentValue(Drawer.IsOpenedProperty, false);
         await Settle(12);
-        check(!drawer.IsOpened && logo.IsChecked == false && drawer.DrawerWidth == 409 && drawer.SplitterSize == 1,
+        check(!drawer.IsOpened && logo.IsChecked == false && drawer.DrawerWidth == 409 && drawer.SplitterSize == 1 && tabs.Margin.Left == 0,
             "dismissing the overlay releases the width lock and native splitter");
         await Resize(originalSize.Width);
         check(!drawer.IsOpened && !history.IsOpened, "widening after an explicit close respects the host's session preference");

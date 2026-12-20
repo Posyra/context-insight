@@ -25,9 +25,11 @@ internal sealed class InsightWorkspace : IDisposable
     private readonly SessionEngine _engine;
     private readonly object _templateMarker = new();
     private readonly IChatRightSidebar _sidebar;
+    private readonly IChatUIRegistry _ui;
     private readonly ChatActionContribution _action;
     private readonly IDisposable _template, _extension;
-    private IDisposable? _tab, _width, _splitter;
+    private IDisposable? _tab, _width, _splitter, _inset;
+    private double _reserved;
     private Border? _content;
     private SidebarView? _view;
     private int _fixedWidth;
@@ -37,6 +39,7 @@ internal sealed class InsightWorkspace : IDisposable
     {
         _engine = engine;
         _sidebar = chat.RightSidebar;
+        _ui = chat.UI;
         var title = new DynamicLocaleKey(I18N.LocaleKey.ContextInsight_ChatTitle);
         _action = new ChatActionContribution
         {
@@ -67,6 +70,7 @@ internal sealed class InsightWorkspace : IDisposable
             _sidebar.ActiveTabChanged += TabChanged;
             _sidebar.TabClosed += Closed;
             _engine.Window.AddHandler(InputElement.KeyDownEvent, Shortcut, RoutingStrategies.Bubble);
+            _engine.Window.SizeChanged += OnSizeChanged;
             _engine.InspectStepRequested += Inspect;
             _engine.NavigateRequested += Navigate;
             _tab = _sidebar.OpenTab(Descriptor(), shouldActivate: false);
@@ -87,15 +91,18 @@ internal sealed class InsightWorkspace : IDisposable
     {
         var content = new Border { Name = "ContextInsightDrawer" };
         _content = content;
+        content.SizeChanged += OnSizeChanged;
         Rebuild();
         return new(content, Disposable.Create(() =>
         {
+            content.SizeChanged -= OnSizeChanged;
             content.Child = null;
             if (_content != content) return;
             _view?.Dispose();
             _view = null;
             _content = null;
             SetWidth(0);
+            Reserve(0);
         }));
     }
 
@@ -142,6 +149,38 @@ internal sealed class InsightWorkspace : IDisposable
         _action.IsChecked = visible;
         if (_content is not null) _content.IsVisible = visible;
         SetWidth(visible && _engine.Settings.LockSidebarWidth ? _engine.Settings.SidebarWidth : 0);
+        FitTabStrip();
+    }
+
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs args) => FitTabStrip();
+
+    private void FitTabStrip()
+    {
+        // In Compact mode the macOS history toggle sits beside the traffic lights, above
+        // the overlay. Reserve just the part that would obscure the start of the tab strip.
+        var window = _engine.Window;
+        var left = _ui.TryGetSlotControl(ChatSlotIds.BuiltInLeftSidebarToggle);
+        if (!_disposed && IsShowing && window.Morphology == ChatWindowMorphology.Compact &&
+            _content is { Bounds.Width: > 0 } content && left is { IsEffectivelyVisible: true } &&
+            left.TranslatePoint(new Point(left.Bounds.Width, 0), window) is { } end)
+        {
+            var available = window.ClientSize.Width - content.Bounds.Width;
+            Reserve(Math.Max(0, Math.Ceiling(end.X - available)));
+        }
+        else Reserve(0);
+    }
+
+    private void Reserve(double width)
+    {
+        if (_reserved == width) return;
+        _inset?.Dispose();
+        _inset = null;
+        _reserved = 0;
+        if (width <= 0 || _ui.TryGetZoneHost(ChatSlotIds.RightSidebarTabs) is not { } tabs) return;
+        var margin = tabs.Margin;
+        _inset = tabs.SetValue(Control.MarginProperty, new Thickness(margin.Left + width, margin.Top,
+            margin.Right, margin.Bottom), BindingPriority.Animation);
+        _reserved = width;
     }
 
     private void SetWidth(int width)
@@ -206,6 +245,8 @@ internal sealed class InsightWorkspace : IDisposable
         if (_disposed) return;
         _disposed = true;
         _engine.Window.RemoveHandler(InputElement.KeyDownEvent, Shortcut);
+        _engine.Window.SizeChanged -= OnSizeChanged;
+        Reserve(0);
         _engine.InspectStepRequested -= Inspect;
         _engine.NavigateRequested -= Navigate;
         _sidebar.IsOpenedChanged -= OpenedChanged;
