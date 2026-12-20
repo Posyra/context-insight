@@ -177,8 +177,10 @@ internal sealed class InsightWorkspace : IDisposable
         _inset = null;
         _reserved = 0;
         if (width <= 0 || _ui.TryGetZoneHost(ChatSlotIds.RightSidebarTabs) is not { } tabs) return;
-        var margin = tabs.Margin;
-        _inset = tabs.SetValue(Control.MarginProperty, new Thickness(margin.Left + width, margin.Top,
+        // Inset the viewport, since a margin on its content scrolls out of sight with the tabs.
+        Control strip = tabs.Parent is ScrollViewer scroll && scroll.Content == tabs ? scroll : tabs;
+        var margin = strip.Margin;
+        _inset = strip.SetValue(Control.MarginProperty, new Thickness(margin.Left + width, margin.Top,
             margin.Right, margin.Bottom), BindingPriority.Animation);
         _reserved = width;
     }

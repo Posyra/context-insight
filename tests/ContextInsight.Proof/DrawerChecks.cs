@@ -138,14 +138,50 @@ internal static class DrawerChecks
             shell.Bounds.Width <= chat.ClientSize.Width && state.ChatWindowRightSidebarDrawerWidth == 409 && Showing(),
             $"Compact mode constrains the overlay ({shell.Bounds.Width}/{chat.ClientSize.Width})");
         var toggle = chat.FindControl<ToggleButton>("HistoryButton")!;
-        var toggleEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
-        var tabStart = TabButton()!.TranslatePoint(default, chat)!.Value.X;
-        check(tabStart > toggleEnd, $"the overlay tab clears the native history toggle ({tabStart:0} > {toggleEnd:0})");
+        var scroller = chat.FindControl<ScrollViewer>("RightSidebarTabsScrollViewer")!;
+        var rightToggle = chat.FindControl<ToggleButton>("RightSidebarToggleButton")!;
+        void CheckCompactTitle()
+        {
+            var toggleEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
+            var tabStart = TabButton()!.TranslatePoint(default, chat)!.Value.X;
+            var tabEnd = TabButton()!.TranslatePoint(new Point(TabButton()!.Bounds.Width, 0), chat)!.Value.X;
+            var addStart = plus.TranslatePoint(default, chat)!.Value.X;
+            check(Showing() && tabStart > toggleEnd && tabEnd <= addStart + .5,
+                $"at {chat.ClientSize.Width:0} the visible tab clears history and + ({toggleEnd:0} < {tabStart:0}–{tabEnd:0} <= {addStart:0})");
+        }
+        CheckCompactTitle();
         Render($"chat-compact-{language}");
-        drawer.SetCurrentValue(Drawer.IsOpenedProperty, false);
-        await Settle(12);
-        check(!drawer.IsOpened && logo.IsChecked == false && drawer.DrawerWidth == 409 && drawer.SplitterSize == 1 && tabs.Margin.Left == 0,
-            "dismissing the overlay releases the width lock and native splitter");
+        foreach (var width in new[] { 400, 412, 500, 568, 640, 468 })
+        {
+            await Resize(width);
+            CheckCompactTitle();
+            if (width == 400)
+            {
+                Render($"chat-minimum-{language}");
+                // Exercise a crowded strip, including wheel scrolling past the first tab.
+                var other = new Border { Width = 512, Height = 24 };
+                tabs.Children.Add(other);
+                await Settle();
+                scroller.Offset = new Vector(65, 0);
+                await Settle();
+                var clipStart = scroller.TranslatePoint(default, chat)!.Value.X;
+                var buttonEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
+                check(scroller.Offset.X > 0 && clipStart > buttonEnd,
+                    $"the scrolling viewport clears the history icon at offset {scroller.Offset.X:0} ({clipStart:0} > {buttonEnd:0})");
+                scroller.Offset = default;
+                tabs.Children.Remove(other);
+                await Settle();
+            }
+            Click(rightToggle);
+            await Settle(12);
+            check(!drawer.IsOpened && logo.IsChecked == false && drawer.DrawerWidth == 409 && drawer.SplitterSize == 1 &&
+                tabs.Margin.Left == 0 && scroller.Margin.Left == 0,
+                $"dismissing the overlay at {width} releases the width, splitter and tab inset");
+            if (width == 468) break;
+            Click(rightToggle);
+            await Settle(12);
+            CheckCompactTitle();
+        }
         await Resize(originalSize.Width);
         check(!drawer.IsOpened && !history.IsOpened, "widening after an explicit close respects the host's session preference");
         Click(logo);
