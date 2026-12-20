@@ -12,6 +12,7 @@ def scenes():
         yield f'home-dark-{language}', f'examples/home-dark{tag}'
         yield f'home-compact-{language}', f'examples/home-compact{tag}'
         yield 'chat-expanded-en' if language == 'en' else 'chat-expanded', f'images/chat{tag}'
+        yield f'chat-compact-{language}', f'examples/chat-compact{tag}'
         for pane in ('history', 'insights'):
             yield f'shared-{pane}-{language}', f'examples/shared-{pane}{tag}'
         for name in ('requests', 'activity'):

@@ -46,7 +46,7 @@ internal sealed partial class DashboardPage
             if (_settings.ShowFooters) Tip(TablerIconKind.ChartBar, Palette.Blue, Tr.Of("追踪每轮变化", "Follow a turn"),
                 Tr.Of("展开回复下方的统计，查看这一轮的输入与输出。", "Expand the summary below a reply to see input and output for the turn."));
             if (_settings.ShowSidebar && _settings.ShowBrowser) Tip(TablerIconKind.ListDetails, Palette.Violet, Tr.Of("比较上下文", "Compare prompts"),
-                Tr.Of("点击左上角彩环头像，在浏览页查看新增和移除的内容。", "Open the inspector at the top left. Use the browser to compare added and removed items."));
+                Tr.Of("点击标题栏的彩环头像，在右侧「浏览」页查看增减。", "Select the title bar portrait and open Browse on the right to compare added and removed items."));
         }
         var layout = Col(17, intro, steps.Children.Count > 0 ? steps : null);
         return new Border

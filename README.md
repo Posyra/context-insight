@@ -50,17 +50,17 @@ Every screenshot comes from the isolated test host. Conversations, usage, prices
 
 ## Check usage without leaving the bubble
 
-With [Chatlet 1.1 or later](https://github.com/Posyra/chatlet), click the live meter at the lower right of the composer. Explore the same six views as the sidebar, then choose **Back to chat** to resume your draft. The bubble follows your tab and preview settings.
+With [Chatlet 1.2 or later](https://github.com/Posyra/chatlet), click the live meter at the lower right of the composer. Explore the same six views as the sidebar, then choose **Back to chat** to resume your draft. The bubble follows your tab and preview settings.
 
 [![A local estimate broken down by source in Chatlet](docs/examples/chatlet.png)](docs/examples/chatlet.png)
 
 - Enable local commands to jump to `/context timeline`, `/context browse`, `/context activity`, `/context agents` or `/context health`. Check that the command is recognized before submitting. It requires a plain draft with no attachment or strategy.
-- With [Framelet 1.4 or later](https://github.com/Posyra/framelet), click the pin in the inspector to keep a snapshot of usage, capacity and the source of the reading. The pin omits chat titles and text and leaves the clipboard alone.
+- With [Framelet 1.5 or later](https://github.com/Posyra/framelet), click the pin in the inspector to keep a snapshot of usage, capacity and the source of the reading. The pin omits chat titles and text and leaves the clipboard alone.
 - Turn off **Show insights in Chatlet** to remove the meter. Turning off the sidebar also removes this entry. Both companion mods are optional.
 
 ## Install and choose a home page
 
-Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261219.42` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled.
+Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261219.42` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere.
 
 1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
 2. Open **Mods → … → Import package (.zip)** in Everywhere. Select the downloaded ZIP without unpacking it.
@@ -88,7 +88,7 @@ To keep your preferences and token counts, rename the previous folder under `mod
 - **Inspect a turn.** Expand the row below a reply and select a growth bar. Use the arrow keys on the timeline to move between requests and `⌘` or `Ctrl` plus the scroll wheel to zoom. Switch to turns to see the effect of compaction.
 - **Compare prompts.** In the browser, group items by category, follow their send order or sort by size. Use **Diff** to compare the previous step or turn. Check file, command and tool activity, then inspect individual subagents and their reports.
 
-The ring-shaped face at the top left of the chat opens the inspector. Select History to switch panes, or press the active button again to close the drawer. The composer ring opens a quick view of occupancy, the compaction threshold and recent growth. Voice input and the original send controls stay in place.
+Select the portrait on the chat title bar to open or collapse Context Insight on the right. It starts pinned. You can unpin or restore it from the Everywhere extensions menu. The composer ring opens a quick view of occupancy, the compaction threshold and recent growth. Voice input and the original send controls stay in place.
 
 ### Which skills and MCP servers did this chat use?
 
@@ -98,11 +98,11 @@ Open **Activity → References** or select a skill or MCP badge in the composer 
 - **MCP servers** are grouped by their recorded identifiers. A short ID distinguishes servers with the same name. Older calls without a server ID appear under **Server not recorded** and do not increase the server count.
 - Turning off **Show chat titles and content previews** leaves only counts here. Turning off **Tool statistics** hides the MCP card.
 
-### One sidebar for both tabs
+### History on the left, insights on the right
 
-Drag the divider in a wide chat. [History](docs/examples/shared-history.png) and [Insights](docs/examples/shared-insights.png) keep that width as you switch. A small window temporarily limits the panel to the space available. Widen it again to restore your previous layout.
+In a wide chat, keep [both sides open](docs/examples/shared-history.png) or [just the inspector](docs/examples/shared-insights.png). Drag each divider independently. Collapsing the inspector preserves the current page. If you close the tab, use `+` in the right sidebar or select the portrait to reopen it. In a [narrow window](docs/examples/chat-compact.png) the inspector floats above the chat and leaves the History button accessible.
 
-For a specific size, go to **Mods → Context Insight → Settings** and turn on **Lock the width of both sidebar tabs**. Choose 280–560 logical pixels. Turn the lock off to restore the divider position saved by Everywhere.
+Under **Mods → Context Insight → Settings**, you can disable automatic opening in Expanded mode or turn on **Lock the width of the Context Insight tab**. Choose 280–560 logical pixels. Switching tabs, collapsing the inspector or turning off the lock restores the right divider position saved by Everywhere.
 
 ### Optional local shortcuts
 

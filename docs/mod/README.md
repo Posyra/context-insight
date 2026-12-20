@@ -6,22 +6,24 @@ By [Posyra](https://github.com/Posyra)
 
 Once enabled, select a screenshot above to enlarge it. Use left and right arrows to browse and `Esc` to return. All four examples use sample data and work offline.
 
+Use Everywhere Canary 42 (`1.0.0-canary.20261219.42`) or a later 1.x build with the bundled `everywhere.api` enabled.
+
 ## Get started
 
 1. **Home** shows usage trends, an activity calendar, models and tools. Pick a date, search for a chat and select its card to open it.
-2. **In chat**, select the ring-shaped face at the top left to open the inspector. Switch directly to History or press the active button to close the drawer. The composer ring shows occupancy and recent growth.
+2. **In chat**, select the title bar portrait to open or collapse the inspector on the right. Manage its pin in the extensions menu. If you close the tab, use `+` in the right sidebar or select the portrait to bring it back. The composer ring shows occupancy and recent growth.
 3. **Below a reply**, expand the summary and select a bar to locate a request. Compare the previous step or turn in the browser. Inspect file operations, commands and individual subagents.
 4. **Activity → References** groups skill reads and MCP calls on the loaded branch, including steps before compaction. Expand a skill or server to see paths, tools and outcomes. Select an entry to locate it on the timeline. Disable content previews to show counts only or turn off tool statistics to hide the MCP card.
 
 Click anywhere on a chat card to open it. Cards highlight at the edges without popups. Pause over a chart for exact figures. Scrolling dismisses chart details and postpones background updates until you stop.
 
-Insights and History share the same divider. You can lock both tabs to a fixed width in mod settings.
+Wide windows can show History on the left and Context Insight on the right. In compact windows the inspector floats over the chat. In settings you can turn off automatic opening in Expanded mode or lock just the inspector’s width.
 
 The original Everywhere support card sits below the Home header. Star and Sponsor use the host’s own actions. Dismiss the card with its close button and Everywhere remembers the choice, including when you return to the original Home.
 
 ## Inside Chatlet
 
-In Chatlet 1.1 or later, click the meter at the lower right of the composer to open the inspector in place. Return to your draft with **Back to chat**. Enable local commands and try `/context timeline` without attachments or a strategy. Check for recognition before submitting. Disable **Show insights in Chatlet** to remove this entry. Framelet 1.4 or later can also pin the reading, capacity and source without copying conversation text or changing the clipboard.
+In Chatlet 1.2 or later, click the meter at the lower right of the composer to open the inspector in place. Return to your draft with **Back to chat**. Enable local commands and try `/context timeline` without attachments or a strategy. Check for recognition before submitting. Disable **Show insights in Chatlet** to remove this entry. Framelet 1.5 or later can also pin the reading, capacity and source without copying conversation text or changing the clipboard.
 
 ## Customize the layout
 

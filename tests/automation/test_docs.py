@@ -15,7 +15,9 @@ class DocumentationTests(unittest.TestCase):
             image = f'docs/examples/chatlet{suffix}.png'
             self.assertIn(image, public)
             self.assertIn('https://github.com/Posyra/chatlet', public)
-            self.assertIn('1.1', bundled)
+            for guide in (public, bundled):
+                for term in ('1.2', '1.5', 'everywhere.api', '1.0.0-canary.20261219.42', '`+`'):
+                    self.assertIn(term, guide)
             self.assertIn('遥测' if suffix else 'telemetry', bundled)
             self.assertGreater(min(size(ROOT / image)), 480)
 
@@ -32,7 +34,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(day, size(ROOT / 'docs/images/intro-dark.png'))
         self.assertEqual(day[0], day[1] * 3)
         self.assertIn('Everywhere', ET.parse(ROOT / 'Assets/Icon.svg').getroot().get('aria-label'))
-        self.assertEqual(len({dest for _, dest in scenes()}), 17)
+        self.assertEqual(len({dest for _, dest in scenes()}), 19)
         for _, dest in scenes():
             name = f'docs/{dest}.png'
             with self.subTest(asset=name):

@@ -50,17 +50,17 @@
 
 ## 在浮语里查看用量
 
-启用 [浮语 1.1 或更新版](https://github.com/Posyra/chatlet)，气泡输入框右下角就有实时占用环。点一下，在原位查看「概览、时间线、浏览、活动、编队、诊断」。点「返回聊天」继续输入，草稿还在。页面沿用侧栏的显示和隐私设置。
+启用 [浮语 1.2 或更新版](https://github.com/Posyra/chatlet)，气泡输入框右下角就有实时占用环。点一下，在原位查看「概览、时间线、浏览、活动、编队、诊断」。点「返回聊天」继续输入，草稿还在。页面沿用侧栏的显示和隐私设置。
 
 [![浮语气泡里的上下文构成，按来源拆分本地估算](docs/examples/chatlet.zh-Hans.png)](docs/examples/chatlet.zh-Hans.png)
 
 - 打开本地指令后，可输入 `/context timeline` 直达时间线，或用 `/context browse`、`/context activity`、`/context agents`、`/context health` 跳转。仅在没有附件、未选策略且界面已识别指令时本地处理。
-- 同时启用 [帧贴 1.4 或更新版](https://github.com/Posyra/framelet)，点详情页的图钉可贴出当前用量、容量和数值来源。贴图保留点击时的数字，不带标题或正文，也不改动剪贴板。
+- 同时启用 [帧贴 1.5 或更新版](https://github.com/Posyra/framelet)，点详情页的图钉可贴出当前用量、容量和数值来源。贴图保留点击时的数字，不带标题或正文，也不改动剪贴板。
 - 不需要气泡入口时，关闭「在浮语气泡中显示洞察」。关闭侧栏也会移除入口。两个搭配模组均可选。
 
 ## 安装和首页
 
-适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261219.42` 且 `<2.0.0`。请启用随客户端提供的 `everywhere.api`（Everywhere 标准扩展 API）。
+适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261219.42` 且 `<2.0.0`。请启用随客户端提供的 `everywhere.api`（Everywhere 标准扩展 API）。仍在使用 Canary 40 或 41 时，请保留 [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3)，先升级客户端再更新模组。
 
 1. 在 [Releases](https://github.com/Posyra/context-insight/releases/latest) 的 **Assets** 中下载 `posyra.context-insight-版本号.zip`。Windows、macOS 和 Linux 共用这一个文件。`.sha256` 用于[校验下载](docs/releasing.md#verify-a-download)，`Source code` 是源码。
 2. 在 Everywhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，直接选择下载的 ZIP，无需解压。
@@ -88,7 +88,7 @@
 - **看增长**。展开回复下方的统计，选择某根增量柱进入时间线。用左右键逐步移动，按住 `⌘` 或 `Ctrl` 滚动缩放。切换到按轮统计，观察压缩前后的变化。
 - **查内容**。在“浏览”页按分类、发送顺序或大小查看当前分支，选择“变化”与上一步或上一轮比较。长内容可分段阅读。查看“活动”中的文件、命令和工具记录，或在“编队”中核对各子代理用量与回报。
 
-聊天窗口左上角的彩环头像打开洞察，旁边的历史按钮切换到会话历史。再点一次当前按钮即可收起。输入框旁的圆环可以快速查看占用、压缩预留和最近增量，原有的发送、语音等控件仍保留。
+点击聊天标题栏的彩环头像，在右侧打开洞察，再点一次收起。入口默认固定，可从 Everywhere 的扩展菜单取消固定或重新固定。输入框旁的圆环可以快速查看占用、压缩预留和最近增量，原有的发送、语音等控件仍保留。
 
 ### 这次对话用了哪些技能和 MCP 服务器？
 
@@ -98,11 +98,11 @@
 - **MCP 服务器**按宿主记录的服务器标识归组。同名服务器会显示短标识。旧记录若缺少归属，会列在「未记录服务器」下，不增加服务器数量。
 - 关闭「显示会话标题与内容预览」后，这里只显示数量。关闭「工具调用统计」会隐藏 MCP 卡片。
 
-### 两个标签共用同一侧栏
+### 左侧看历史，右侧看洞察
 
-在宽窗口里拖动分隔线，切换[会话历史](docs/examples/shared-history.zh-Hans.png)和[上下文洞察](docs/examples/shared-insights.zh-Hans.png)时，侧栏会保持在同一位置。窗口太窄时侧栏临时缩小，重新放大窗口后恢复原宽度。
+宽窗下可[同时展开两侧](docs/examples/shared-history.zh-Hans.png)，也可[只保留洞察](docs/examples/shared-insights.zh-Hans.png)。左右分隔线独立。临时收起右侧栏会保留当前页面。关闭洞察标签后，点右侧栏的 `+` 或彩环头像就能重新打开。[窄窗](docs/examples/chat-compact.zh-Hans.png)下，洞察浮在聊天上方，标签区为历史按钮留出空间。
 
-如需指定尺寸，打开 **模组 → 上下文洞察 → 设置**，开启 **锁定两个标签的侧栏宽度**，可设置 280～560 个逻辑像素。取消锁定后恢复 Everywhere 记住的分隔线位置。
+在 **模组 → 上下文洞察 → 设置** 中，可关闭进入宽屏模式时的自动展开，或开启 **锁定洞察标签页宽度**，指定 280～560 个逻辑像素。切换到其他标签、收起或解锁后会恢复 Everywhere 记住的右侧宽度。
 
 ### 可选的本地快捷入口
 
