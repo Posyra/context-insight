@@ -26,6 +26,7 @@ internal sealed class InsightWorkspace : IDisposable
     private readonly object _templateMarker = new();
     private readonly IChatRightSidebar _sidebar;
     private readonly IChatUIRegistry _ui;
+    private readonly Border? _titleBar;
     private readonly ChatActionContribution _action;
     private readonly IDisposable _template, _extension;
     private IDisposable? _tab, _width, _splitter, _inset;
@@ -40,6 +41,7 @@ internal sealed class InsightWorkspace : IDisposable
         _engine = engine;
         _sidebar = chat.RightSidebar;
         _ui = chat.UI;
+        _titleBar = engine.Window.FindControl<Border>("RightSidebarTitleBarBorder");
         var title = new DynamicLocaleKey(I18N.LocaleKey.ContextInsight_ChatTitle);
         _action = new ChatActionContribution
         {
@@ -71,6 +73,7 @@ internal sealed class InsightWorkspace : IDisposable
             _sidebar.TabClosed += Closed;
             _engine.Window.AddHandler(InputElement.KeyDownEvent, Shortcut, RoutingStrategies.Bubble);
             _engine.Window.SizeChanged += OnSizeChanged;
+            if (_titleBar is not null) _titleBar.SizeChanged += OnSizeChanged;
             _engine.InspectStepRequested += Inspect;
             _engine.NavigateRequested += Navigate;
             _tab = _sidebar.OpenTab(Descriptor(), shouldActivate: false);
@@ -91,11 +94,11 @@ internal sealed class InsightWorkspace : IDisposable
     {
         var content = new Border { Name = "ContextInsightDrawer" };
         _content = content;
-        content.SizeChanged += OnSizeChanged;
+        if (_titleBar is null) content.SizeChanged += OnSizeChanged;
         Rebuild();
         return new(content, Disposable.Create(() =>
         {
-            content.SizeChanged -= OnSizeChanged;
+            if (_titleBar is null) content.SizeChanged -= OnSizeChanged;
             content.Child = null;
             if (_content != content) return;
             _view?.Dispose();
@@ -160,8 +163,10 @@ internal sealed class InsightWorkspace : IDisposable
         // the overlay. Reserve just the part that would obscure the start of the tab strip.
         var window = _engine.Window;
         var left = _ui.TryGetSlotControl(ChatSlotIds.BuiltInLeftSidebarToggle);
-        if (!_disposed && IsShowing && window.Morphology == ChatWindowMorphology.Compact &&
-            _content is { Bounds.Width: > 0 } content && left is { IsEffectivelyVisible: true } &&
+        // The tab stays on the strip while another workspace owns the content and width.
+        if (!_disposed && _sidebar.IsOpened && window.Morphology == ChatWindowMorphology.Compact &&
+            (_titleBar ?? _content) is { Bounds.Width: > 0 } content && left is { IsEffectivelyVisible: true } &&
+            (_sidebar.ActiveTabId == TabId || _sidebar.Tabs.Any(t => t.Id == TabId)) &&
             left.TranslatePoint(new Point(left.Bounds.Width, 0), window) is { } end)
         {
             var available = window.ClientSize.Width - content.Bounds.Width;
@@ -248,6 +253,7 @@ internal sealed class InsightWorkspace : IDisposable
         _disposed = true;
         _engine.Window.RemoveHandler(InputElement.KeyDownEvent, Shortcut);
         _engine.Window.SizeChanged -= OnSizeChanged;
+        if (_titleBar is not null) _titleBar.SizeChanged -= OnSizeChanged;
         Reserve(0);
         _engine.InspectStepRequested -= Inspect;
         _engine.NavigateRequested -= Navigate;

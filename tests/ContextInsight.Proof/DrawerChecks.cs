@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -17,6 +18,23 @@ namespace Posyra.ContextInsight.Proof;
 
 internal static class DrawerChecks
 {
+    // Use the public API from the same collectible context as the packaged mod. Referencing
+    // the API statically here would load a second registry with no registered chat window.
+    private static IDisposable OpenCompanionTab()
+    {
+        var api = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.IsCollectible && a.GetName().Name == "Everywhere.Mods.Api");
+        Type Contract(string name) => api.GetType("Everywhere.Mods.Api." + name, throwOnError: true)!;
+        var chat = Contract("EverywhereApi").GetProperty("Chat")!.GetValue(null);
+        var sidebar = Contract("IChatApi").GetProperty("RightSidebar")!.GetValue(chat);
+        var lease = Contract("ChatSurfaceViewLease").GetConstructor([typeof(Control), typeof(IDisposable)])!;
+        var surface = Expression.Parameter(Contract("ChatSurfaceContext"));
+        var view = Expression.Constant(new Border { Name = "FixtureSidebar" }, typeof(Control));
+        var factory = Expression.Lambda(Expression.New(lease, view, Expression.Constant(null, typeof(IDisposable))), surface).Compile();
+        var tab = Activator.CreateInstance(Contract("ChatRightSidebarTabDescriptor"), "fixture.tab.sibling",
+            new DirectLocaleKey("Another workspace"), factory, null, null, true, false, false, 90);
+        return (IDisposable)Contract("IChatRightSidebar").GetMethod("OpenTab")!.Invoke(sidebar, [tab, true])!;
+    }
+
     public static async Task HoverBeforeUnloadAsync(IModTestContext host, ChatWindow chat, Action<bool, string> check)
     {
         // Exercise reopening the existing chat after the packaged mod was re-enabled.
@@ -158,19 +176,27 @@ internal static class DrawerChecks
             if (width == 400)
             {
                 Render($"chat-minimum-{language}");
-                // Exercise a crowded strip, including wheel scrolling past the first tab.
-                var other = new Border { Width = 512, Height = 24 };
-                tabs.Children.Add(other);
-                await Settle();
-                scroller.Offset = new Vector(65, 0);
-                await Settle();
-                var clipStart = scroller.TranslatePoint(default, chat)!.Value.X;
-                var buttonEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
-                check(scroller.Offset.X > 0 && clipStart > buttonEnd,
-                    $"the scrolling viewport clears the history icon at offset {scroller.Offset.X:0} ({clipStart:0} > {buttonEnd:0})");
-                scroller.Offset = default;
-                tabs.Children.Remove(other);
-                await Settle();
+                using (OpenCompanionTab())
+                {
+                    await Settle(12);
+                    var buttonEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
+                    var clipStart = scroller.TranslatePoint(default, chat)!.Value.X;
+                    check(drawer.IsOpened && content.Child is Border { Name: "FixtureSidebar" } && logo.IsChecked == false &&
+                        drawer.DrawerWidth == 409 && drawer.SplitterSize == 1 && clipStart > buttonEnd,
+                        $"switching tabs releases the width while protecting the whole visible strip ({clipStart:0} > {buttonEnd:0})");
+                    await Change("AutoOpenSidebar", false);
+                    check(content.Child is Border { Name: "FixtureSidebar" } && drawer.DrawerWidth == 409 && tabs.Children.Count == 2,
+                        "changing inspector auto-open leaves a companion tab active and its divider free");
+                    await Change("AutoOpenSidebar", true);
+                    scroller.Offset = new Vector(65, 0);
+                    await Settle();
+                    clipStart = scroller.TranslatePoint(default, chat)!.Value.X;
+                    check(scroller.Offset.X > 0 && clipStart > buttonEnd,
+                        $"the scrolling viewport clears the history icon at offset {scroller.Offset.X:0} ({clipStart:0} > {buttonEnd:0})");
+                }
+                await Settle(12);
+                check(Showing() && drawer.SplitterSize == 0 && scroller.Offset.X == 0,
+                    "closing the companion restores the locked inspector and removes unnecessary scrolling");
             }
             Click(rightToggle);
             await Settle(12);
