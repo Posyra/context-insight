@@ -1,5 +1,21 @@
 # 更新日志 / Changelog
 
+## [1.4.0] - 2026-12-20
+
+### 在右侧看洞察，左侧保留会话历史
+
+- 点击标题栏的彩环头像即可展开或收起右侧的洞察。可以在扩展菜单里调整固定状态。关闭标签后，可从右侧栏的 `+` 菜单、彩环头像或浮语重新打开。
+- 宽窗下两侧可同时显示，分隔线各自独立。固定宽度仅在查看洞察时生效。窄窗下使用浮层，切换标签或横向滚动时仍为历史按钮留出空间。
+- 输入框用量环、逐轮统计和可选的 `/context` 指令接入 Everywhere 的标准聊天接口。浮语 1.2 可以直接显示用量环和六个洞察页面。原有主页、统计、导出、隐私设置和计数缓存继续可用。
+- **升级要求**　先更新至 Everywhere `1.0.0-canary.20261219.42` 或更新的 1.x 版本并启用内置 `everywhere.api`，再导入 ZIP。仍使用 Canary 40 或 41 时请保留 1.3.3。
+
+### Keep History on the left and Context Insight on the right
+
+- Select the title bar portrait to open or collapse the inspector. Manage the pin in Extensions. Reopen a closed tab from the right sidebar’s `+` menu, the portrait or Chatlet.
+- Wide windows can show both sidebars with independent dividers. The inspector’s width lock applies only while viewing it. In compact windows the overlay keeps History accessible even when switching or scrolling tabs.
+- The composer meter, turn summaries and optional `/context` commands use the Everywhere chat API. Chatlet 1.2 can project the meter and all six inspector pages. Home, reports, exports, privacy preferences and count caches remain available.
+- **Upgrade**　Use Everywhere `1.0.0-canary.20261219.42` or a later 1.x build with the bundled `everywhere.api` enabled before importing this ZIP. Keep 1.3.3 on Canary 40 or 41.
+
 ## [1.3.3] - 2026-12-17
 
 ### 在对话中查看技能和 MCP 引用
