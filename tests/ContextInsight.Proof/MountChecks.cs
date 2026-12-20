@@ -89,7 +89,7 @@ internal static class MountChecks
         check(stop?.GetVisualAncestors().OfType<Control>().Any(c => c.Name == "ContextInsightTurn") == true,
             "message list remembers the clicked summary for keyboard navigation");
         await SetAsync("ShowFooters", false);
-        check(Has("ContextInsightDrawer") && !Has("ContextInsightTurn"), "disabling reply statistics restores native footer slots");
+        check(Has("ContextInsightOpen") && !Has("ContextInsightTurn"), "disabling reply statistics restores native footer slots");
         check(KeyboardNavigation.GetTabOnceActiveElement(messages) is null, "removing footers releases the detached keyboard target");
         var native = messages.GetRealizedContainers().First();
         KeyboardNavigation.SetTabOnceActiveElement(messages, native);

@@ -93,6 +93,11 @@ internal sealed class SidebarView : IDisposable
         4 => new FleetPage(_engine), _ => new DiagnosticsPage(_engine)
     };
 
+    public void SelectTab(int index)
+    {
+        if (index >= 0 && index < Keys.Length && _engine.Settings.IsTabVisible(index)) Navigate(Keys[index]);
+    }
+
     private void Select(int index) { var direction = index > _tab ? 1 : -1; Show(index, direction); }
 
     private void Show(int index, int direction)

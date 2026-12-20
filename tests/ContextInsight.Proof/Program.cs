@@ -426,8 +426,23 @@ try
             var trailing = (Panel)input.TrailingContent!;
             var nativeRing = trailing.Children.OfType<Button>().SingleOrDefault(button => button.Flyout is Avalonia.Controls.Flyout);
             var speechButton = trailing.Children.FirstOrDefault(c => c.GetType().Name == "SpeechRecognitionButton");
-            Check(nativeRing?.Content is StackPanel && nativeRing.Flyout is Flyout { Content: StackPanel popup } && popup.Children.Any(c => c.Name == "ContextInsightRing"),
+            Check(nativeRing?.Content is StackPanel && nativeRing.Flyout is Flyout { Content: StackPanel },
                 "the native context button owns the enhanced ring and preserves its flyout");
+            if (nativeRing?.Flyout is Flyout { Content: StackPanel popup } flyout)
+            {
+                var originalWidth = popup.Width;
+                flyout.ShowAt(nativeRing);
+                await host.DrainUIAsync();
+                await Task.Delay(180);
+                Check(popup.Children.OfType<Border>().Any(c => c.Child is Control { Name: "ContextInsightRing" }) &&
+                    popup.Children.OfType<Button>().Any(c => c.Name == "CompactContextButton" && c.IsVisible) && popup.Width > originalWidth,
+                    "opening the ring realizes the detailed flyout next to the native compact command");
+                flyout.Hide();
+                await host.DrainUIAsync();
+                await Task.Delay(180);
+                Check(popup.Width == originalWidth && !popup.Children.OfType<Border>().Any(c => c.Child is Control { Name: "ContextInsightRing" }),
+                    "closing the ring releases the summary and restores the native width");
+            }
             if (!string.IsNullOrEmpty(speech))
                 Check(speechButton is not null && nativeRing is not null && trailing.Children.IndexOf(speechButton) > trailing.Children.IndexOf(nativeRing),
                     "the official dictation control stays between the enhanced ring and composer actions");

@@ -169,8 +169,11 @@
   <data name="ContextInsight_ShowInChatlet_Help" xml:space="preserve">
     <value>Show live usage beside Send. Click it for details using your sidebar tabs and privacy settings.</value>
   </data>
+  <data name="ContextInsight_ChatTitle" xml:space="preserve">
+    <value>Context Insight</value>
+  </data>
   <data name="ContextInsight_ShowSidebar" xml:space="preserve">
-    <value>Chat drawer</value>
+    <value>Show Context Insight in the right sidebar</value>
   </data>
   <data name="ContextInsight_EnableInsightShortcut" xml:space="preserve">
     <value>Toggle insights with Ctrl/⌘ + Shift + I</value>
@@ -182,13 +185,13 @@
     <value>Type /context alone in an idle, plain-text draft. When the send button shows the mod logo, submit to open insights locally. Also accepts timeline, browse, activity, agents or health after a space.</value>
   </data>
   <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
-    <value>Open insights initially in wide windows</value>
+    <value>Allow the right sidebar to open automatically in Expanded mode</value>
   </data>
   <data name="ContextInsight_LockSidebarWidth" xml:space="preserve">
-    <value>Lock the width of both sidebar tabs</value>
+    <value>Lock the width of the Context Insight tab</value>
   </data>
   <data name="ContextInsight_LockSidebarWidth_Help" xml:space="preserve">
-    <value>Both tabs share the divider position saved by Everywhere. Turn this on to keep both at the fixed width below.</value>
+    <value>Apply the width below only while viewing insights. Other tabs retain the saved right sidebar width. History on the left stays independent.</value>
   </data>
   <data name="ContextInsight_SidebarWidth" xml:space="preserve">
     <value>Fixed width (logical pixels)</value>

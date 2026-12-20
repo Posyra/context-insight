@@ -169,8 +169,11 @@
   <data name="ContextInsight_ShowInChatlet_Help" xml:space="preserve">
     <value>在输入框右下角显示实时占用环。点按查看详情，沿用侧栏的页面和隐私设置。</value>
   </data>
+  <data name="ContextInsight_ChatTitle" xml:space="preserve">
+    <value>上下文洞察</value>
+  </data>
   <data name="ContextInsight_ShowSidebar" xml:space="preserve">
-    <value>聊天侧栏</value>
+    <value>在右侧栏显示上下文洞察</value>
   </data>
   <data name="ContextInsight_EnableInsightShortcut" xml:space="preserve">
     <value>用 Ctrl/⌘ + Shift + I 切换洞察侧栏</value>
@@ -182,13 +185,13 @@
     <value>闲置时在无附件、无提示词的输入框单独输入 /context。发送键变为洞察标志后，提交仅打开本地侧栏。可在空格后加 timeline、browse、activity、agents 或 health。</value>
   </data>
   <data name="ContextInsight_AutoOpenSidebar" xml:space="preserve">
-    <value>宽窗口首次显示时打开洞察</value>
+    <value>进入宽屏模式时允许自动展开右侧栏</value>
   </data>
   <data name="ContextInsight_LockSidebarWidth" xml:space="preserve">
-    <value>锁定两个标签的侧栏宽度</value>
+    <value>锁定洞察标签页宽度</value>
   </data>
   <data name="ContextInsight_LockSidebarWidth_Help" xml:space="preserve">
-    <value>默认共用 Everywhere 记住的分隔线位置。开启后，两页都使用下方的固定宽度。</value>
+    <value>仅在查看洞察时使用下方宽度。切换标签或收起后恢复右侧栏原有宽度，左侧历史不受影响。</value>
   </data>
   <data name="ContextInsight_SidebarWidth" xml:space="preserve">
     <value>固定宽度（逻辑像素）</value>

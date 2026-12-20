@@ -1,14 +1,12 @@
 using System.ComponentModel;
 using System.Runtime.Loader;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Messaging;
 using Everywhere.Chat.Plugins;
 using Everywhere.I18N;
 using Everywhere.Modding.Abstractions;
+using Everywhere.Mods.Api;
 using Everywhere.Views;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
@@ -19,19 +17,18 @@ using Microsoft.Extensions.Logging;
 
 namespace Posyra.ContextInsight;
 
-/// <summary>Entry point. Attaches one engine and its surfaces per chat window, the main-window page and the chat tool.</summary>
+/// <summary>Owns the chat API session, dashboard and assistant tool for one activation.</summary>
 public sealed class ContextInsightMod : IMod, IAsyncDisposable
 {
-    private readonly Dictionary<ChatWindow, (SessionEngine Engine, ChatSurfaces Surfaces)> _windows = [];
+    private SessionEngine? _engine;
+    private ChatSurfaces? _surfaces;
     private const string SurfaceChannel = "posyra.context-insight/surface/v1";
     private readonly HashSet<BubbleSurface> _bubbles = [];
-    private readonly List<Task> _closing = [];
     private readonly TokenCounter _counter = new();
     private readonly ActivityIndex _activity = new();
     private IModContext? _context;
     private SettingsRegistration? _preferences;
     private PrefixProvider? _prefix;
-    private IDisposable? _onWindowOpened, _onInputLoaded, _onWindowActive;
     private ILogger? _logger;
     private InspectContextPlugin? _tool;
     private IAsyncDisposable? _toolHandle;
@@ -61,13 +58,20 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             using var frameworkContext = AssemblyLoadContext.EnterContextualReflection(null);
             cancellationToken.ThrowIfCancellationRequested();
             _showcase = new ShowcaseMount(context, _logger);
-            // The host prewarms and hides its chat window; Show() raises WindowOpened even when the
-            // preloaded tree does not raise Loaded again. Subscribe before enumerating open windows.
-            _onWindowOpened = Window.WindowOpenedEvent.AddClassHandler<ChatWindow>((w, _) => Attach(w), RoutingStrategies.Direct, true);
-            _onWindowActive = WindowBase.IsActiveProperty.Changed.AddClassHandler<ChatWindow>((w, _) => { if (w.IsActive) Attach(w); });
-            _onInputLoaded = Control.LoadedEvent.AddClassHandler<ChatInputArea>((area, _) => { if (TopLevel.GetTopLevel(area) is ChatWindow w) Attach(w); }, RoutingStrategies.Direct, true);
-            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-                foreach (var window in desktop.Windows.OfType<ChatWindow>().ToArray()) Attach(window);
+            if (EverywhereApi.TryGetChat(out var chat) && chat.Window.ActiveWindow is { } window)
+            {
+                _engine = new SessionEngine(window, settings, context, _counter, _prefix, _activity);
+                _engine.Start();
+                _surfaces = new ChatSurfaces(chat, _engine);
+            }
+            else _logger.LogWarning("The chat API has no active window. Dashboard and tool remain available.");
+            // A closed workspace can also be restored by Chatlet without looking for a pinned title button.
+            WeakReferenceMessenger.Default.Register<ContextInsightMod, Tuple<ChatWindow, Action>, string>(this,
+                "posyra.context-insight/open/v1", static (mod, request) =>
+                {
+                    if (Dispatcher.UIThread.CheckAccess() && !mod._isStopping && mod._engine?.Window == request.Item1 &&
+                        mod._surfaces?.OpenWorkspace() == true) request.Item2();
+                });
             // Use only runtime, Avalonia and host types across collectible mod contexts.
             WeakReferenceMessenger.Default.Register<ContextInsightMod, Tuple<ChatWindow, string, Action<Control, IDisposable>>, string>(
                 this, SurfaceChannel, static (mod, request) => mod.Provide(request.Item1, request.Item2, request.Item3));
@@ -79,9 +83,9 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
 
     private void Provide(ChatWindow window, string target, Action<Control, IDisposable> accept)
     {
-        if (!Dispatcher.UIThread.CheckAccess() || _isStopping || _context is not { Stopping.IsCancellationRequested: false } context ||
+        if (!Dispatcher.UIThread.CheckAccess() || _isStopping || _context is not { Stopping.IsCancellationRequested: false } ||
             _preferences?.Settings is not { ShowInChatlet: true, ShowSidebar: true } settings ||
-            !ReferenceEquals(window, context.Services.GetService<ChatWindow>())) return;
+            _engine is not { } engine || engine.Window != window) return;
         if (target.StartsWith("command:", StringComparison.Ordinal))
         {
             var model = window.ViewModel;
@@ -92,19 +96,17 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         }
         if (target is not ("meter" or "overview" or "timeline" or "browser" or "activity" or "fleet" or "diagnostics")) return;
         using var framework = AssemblyLoadContext.EnterContextualReflection(null);
-        if (!_windows.ContainsKey(window)) Attach(window);
-        if (!_windows.TryGetValue(window, out var entry) || target != "meter" && !entry.Engine.CanNavigate(target)) return;
-        var view = new BubbleSurface(entry.Engine, target, lease => _bubbles.Remove(lease));
+        if (target != "meter" && !engine.CanNavigate(target)) return;
+        var view = new BubbleSurface(engine, target, lease => _bubbles.Remove(lease));
         _bubbles.Add(view);
         try { accept(view.Root, view); }
         catch { view.Dispose(); throw; }
     }
 
-    private void InvalidateSurfaces(ChatWindow? closed = null)
+    private void InvalidateSurfaces()
     {
-        var old = _bubbles.Where(x => closed is null || ReferenceEquals(closed, x.Window)).ToArray();
-        foreach (var surface in old) surface.Dispose();
-        WeakReferenceMessenger.Default.Send(_isStopping || closed is not null ? "detached" : "refresh", SurfaceChannel);
+        foreach (var surface in _bubbles.ToArray()) surface.Dispose();
+        WeakReferenceMessenger.Default.Send(_isStopping ? "detached" : "refresh", SurfaceChannel);
     }
 
     private void ApplySettings(InsightSettings settings)
@@ -126,11 +128,8 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
             ApplySettings(settings);
             _showcase?.Relocalize();
             InvalidateSurfaces();
-            foreach (var (engine, surfaces) in _windows.Values)
-            {
-                surfaces.Rebuild();
-                engine.Refresh();
-            }
+            _surfaces?.Rebuild();
+            _engine?.Refresh();
             _configuration = ConfigureAsync(_configuration, settings);
         });
     }
@@ -184,34 +183,6 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
         finally { tool?.Dispose(); }
     }
 
-    private void Attach(ChatWindow window)
-    {
-        if (_context is not { } context || context.Stopping.IsCancellationRequested || _preferences is null || _prefix is null) return;
-        using var frameworkContext = AssemblyLoadContext.EnterContextualReflection(null);
-        if (_windows.TryGetValue(window, out var active))
-        {
-            active.Surfaces.Configure();
-            return;
-        }
-        var engine = new SessionEngine(window, _preferences.Settings, context, _counter, _prefix, _activity);
-        var surfaces = new ChatSurfaces(window, engine, message => _logger?.LogWarning("{Detail}", message));
-        _windows.Add(window, (engine, surfaces));
-        window.Closed += Closed;
-        engine.Start();
-        _logger?.LogInformation("Context Insight attached to the host chat window.");
-    }
-
-    private void Closed(object? sender, EventArgs args)
-    {
-        if (sender is not ChatWindow window || !_windows.Remove(window, out var entry)) return;
-        window.Closed -= Closed;
-        InvalidateSurfaces(window);
-        entry.Surfaces.Dispose();
-        entry.Engine.Detach();
-        _closing.RemoveAll(t => t.IsCompletedSuccessfully);
-        _closing.Add(entry.Engine.StopAsync());
-    }
-
     public async ValueTask DisposeAsync()
     {
         if (_context is null) return;
@@ -227,26 +198,20 @@ public sealed class ContextInsightMod : IMod, IAsyncDisposable
                     using var frameworkContext = AssemblyLoadContext.EnterContextualReflection(null);
                     InvalidateSurfaces();
                     if (_showcase is not null) await _showcase.DisposeAsync();
-                    _onWindowOpened?.Dispose(); _onWindowOpened = null;
-                    _onInputLoaded?.Dispose(); _onInputLoaded = null;
-                    _onWindowActive?.Dispose(); _onWindowActive = null;
-                    foreach (var (window, entry) in _windows)
-                    {
-                        window.Closed -= Closed;
-                        entry.Surfaces.Dispose(); entry.Engine.Detach();
-                    }
+                    _surfaces?.Dispose();
+                    _engine?.Detach();
                     await _configuration;
                     try { if (_dashboard is not null) await _dashboard.DisposeAsync(); }
                     finally { Brand.Release(); await RemoveToolAsync(); }
                 });
-            await Task.WhenAll(_windows.Values.Select(entry => entry.Engine.StopAsync()).Concat(_closing)).ConfigureAwait(false);
+            if (_engine is not null) await _engine.StopAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (exiting && _context.Stopping.IsCancellationRequested) { }
         finally
         {
             if (_preferences is not null) await _preferences.DisposeAsync().ConfigureAwait(false);
             _activity.Clear();
-            _context = null; _preferences = null; _prefix = null; _windows.Clear(); _closing.Clear();
+            _context = null; _preferences = null; _prefix = null; _engine = null; _surfaces = null;
             _toolHandle = null; _dashboard = null; _showcase = null; _tool = null; _logger = null;
         }
     }

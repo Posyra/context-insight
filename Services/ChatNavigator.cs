@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Runtime.Loader;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -34,8 +33,7 @@ internal sealed class ChatNavigator(IServiceProvider services, CancellationToken
             using var hostContext = AssemblyLoadContext.EnterContextualReflection(null);
             var window = services.GetRequiredService<ChatWindow>();
             var manager = window.ViewModel.ChatContextManager;
-            using var watch = new SelectionWatch(manager);
-            var before = watch.Read();
+            var before = manager.CaptureNavigationSnapshot();
             var metadata = manager.CurrentMetadata?.Id == id ? manager.CurrentMetadata :
                 manager.AllHistory.SelectMany(section => section.Items).FirstOrDefault(item => item.Id == id);
             if (metadata is null)
@@ -55,15 +53,15 @@ internal sealed class ChatNavigator(IServiceProvider services, CancellationToken
             var root = await manager.LoadChatContextAsync(metadata, token);
             token.ThrowIfCancellationRequested();
             if (root is null || root.Data.IsDisposed) return ChatOpenResult.Failed;
-            if (watch.Read().Version != before.Version) return ChatOpenResult.Superseded;
+            if (manager.CaptureNavigationSnapshot().Version != before.Version) return ChatOpenResult.Superseded;
             manager.CurrentMetadata = root.Data.Metadata;
             // Selecting metadata starts asynchronous branch preparation. Do not reveal the previous
             // conversation, or take focus back after an intervening navigation.
-            var selected = watch.Read();
+            var selected = manager.CaptureNavigationSnapshot();
             var deadline = Environment.TickCount64 + 10_000;
             while (manager.CurrentMetadata?.Id != id)
             {
-                var current = watch.Read();
+                var current = manager.CaptureNavigationSnapshot();
                 if (current.Version != selected.Version) return ChatOpenResult.Superseded;
                 if (!current.WasSwitching || Environment.TickCount64 >= deadline) return ChatOpenResult.Failed;
                 await Task.Delay(25, token);
@@ -83,50 +81,6 @@ internal sealed class ChatNavigator(IServiceProvider services, CancellationToken
         finally
         {
             if (ReferenceEquals(_pending, request)) _pending = null;
-        }
-    }
-
-    // Canary 38 exposes observable selection changes. Canary 39 adds a public, versioned
-    // snapshot that can also distinguish a cancelled switch from an idle selection. Keep
-    // the newer return type out of the assembly's references so one package loads on both.
-    private sealed class SelectionWatch : IDisposable
-    {
-        private static readonly System.Reflection.MethodInfo? Capture =
-            typeof(IChatContextManager).GetMethod("CaptureNavigationSnapshot", Type.EmptyTypes);
-        private static readonly System.Reflection.PropertyInfo? Version = Capture?.ReturnType.GetProperty("Version");
-        private static readonly System.Reflection.PropertyInfo? Switching = Capture?.ReturnType.GetProperty("WasSwitching");
-        private readonly IChatContextManager _manager;
-        private readonly INotifyPropertyChanged? _events;
-        private long _changes;
-
-        public SelectionWatch(IChatContextManager manager)
-        {
-            _manager = manager;
-            if (Version?.PropertyType == typeof(long) && Switching?.PropertyType == typeof(bool)) return;
-            // Resolve a lazily created chat before observing any subsequent selections.
-            _ = manager.Current;
-            _events = manager as INotifyPropertyChanged;
-            if (_events is not null) _events.PropertyChanged += Changed;
-        }
-
-        private void Changed(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName is nameof(IChatContextManager.CurrentMetadata) or nameof(IChatContextManager.Current)) _changes++;
-        }
-
-        public (long Version, bool WasSwitching) Read()
-        {
-            if (_events is null && Capture?.Invoke(_manager, null) is { } state &&
-                Version?.GetValue(state) is long version && Switching?.GetValue(state) is bool switching)
-                return (version, switching);
-            // Legacy hosts signal new selections but have no "still preparing" flag.
-            // The id check and deadline in OpenAsync bound the wait in that case.
-            return (_changes, true);
-        }
-
-        public void Dispose()
-        {
-            if (_events is not null) _events.PropertyChanged -= Changed;
         }
     }
 

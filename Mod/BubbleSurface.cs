@@ -3,7 +3,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Everywhere.Views;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
 using Posyra.ContextInsight.Ui;
@@ -26,7 +25,6 @@ internal sealed class BubbleSurface : IDisposable
     private TopLevel? _owner;
     private bool _disposed, _active;
     public Border Root { get; } = new();
-    public ChatWindow Window => _engine.Window;
 
     public BubbleSurface(SessionEngine engine, string target, Action<BubbleSurface> release)
     {
