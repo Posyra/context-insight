@@ -107,6 +107,7 @@ internal abstract class ChartBase : Control
         base.OnAttachedToVisualTree(e);
         ActualThemeVariantChanged += ThemeChanged;
         ((IResourceHost)this).ResourcesChanged += ResourcesChangedInHost;
+        ToolTip.SetServiceEnabled(this, false);
         ToolTip.SetShowDelay(this, 60);
         Appeared();
     }

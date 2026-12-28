@@ -255,6 +255,10 @@ internal sealed class ShowcaseView
         _detached = true;
         // The host can retain the last keyboard or pointer target beyond this page's lifetime.
         // Break every route from a remembered button back into the collectible mod assembly.
+        HintTip.Release(_previous);
+        HintTip.Release(_next);
+        HintTip.Release(_zoom);
+        HintTip.Release(_close);
         _viewer.RemoveHandler(InputElement.KeyDownEvent, OnKey);
         _viewer.RemoveHandler(Button.ClickEvent, Clicked);
         _gallery.RemoveHandler(Button.ClickEvent, Clicked);

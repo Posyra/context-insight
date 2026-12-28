@@ -54,7 +54,7 @@ internal static class DrawerChecks
         var position = refresh.TranslatePoint(new Rect(refresh.Bounds.Size).Center, chat)!.Value;
         chat.MouseMove(position);
         for (var i = 0; i < 13; i++) { await host.DrainUIAsync(); await Task.Delay(45); }
-        check(refresh.IsPointerOver, $"pointer rests on the sidebar refresh button at unload (tooltip open: {ToolTip.GetIsOpen(refresh)})");
+        check(refresh.IsPointerOver && !ToolTip.GetServiceEnabled(refresh) && ToolTip.GetTip(refresh) is string, $"pointer rests on the sidebar refresh button at unload (tooltip open: {ToolTip.GetIsOpen(refresh)})");
     }
 
     public static async Task RunAsync(IModTestContext host, ChatWindow chat, string output, Action<bool, string> check)

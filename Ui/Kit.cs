@@ -69,7 +69,7 @@ internal static class Kit
 
     public static T Tip<T>(this T control, string? tip) where T : Control
     {
-        ToolTip.SetTip(control, string.IsNullOrEmpty(tip) ? null : tip);
+        HintTip.Set(control, tip);
         return control;
     }
 
