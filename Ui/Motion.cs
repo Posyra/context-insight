@@ -13,7 +13,16 @@ namespace Posyra.ContextInsight.Ui;
 /// <summary>Shared timing and easing for every animated surface. Turning motion off makes all of them settle at once.</summary>
 internal static class Anim
 {
-    public static volatile bool Enabled = true;
+    // ShadUI introduced this public preference after Canary 44. Read its current value
+    // without subscribing a collectible delegate to a process-wide event.
+    private static readonly Func<bool>? HostReducesMotion = typeof(ShadUI.ShadWindow).Assembly
+        .GetType("ShadUI.MotionAssist")?.GetProperty("IsReducedMotion")?.GetMethod?.CreateDelegate<Func<bool>>();
+    private static volatile bool _enabled = true;
+    public static bool Enabled
+    {
+        get => _enabled && HostReducesMotion?.Invoke() != true;
+        set => _enabled = value;
+    }
     public const double Quick = 140, Standard = 240, Gentle = 420, Chart = 620;
     public static readonly Easing Out = new CubicEaseOut();
     public static readonly Easing InOut = new CubicEaseInOut();
