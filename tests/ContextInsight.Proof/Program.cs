@@ -105,6 +105,7 @@ try
         ActivityIndexChecks.Run(raw, Check);
         ReferenceChecks.Run(counter, Check);
         SessionProjectionChecks.Run(raw, Check);
+        PricingChecks.Run(profile, Check);
         DashboardFixture.Check(profile, Check);
         var analysis = Scenario.WithActuals(raw);
         var privateAnalysis = analysis.CountsOnly();
