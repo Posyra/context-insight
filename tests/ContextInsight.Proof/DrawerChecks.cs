@@ -335,7 +335,8 @@ internal static class DrawerChecks
         using var locator = HostViewServices.Install(host);
         var draft = chat.ViewModel.ChatContextManager.Current.Input.ActiveDraft;
         var original = draft.Text;
-        draft.Text = "A private draft which must stay untouched";
+        var question = language == "en" ? "How much context is left for the next turn?" : "下一轮还有多少可用的上下文？";
+        draft.Text = question;
         var attach = inspector.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "ContextInsight.AttachUsage");
         attach.BringIntoView();
         await Settle(9);
@@ -343,8 +344,8 @@ internal static class DrawerChecks
         await Settle(9);
         var usage = draft.Attachments.OfType<ModAttachment>().SingleOrDefault();
         check(usage is { TypeId: "posyra.context-insight:usage", IsEphemeralInDraft: false, FallbackPrompt: { } summary } &&
-            summary.Contains("17720") && !summary.Contains("demo-sonnet") && !summary.Contains("private") &&
-            !usage.PayloadJson.Contains("demo-sonnet") && !usage.PayloadJson.Contains("private") && usage.PayloadJson.Length < 220 &&
+            summary.Contains("17720") && !summary.Contains("demo-sonnet") && !summary.Contains(question) &&
+            !usage.PayloadJson.Contains("demo-sonnet") && !usage.PayloadJson.Contains(question) && usage.PayloadJson.Length < 220 &&
             chat.GetVisualDescendants().OfType<ModAttachmentContentHost>().Any(c => c.Attachment == usage && c.Child != c.FallbackContent),
             "the sidebar attaches only the visible numeric usage snapshot to the active draft");
         if (usage is not null)
@@ -352,7 +353,7 @@ internal static class DrawerChecks
             Render($"chat-usage-attachment-{language}");
             Click(attach);
             await Settle();
-            check(draft.Attachments is [ModAttachment] && draft.Text == "A private draft which must stay untouched",
+            check(draft.Attachments is [ModAttachment] && draft.Text == question,
                 "clicking the usage action twice keeps the same draft and one attachment");
             draft.RemoveAttachment(usage);
         }
