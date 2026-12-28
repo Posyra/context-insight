@@ -239,7 +239,10 @@ internal sealed class SidebarView : IDisposable
 internal sealed class OverviewPage : IPage
 {
     private readonly SessionEngine _engine;
-    private readonly ContextCard _context = new();
+    private readonly ContextCard _context;
+    private readonly Button? _attach;
+    private readonly TextBlock? _attachmentStatus;
+    private Guid? _attachmentChat;
     private readonly Border _insights = new(), _tiles = new(), _tokenLegend = new(), _timeLegend = new(), _tokenNote = new(), _timeNote = new();
     private readonly TextBlock _usageCoverage = Text(null, 11, K.Muted, wrap: true);
     private readonly Ui.Charts.DonutChart _tokens = new(92), _time = new(92);
@@ -254,6 +257,22 @@ internal sealed class OverviewPage : IPage
     public OverviewPage(SessionEngine engine)
     {
         _engine = engine;
+        if (engine.Settings.AllowReportExport && !engine.IsPreview)
+        {
+            _attach = Action(Tr.Of("附加用量快照到草稿", "Attach usage to draft"), "Outline", TablerIconKind.Paperclip).Named("AttachUsage");
+            _attach.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _attach.Tip(Tr.Of("仅附加用量和轮次数字，不包含对话正文、文件名或模型名称。",
+                "Includes counts only. No chat text, file names or model names."));
+            _attachmentStatus = Text(null, 11, K.Muted, wrap: true).Named("UsageStatus");
+            _attachmentStatus.IsVisible = false;
+            _attach.Click += (_, _) =>
+            {
+                _attachmentStatus.Text = engine.AttachUsage();
+                _attachmentStatus.IsVisible = true;
+            };
+            _context = new ContextCard(action: Col(4, _attach, _attachmentStatus));
+        }
+        else _context = new ContextCard();
         _insightCard = Card(Col(8, Header(TablerIconKind.Bulb, Tr.Of("值得关注", "Worth a look"), null, Palette.Amber), _insights));
         _tokenCard = Card(Col(10, Header(TablerIconKind.Coins, Tr.Of("Token 统计", "Token stats"), _tokenNote, Palette.Blue),
             new AdaptivePair(_tokens, _tokenLegend, 259, 0.36, 10), _usageCoverage));
@@ -273,6 +292,13 @@ internal sealed class OverviewPage : IPage
     {
         var a = s.Analysis; var settings = _engine.Settings;
         _context.Update(s, settings.WarningPercent);
+        if (_attach is not null && _attachmentStatus is not null)
+        {
+            _attach.IsVisible = settings.AllowReportExport && s.Reading.Used > 0;
+            _attach.IsEnabled = !s.Loading && s.ChatId is not null;
+            if (_attachmentChat != s.ChatId || !_attach.IsVisible) _attachmentStatus.IsVisible = false;
+            _attachmentChat = s.ChatId;
+        }
         _insightCard.IsVisible = settings.ShowHints && s.Insights.Length > 0;
         _tiles.IsVisible = settings.ShowSessionMetrics;
         _tokenCard.IsVisible = settings.ShowTokenStats;

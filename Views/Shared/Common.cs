@@ -135,7 +135,7 @@ internal sealed class ContextCard
     private IDisposable? _valueMotion, _ratioMotion;
     public Border Root { get; }
 
-    public ContextCard(bool compact = false)
+    public ContextCard(bool compact = false, Control? action = null)
     {
         _source.TextAlignment = TextAlignment.Right;
         var head = new Grid { ColumnDefinitions = new("1.35*,*"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 6, RowSpacing = 1 };
@@ -144,7 +144,9 @@ internal sealed class ContextCard
         head.Children.Add(_limit.At(0, 1));
         head.Children.Add(_source.At(1, 1));
         var title = Header(TablerIconKind.Stack2, Tr.Of("当前上下文", "Context"), _badge, Palette.Indigo);
-        Root = Card(Col(compact ? 8 : 10, title, head, _bar, _legend, Rule(), _foot), compact ? 12 : 14).Named("ContextCard");
+        var body = Col(compact ? 8 : 10, title, head, _bar, _legend, Rule(), _foot);
+        if (action is not null) body.Children.Add(action);
+        Root = Card(body, compact ? 12 : 14).Named("ContextCard");
     }
 
     public void Update(SessionSnapshot s, int warningPercent)

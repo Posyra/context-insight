@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using Everywhere.Chat;
 using Everywhere.Configuration;
 using Everywhere.I18N;
 using Everywhere.Modding.Testing;
@@ -301,5 +302,34 @@ internal static class DrawerChecks
             "the oldest MCP call opens its pre-compaction timeline step in the mounted drawer");
         Click(Tab("概览", "Overview"));
         await Settle(12);
+        using var locator = HostViewServices.Install(host);
+        var draft = chat.ViewModel.ChatContextManager.Current.Input.ActiveDraft;
+        var original = draft.Text;
+        draft.Text = "A private draft which must stay untouched";
+        var attach = inspector.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "ContextInsight.AttachUsage");
+        attach.BringIntoView();
+        await Settle(9);
+        Click(attach);
+        await Settle(9);
+        var usage = draft.Attachments.OfType<ModAttachment>().SingleOrDefault();
+        check(usage is { TypeId: "posyra.context-insight:usage", IsEphemeralInDraft: false, FallbackPrompt: { } summary } &&
+            summary.Contains("17720") && !summary.Contains("demo-sonnet") && !summary.Contains("private") &&
+            !usage.PayloadJson.Contains("demo-sonnet") && !usage.PayloadJson.Contains("private") && usage.PayloadJson.Length < 220 &&
+            chat.GetVisualDescendants().OfType<ModAttachmentContentHost>().Any(c => c.Attachment == usage && c.Child != c.FallbackContent),
+            "the sidebar attaches only the visible numeric usage snapshot to the active draft");
+        if (usage is not null)
+        {
+            Render($"chat-usage-attachment-{language}");
+            Click(attach);
+            await Settle();
+            check(draft.Attachments is [ModAttachment] && draft.Text == "A private draft which must stay untouched",
+                "clicking the usage action twice keeps the same draft and one attachment");
+            draft.RemoveAttachment(usage);
+        }
+        draft.Text = original;
+        await Change("AllowReportExport", false);
+        check(!chat.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetAutomationId(b) == "ContextInsight.AttachUsage"),
+            "the report export preference also hides the attachment action");
+        await Change("AllowReportExport", true);
     }
 }

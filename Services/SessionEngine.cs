@@ -36,6 +36,8 @@ internal sealed record SessionSnapshot(Guid? ChatId, string Title, WindowInsight
 internal sealed class SessionEngine
 {
     private readonly ChatWindow _window;
+    private readonly IModContext? _context;
+    private readonly UsageAttachment? _usage;
     private readonly IChatContextManager _manager;
     private readonly SessionStatisticsStore _store;
     private readonly ConversationAnalyzer _analyzer;
@@ -74,6 +76,10 @@ internal sealed class SessionEngine
         _store = new SessionStatisticsStore(Path.GetDirectoryName(_dbPath)!);
         _analyzer = new ConversationAnalyzer(counter, NestedUsage);
         DataDirectory = context.DataDirectory;
+        _context = context;
+        _usage = new UsageAttachment();
+        if (context.Services.GetService(typeof(IModAttachmentRegistry)) is IModAttachmentRegistry registry)
+            context.Register(registry.Register(context, _usage));
         _stop = CancellationTokenSource.CreateLinkedTokenSource(context.Stopping);
     }
 
@@ -419,6 +425,22 @@ internal sealed class SessionEngine
         Interlocked.Exchange(ref _dirty, 1);
         Tick(null, EventArgs.Empty);
     });
+
+    public string AttachUsage()
+    {
+        var snapshot = Snapshot;
+        if (_stopped || _context is null || _usage is null || _context.Stopping.IsCancellationRequested || !Settings.AllowReportExport ||
+            _root is not { } root || snapshot.ChatId != root.Data.Metadata.Id || root.Data.IsDisposed || root.Data.Metadata.IsArchived ||
+            _manager.CaptureNavigationSnapshot() is not { WasSwitching: false } navigation || navigation.Context != root ||
+            !_window.ViewModel.CanEdit || snapshot.Loading || snapshot.Reading.Used <= 0)
+            return Tr.Of("请等待当前会话的用量就绪。", "Wait for the current chat’s usage to load.");
+        var draft = root.Input.ActiveDraft;
+        if (draft.Attachments.Count >= _window.ViewModel.PersistentState.MaxChatAttachmentCount)
+            return Tr.Of("草稿附件已满。", "Attachment limit reached.");
+        return _window.ViewModel.TryAddAttachment(_usage.Snapshot(_context, snapshot))
+            ? Tr.Of("已附加到草稿，仅包含用量数字。", "Added to draft. Counts only.")
+            : Tr.Of("请先移除草稿中已有的用量快照。", "Remove the previous snapshot first.");
+    }
 
     public void Compact()
     {
