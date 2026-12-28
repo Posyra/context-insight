@@ -413,6 +413,7 @@ try
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(60); }
             var manager = (Everywhere.Chat.IChatContextManager)host.Services.GetService(typeof(Everywhere.Chat.IChatContextManager))!;
             var root = manager.CreateChat(isTemporary: true);
+            await DrawerChecks.StartersAsync(host, chat, output, Check);
             await root.DispatchAsync(() => Scenario.Build(root.Data, useExampleAnswers: true));
             var usage = new Everywhere.Chat.ChatUsageDetails();
             usage.Update(new Microsoft.Extensions.AI.ChatResponse(new Microsoft.Extensions.AI.ChatMessage(Microsoft.Extensions.AI.ChatRole.Assistant, "ok"))

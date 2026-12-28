@@ -6,6 +6,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
@@ -31,7 +33,7 @@ internal sealed class InsightWorkspace : IDisposable
     private readonly Border? _titleBar;
     private readonly ChatActionContribution _action;
     private readonly IDisposable _template, _extension;
-    private IDisposable? _tab, _width, _splitter, _inset;
+    private IDisposable? _tab, _width, _splitter, _inset, _starter;
     private double _reserved;
     private Border? _content;
     private SidebarView? _view;
@@ -63,6 +65,16 @@ internal sealed class InsightWorkspace : IDisposable
         _extension = chat.UI.Contribute(ChatSlotIds.TitleBarExtensions, _action);
         try
         {
+            // API 1.1 owns the responsive empty state. Avoid installing on older hosts
+            // or replacing strategy cards supplied by the user and other mods.
+            const string footer = "empty-state.footer";
+            if (_ui.TryGetZoneHost(footer) is not null)
+                _starter = _ui.Contribute(footer, new ChatViewContribution
+                {
+                    Id = "posyra.context-insight.budget", TitleKey = title,
+                    SupportedSurfaces = new HashSet<ChatSurfaceKind> { ChatSurfaceKind.PrimaryWindow },
+                    ViewFactory = _ => CreateStarter()
+                }, ChatSlotPlacement.AtOrder(200));
             _template = _sidebar.RegisterTabTemplate(new("posyra.context-insight.inspector", _action.TitleKey,
                 Descriptor, IconFactory: _ =>
                 {
@@ -86,6 +98,49 @@ internal sealed class InsightWorkspace : IDisposable
             Dispose();
             throw;
         }
+    }
+
+    private ChatSurfaceViewLease CreateStarter()
+    {
+        var title = new DynamicLocaleKey(I18N.LocaleKey.ContextInsight_StartBudget);
+        var label = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var capacity = Kit.Text(null, 12, K.Muted);
+        var button = new Button
+        {
+            Name = "ContextInsightStart", Content = Kit.Row(6, Brand.Mark(16), label, capacity),
+            HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 30, Padding = new Thickness(10, 4), CornerRadius = new CornerRadius(9)
+        };
+        button.Classes.Add("Ghost");
+        button.Classes.Add("Compact");
+        var models = _engine.Window.ViewModel.Settings.Model;
+        int? lastLimit = null;
+        capacity.IsVisible = false;
+        void Refresh()
+        {
+            if (_disposed) return;
+            var limit = models.SelectedCustomAssistant?.Configuration.ContextLimit;
+            if (lastLimit == limit) return;
+            lastLimit = limit;
+            capacity.Text = limit is > 0 ? Fmt.Tokens(limit.Value) : null;
+            capacity.IsVisible = limit is > 0;
+        }
+        void Show(object? sender, RoutedEventArgs args) => Navigate("overview");
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => _engine.OnUi(Refresh);
+        var leases = new CompositeDisposable
+        {
+            button.Bind(AutomationProperties.NameProperty, title), label.Bind(TextBlock.TextProperty, title)
+        };
+        _engine.Changed += Refresh;
+        button.Click += Show;
+        models.PropertyChanged += Changed;
+        Refresh();
+        leases.Add(Disposable.Create(() =>
+        {
+            _engine.Changed -= Refresh;
+            button.Click -= Show;
+            models.PropertyChanged -= Changed;
+        }));
+        return new(button, leases);
     }
 
     private ChatRightSidebarTabDescriptor Descriptor() => new(TabId, _action.TitleKey, CreateView,
@@ -304,6 +359,7 @@ internal sealed class InsightWorkspace : IDisposable
                 menu.Items.Remove(item);
             if (menu.Items.Count == 0 && menu.IsOpen) menu.Hide();
         }
+        _starter?.Dispose();
         _extension.Dispose();
     }
 }

@@ -36,6 +36,36 @@ internal static class DrawerChecks
         return (IDisposable)Contract("IChatRightSidebar").GetMethod("OpenTab")!.Invoke(sidebar, [tab, true])!;
     }
 
+    public static async Task StartersAsync(IModTestContext host, ChatWindow chat, string output, Action<bool, string> check)
+    {
+        var starter = chat.FindControl<Control>("ChatEmptyStateView");
+        for (var i = 0; i < 12; i++) { await host.DrainUIAsync(); await Task.Delay(35); }
+        var button = chat.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "ContextInsightStart");
+        if (starter is null)
+        {
+            check(button is null, "the legacy chat stays free of unsupported empty-state contributions");
+            return;
+        }
+        var draft = chat.ViewModel.ChatContextManager.Current.Input.ActiveDraft;
+        var original = draft.Text;
+        check(button is { IsEffectivelyVisible: true } && button.GetVisualAncestors().OfType<Panel>()
+            .Any(c => c.Name == "EmptyStateFooterPanel") && starter.GetVisualDescendants().OfType<ItemsControl>()
+            .Any(c => c.Name == "EmptyStateStrategiesItemsControl"), "the official empty-state footer preserves starter strategies");
+        if (button is null) return;
+        button.BringIntoView();
+        await host.DrainUIAsync();
+        using var image = new RenderTargetBitmap(new PixelSize((int)chat.ClientSize.Width, (int)chat.ClientSize.Height), new Vector(96, 96));
+        image.Render(chat);
+        image.Save(Path.Combine(output, "chat-budget-start.png"), PngBitmapEncoderOptions.Default);
+        var drawer = chat.FindControl<Drawer>("RightSidebarDrawer")!;
+        drawer.IsOpened = false;
+        await host.DrainUIAsync();
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await host.DrainUIAsync();
+        check(drawer.IsOpened && draft.Text == original && !chat.ViewModel.ChatContextManager.Current.Data.HasHistory,
+            "the empty-state budget link opens the inspector without changing or sending the draft");
+    }
+
     public static async Task HoverBeforeUnloadAsync(IModTestContext host, ChatWindow chat, Action<bool, string> check)
     {
         // Exercise reopening the existing chat after the packaged mod was re-enabled.

@@ -169,6 +169,9 @@
   <data name="ContextInsight_ShowInChatlet_Help" xml:space="preserve">
     <value>在输入框右下角显示实时占用环。点按查看详情，沿用侧栏的页面和隐私设置。</value>
   </data>
+  <data name="ContextInsight_StartBudget" xml:space="preserve">
+    <value>查看上下文预算</value>
+  </data>
   <data name="ContextInsight_ChatTitle" xml:space="preserve">
     <value>上下文洞察</value>
   </data>
