@@ -24,6 +24,8 @@ The following commands build a disposable profile, render both languages, check 
 ./proof.sh --dashboard --integration --bundle --examples
 ./proof.sh --integration --english
 python3 -m build.examples
+cp proof-out/chat-usage-attachment-en.png docs/examples/usage-attachment.png
+cp proof-out/chat-usage-attachment-zh-Hans.png docs/examples/usage-attachment.zh-Hans.png
 ```
 
 ## Companion view

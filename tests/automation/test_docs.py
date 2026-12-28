@@ -8,12 +8,22 @@ from build.examples import ROOT, scenes, size
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_api_rollout(self):
+        for folder in (ROOT, ROOT / 'docs/mod'):
+            for suffix in ('', '.zh-Hans'):
+                guide = (folder / f'README{suffix}.md').read_text(encoding='utf-8')
+                for term in ('1.0.0-canary.20261223.44', '`everywhere.api` 1.1', 'Canary 42', '草稿' if suffix else 'draft'):
+                    self.assertIn(term, guide)
+
     def test_companion_docs(self):
         for suffix in ('', '.zh-Hans'):
             public = (ROOT / f'README{suffix}.md').read_text(encoding='utf-8')
             bundled = (ROOT / f'docs/mod/README{suffix}.md').read_text(encoding='utf-8')
             image = f'docs/examples/chatlet{suffix}.png'
             self.assertIn(image, public)
+            attachment = f'docs/examples/usage-attachment{suffix}.png'
+            self.assertIn(attachment, public)
+            self.assertGreater(min(size(ROOT / attachment)), 480)
             self.assertIn('https://github.com/Posyra/chatlet', public)
             for guide in (public, bundled):
                 for term in ('1.2', '1.5', 'everywhere.api', '1.0.0-canary.20261223.44', '`+`'):

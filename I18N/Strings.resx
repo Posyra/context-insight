@@ -371,7 +371,7 @@
     <value>Allow local report export</value>
   </data>
   <data name="ContextInsight_AllowReportExport_Help" xml:space="preserve">
-    <value>Write Markdown and CSV files only on explicit export.</value>
+    <value>Export Markdown and CSV on request or attach usage counts to a draft. Attaching does not send a message.</value>
   </data>
   <data name="ContextInsight_IncludeReportLabels" xml:space="preserve">
     <value>Include titles and event labels in reports</value>

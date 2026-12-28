@@ -6,7 +6,7 @@ By [Posyra](https://github.com/Posyra)
 
 Once enabled, select a screenshot above to enlarge it. Use left and right arrows to browse and `Esc` to return. All four examples use sample data and work offline.
 
-Use Everywhere Canary 44 (`1.0.0-canary.20261223.44`) or a later 1.x build with the bundled `everywhere.api` enabled.
+Use Everywhere Canary 44 (`1.0.0-canary.20261223.44`) or a later 1.x build with the bundled `everywhere.api` enabled. Keep 1.4.0 on Canary 42 or 43.
 
 ## Get started
 
@@ -20,6 +20,14 @@ Click anywhere on a chat card to open it. Cards highlight at the edges without p
 Wide windows can show History on the left and Context Insight on the right. In compact windows the inspector floats over the chat. In settings you can turn off automatic opening in Expanded mode or lock just the inspector’s width.
 
 The original Everywhere support card sits below the Home header. Star and Sponsor use the host’s own actions. Dismiss the card with its close button and Everywhere remembers the choice, including when you return to the original Home.
+
+## Attach a usage snapshot to a draft
+
+Open **Overview** in the right sidebar and select **Attach usage to draft** on the Context card. The snapshot records usage, known capacity, estimated next input, loaded turns and request count. It omits chat text, titles, file names and model names. Chatlet 1.3 also displays this chip in the bubble.
+
+Nothing is sent automatically. Remove the old attachment to take a fresh reading. Turn off **Allow local report export** to hide the button. Sent snapshots stay readable after the mod is disabled.
+
+On hosts with `everywhere.api` 1.1, inspect the selected assistant’s context limit below the starter cards. Tool estimates use the host’s combined rules for the loaded branch. Mod attachment estimates use only saved fallback text. A sending mod can supply different content.
 
 ## Inside Chatlet
 

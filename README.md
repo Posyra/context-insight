@@ -60,7 +60,7 @@ With [Chatlet 1.2 or later](https://github.com/Posyra/chatlet), click the live m
 
 ## Install and choose a home page
 
-Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261223.44` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere.
+Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261223.44` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere. On Canary 42 or 43, keep [1.4.0](https://github.com/Posyra/context-insight/releases/tag/v1.4.0).
 
 1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
 2. Open **Mods → … → Import package (.zip)** in Everywhere. Select the downloaded ZIP without unpacking it.
@@ -103,6 +103,16 @@ Open **Activity → References** or select a skill or MCP badge in the composer 
 In a wide chat, keep [both sides open](docs/examples/shared-history.png) or [just the inspector](docs/examples/shared-insights.png). Drag each divider independently. Collapsing the inspector preserves the current page. If you close the tab, use `+` in the right sidebar or select the portrait to reopen it. In a [narrow window](docs/examples/chat-compact.png) the inspector floats above the chat and leaves the History button accessible.
 
 Under **Mods → Context Insight → Settings**, you can disable automatic opening in Expanded mode or turn on **Lock the width of the Context Insight tab**. Choose 280–560 logical pixels. Switching tabs, collapsing the inspector or turning off the lock restores the right divider position saved by Everywhere.
+
+### Attach a usage snapshot to a draft
+
+Open **Overview** in the right sidebar and select **Attach usage to draft** on the Context card. The snapshot records usage, known capacity, estimated next input, loaded turns and request count. It omits chat text, titles, file names and model names. Chatlet 1.3 also displays this chip in the bubble.
+
+Nothing is sent automatically. Remove the old attachment to take a fresh reading. Turn off **Allow local report export** to hide the button. Sent snapshots stay readable after the mod is disabled.
+
+On hosts with `everywhere.api` 1.1, inspect the selected assistant’s context limit below the starter cards. Tool estimates use the host’s combined rules for the loaded branch. Mod attachment estimates use only saved fallback text. A sending mod can supply different content.
+
+[See the snapshot in the sidebar and draft](docs/examples/usage-attachment.png)
 
 ### Optional local shortcuts
 

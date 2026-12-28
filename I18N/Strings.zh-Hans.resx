@@ -371,7 +371,7 @@
     <value>允许导出本地报告</value>
   </data>
   <data name="ContextInsight_AllowReportExport_Help" xml:space="preserve">
-    <value>仅在点击导出时写入 Markdown 和 CSV 文件。</value>
+    <value>手动导出 Markdown 和 CSV 报告，或将仅含用量数字的快照附加到草稿。附加不会发送消息。</value>
   </data>
   <data name="ContextInsight_IncludeReportLabels" xml:space="preserve">
     <value>在报告中附带标题和事件名称</value>
