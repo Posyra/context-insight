@@ -1,5 +1,21 @@
 # 更新日志 / Changelog
 
+## [1.5.0] - 2026-12-28
+
+### 把当前用量带到下一轮对话
+
+- 在右侧「概览」中点「附加用量快照到草稿」。快照只包含占用量、读数来源、已知容量、预计下次输入以及轮次和请求数。不含对话正文、文件名、模型名或会话标识。确认发送前可移除。浮语 1.3 支持在气泡内查看和附加。
+- 工具估算采用宿主为当前分支合并的规则。修正文本附件计数。模组附件按保留的备用文本估算，发送方生成的额外内容可能与估算有差异。
+- 在 `everywhere.api` 1.1 提供的空白会话区域查看当前助手的上下文上限并直达洞察。兼容新版模型价格目录和减少动态效果设置，修复鼠标停在侧栏按钮时热卸载可能需要重启的问题。
+- **升级要求**　请先更新至 Everywhere `1.0.0-canary.20261223.44` 或更新的 1.x 版本，启用内置 `everywhere.api`。Canary 44 可直接使用侧栏和附件。Canary 42、43 用户请保留 v1.4.0。
+
+### Bring a usage snapshot into the next turn
+
+- Choose **Attach usage to draft** in Overview. The snapshot includes usage, its source, known capacity, estimated next input, turn count and request count. It excludes chat text, file names, model names and conversation IDs. Remove it before sending or use it inside Chatlet 1.3.
+- Tool estimates follow the host’s combined rules on the selected branch. Text attachments now count their actual text. Mod attachment estimates use saved fallback text. A sending mod may supply different content.
+- On hosts with the `everywhere.api` 1.1 starter area, check the selected assistant’s limit and open the inspector. This version also supports the revised price catalog and reduced motion preference, and releases hovered sidebar controls during hot unload.
+- **Upgrade**　Use Everywhere `1.0.0-canary.20261223.44` or later in the 1.x series with the bundled `everywhere.api` enabled. The inspector and attachment action work on Canary 44. Stay on v1.4.0 for Canary 42 or 43.
+
 ## [1.4.0] - 2026-12-20
 
 ### 在右侧看洞察，左侧保留会话历史
