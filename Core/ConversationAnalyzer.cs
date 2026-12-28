@@ -354,6 +354,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 TextSelectionAttachment => Tr.Of("选中文本", "Text selection"),
                 VisualElementAttachment => Tr.Of("界面元素", "Visual element"),
                 TextAttachment => Tr.Of("文本附件", "Text attachment"),
+                ModAttachment mod => Tr.Of("模组附件 · ", "Mod attachment · ") + Brief(mod.TypeId, 80),
                 FileAttachment file => Path.GetFileName(file.FilePath.Replace('\\', '/')),
                 _ => Tr.Of("附件", "Attachment")
             };
@@ -361,12 +362,13 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             try { text = PromptProjection.Attachment(attachment); }
             catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { }
             var isReference = attachment is FileAttachment { IsImage: true };
-            var placeholder = attachment is TextAttachment { Text.Length: > 0 } && attachment.ToString() == typeof(TextAttachment).FullName;
+            var isMod = attachment is ModAttachment;
             return new Draft
             {
-                Key = key, Cat = Cat.Attachments, Kind = isReference ? ItemKind.ImageReference : placeholder ? ItemKind.AttachmentPlaceholder : ItemKind.Attachment,
-                Title = title, Detail = placeholder ? Tr.Of("宿主仅提供类型占位符", "Only a type placeholder was projected") : isReference ? Tr.Of("文件引用，未附带像素", "File reference only") : Brief(text, 96),
-                Tag = (attachment as FileAttachment)?.MimeType, Tokens = TokenCounter.Count(text), Measured = text.Length > 0,
+                Key = key, Cat = Cat.Attachments, Kind = isReference ? ItemKind.ImageReference : isMod ? ItemKind.ModAttachment : ItemKind.Attachment,
+                Title = title, Detail = isMod ? (text.Length == 0 ? Tr.Of("没有备用文本，未计入估算", "No fallback text, excluded from estimate")
+                    : Tr.Of("按备用文本估算", "Estimated from fallback text")) : isReference ? Tr.Of("文件引用，未附带像素", "File reference only") : Brief(text, 96),
+                Tag = (attachment as FileAttachment)?.MimeType, Tokens = TokenCounter.Count(text), Measured = !isMod && text.Length > 0,
                 Time = node.CreatedAt, NodeId = node.Id, Pos = pos, Load = text.Length > 0 ? () => new(text) : null
             };
         }
@@ -982,7 +984,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 new(nodeCount, _unloaded, _unmeasured, _images, limited)
                 {
                     ProtectedBlocks = items.Count(i => i.IsProtected && i.To == ContextItem.Open),
-                    AttachmentPlaceholders = items.Count(i => i.Kind == ItemKind.AttachmentPlaceholder && i.To == ContextItem.Open),
+                    ModAttachments = items.Count(i => i.Kind == ItemKind.ModAttachment && i.To == ContextItem.Open),
                     OmittedReasoning = _omittedReasoning, OffloadedImages = _offloadedImages
                 }, _references.Build(_events, prefix.McpServerNames));
         }

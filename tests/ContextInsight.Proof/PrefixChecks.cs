@@ -1,5 +1,7 @@
 using Everywhere.AI;
 using Everywhere.Chat;
+using Everywhere.Chat.Plugins;
+using Everywhere.Modding.Abstractions;
 using Everywhere.Harness;
 using Everywhere.Modding.Testing;
 using Everywhere.StrategyEngine;
@@ -22,6 +24,24 @@ internal static class PrefixChecks
         var user = await root.DispatchAsync(() => root.Data.StartTurn(new UserChatMessage("first", [])));
         var tail = await root.DispatchAsync(() => root.Data.Append(new AssistantChatMessage()));
         var configuration = new AdvancedAssistantConfiguration { ModelId = Scenario.Model, ContextLimit = 200_000 };
+        var assistant = new CustomAssistant { Configuration = new AdvancedAssistantConfiguration { ModelId = Scenario.Model, SupportsToolCall = true } };
+        var rules = host.Services.GetRequiredService<IChatToolRulesetRegistry>();
+        var evaluated = 0;
+        var original = source.Capture(root, assistant, null, 200_000);
+        await using (rules.Register(new RuleOwner(host), current =>
+        {
+            if (current.OwnerNode != tail || current.ChatContext != root || current.CustomAssistant != assistant ||
+                current.UserMessage?.Content != "first") return null;
+            evaluated++;
+            return new NoTools();
+        }))
+        {
+            var constrained = source.Capture(root, assistant, null, 200_000);
+            check(evaluated == 1 && original.Tools.Count > 0 && constrained.Tools.Count == 0,
+                $"configured prefix uses the registered tool rules for the selected branch ({original.Tools.Count} → {constrained.Tools.Count})");
+        }
+        check(source.Capture(root, assistant, null, 200_000).Tools.SequenceEqual(original.Tools),
+            "removing a ruleset restores the tool estimate without changing assistant settings");
         var session = new OfflineSession(configuration);
         await using var generation = new GenerationContext(new ServiceCollection().BuildServiceProvider(), session, null,
             new Renderer(), "changed prompt", Modalities.Text, 80, -1, new GenerationApprovalState(default), true, tail);
@@ -69,6 +89,24 @@ internal static class PrefixChecks
         check(switched.Source == PrefixSource.Unavailable, "a stored prefix cannot cross a model change when replaying history");
         var bypassed = await source.ResolveAsync(saved, PrefixContent.None, false, CancellationToken.None);
         check(bypassed.Source == PrefixSource.Unavailable, "opting out bypasses saved prefix counts");
+    }
+
+    private sealed class NoTools : IToolRulesets
+    {
+        public bool? GetPluginRule(IChatPluginKey plugin) => false;
+        public bool? GetFunctionRule(IChatPluginKey plugin, ChatFunction function) => false;
+    }
+
+    private sealed class RuleOwner(IModTestContext host) : IModContext
+    {
+        public string ModId => "fixture.rules";
+        public IServiceProvider Services => host.Services;
+        public CancellationToken Stopping => default;
+        public ModStopReason? StopReason => null;
+        public IModCatalog Mods => host.Mods;
+        public string InstallationDirectory => host.DataDirectory;
+        public string DataDirectory => host.DataDirectory;
+        public void Register(object resource) => throw new NotSupportedException();
     }
 
     private sealed class OfflineSession(AssistantConfiguration configuration) : ModelSession(configuration,

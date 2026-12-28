@@ -12,7 +12,7 @@ internal enum Cat
 internal enum ItemKind
 {
     PromptSection, SkillCatalog, ToolSchema, UserText, Attachment, Image, Summary, Notice, SkillLoad,
-    Thinking, Answer, ToolCall, ToolResult, RetainedUser, ImageReference, ImageCaption, RuntimeReminder, AgentReport, Strategy, AttachmentFrame, AttachmentPlaceholder
+    Thinking, Answer, ToolCall, ToolResult, RetainedUser, ImageReference, ImageCaption, RuntimeReminder, AgentReport, Strategy, AttachmentFrame, ModAttachment
 }
 
 internal static class Cats
@@ -159,7 +159,7 @@ internal sealed record PrefixInfo(PrefixSource Source, int SystemTokens, int Ski
 internal sealed record AnalysisCoverage(int Nodes, int Unloaded, int Unmeasured, int Images, bool RoundLimited)
 {
     public int ProtectedBlocks { get; init; }
-    public int AttachmentPlaceholders { get; init; }
+    public int ModAttachments { get; init; }
     public int OmittedReasoning { get; init; }
     public int OffloadedImages { get; init; }
 }

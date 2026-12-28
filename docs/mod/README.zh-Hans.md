@@ -6,7 +6,7 @@
 
 启用插件后，点击上方的界面示例即可放大。用左右方向键切换图片，按 `Esc` 返回。四组截图均使用示例数据，可离线查看。
 
-需要 Everywhere Canary 42（`1.0.0-canary.20261219.42`）或更新的 1.x 版本，并启用内置 `everywhere.api`。
+需要 Everywhere Canary 44（`1.0.0-canary.20261223.44`）或更新的 1.x 版本，并启用内置 `everywhere.api`。
 
 ## 从这里开始
 

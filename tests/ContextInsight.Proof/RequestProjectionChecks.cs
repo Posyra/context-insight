@@ -21,7 +21,11 @@ internal static class RequestProjectionChecks
         var assembler = new ConversationAnalyzer(counter);
         using var selection = new TextSelectionAttachment("first\nsecond\r\nthird", isTextIncomplete: true);
         var file = new FileAttachment(new DirectLocaleKey("file"), "notes & examples.txt", string.Empty, "text/plain", "A < B");
-        var request = new UserStrategyChatMessage("Question", [new TextAttachment(new DirectLocaleKey("test"), "Hello & world"), selection, file],
+        var snapshot = new ModAttachment(new DirectLocaleKey("source"), "sample:a&b", TablerIconKind.File,
+            payloadJson: "{\"private\":1234}", fallbackPrompt: "Visible snapshot\r\nonly");
+        var opaque = new ModAttachment(new DirectLocaleKey("empty"), "sample:opaque", TablerIconKind.File,
+            payloadJson: "{\"private\":5678}", fallbackPrompt: "  ");
+        var request = new UserStrategyChatMessage("Question", [new TextAttachment(new DirectLocaleKey("test"), "Hello & world"), selection, file, snapshot, opaque],
             new Strategy { Id = "proof", NameKey = new DirectLocaleKey("test"), Body = "Rewrite the input" });
         var user = chat.StartTurn(request);
         var reply = new AssistantChatMessage();
@@ -57,24 +61,25 @@ internal static class RequestProjectionChecks
         };
         var offline = assembler.Analyze(chat, prefix);
         var host = await ChatHistoryBuilder.CaptureModelInputAsync(renderer, "system", [request, reply], Modalities.Text, null,
-            CancellationToken.None, targetDialect: "openai");
+            targetDialect: "openai");
         var promptTexts = host.History.SelectMany(m => m.Contents.OfType<AI.TextContent>()).Select(t => t.Text).ToArray();
         var projectedUser = string.Concat(offline.Items.Where(i => i.NodeId == user.Id && i.Kind is ItemKind.Strategy or ItemKind.UserText)
             .Select(i => i.Load?.Invoke()?.Text));
         check(promptTexts.Contains(projectedUser) && projectedUser == Renderer.Head + "Question",
             "strategy injection and user text match the rendered request");
         var attachments = offline.Items.Where(i => i.NodeId == user.Id &&
-            i.Kind is ItemKind.Attachment or ItemKind.AttachmentPlaceholder).Select(i => i.Load?.Invoke()?.Text).ToArray();
-        check(attachments.Length == 3 && attachments.SequenceEqual(promptTexts.Where(t => t.StartsWith("<Attachment ", StringComparison.Ordinal))) &&
-            attachments[1]?.Contains(selection.Text, StringComparison.Ordinal) == true,
+            i.Kind is ItemKind.Attachment or ItemKind.ModAttachment).Select(i => i.Load?.Invoke()?.Text).OfType<string>().ToArray();
+        check(attachments.Length == 4 && attachments.SequenceEqual(promptTexts.Where(t => t.StartsWith("<Attachment ", StringComparison.Ordinal))) &&
+            attachments[0].Contains("Hello & world") && attachments[1].Contains(selection.Text, StringComparison.Ordinal),
             "text, mixed-newline selection and file wrappers match the host byte for byte");
         var descriptions = offline.Items.Where(i => i.Kind == ItemKind.ImageReference).Take(2).Select(i => i.Load?.Invoke()?.Text).ToArray();
         check(descriptions.Length == 2 && descriptions.SequenceEqual(promptTexts.Where(t => t.StartsWith("<Image ", StringComparison.Ordinal))),
             "each image reference matches the native host on the target platform");
-        var sendsPlaceholder = !promptTexts.Any(t => t.Contains("Hello & world"));
-        check(offline.Coverage.AttachmentPlaceholders == (sendsPlaceholder ? 1 : 0) && (!sendsPlaceholder ||
-            offline.Items.Single(i => i.Kind == ItemKind.AttachmentPlaceholder).Load?.Invoke()?.Text.Contains("Hello & world") == false),
-            "text-only placeholders count exactly what the host exposes to the model");
+        var modItems = offline.Items.Where(i => i.Kind == ItemKind.ModAttachment).ToArray();
+        check(offline.Coverage.ModAttachments == 2 && modItems.Length == 2 && modItems.All(i => !i.Measured) &&
+            modItems[0].Tokens == TokenCounter.Count(attachments[3]) && attachments[3].Contains("sample:a&amp;b") &&
+            attachments[3].Contains("Visible snapshot\r\nonly") && modItems[1].Tokens == 0 && modItems[1].Load is null &&
+            attachments.All(t => !t.Contains("private")), "mod attachments count only the host fallback, never opaque payloads or header text");
         check(offline.Items.Count(i => i.Kind == ItemKind.AttachmentFrame) == 2 && offline.Current[Cat.Media] == 0 && offline.Current[Cat.Attachments] > 0 &&
             offline.Current[Cat.Reminders] == TokenCounter.Count(prefix.Reminders[0]) && offline.Current[Cat.AgentResults] == TokenCounter.Count("Child report") + 4,
             "one wrapper per tool span, text-only image references, reminders and subagent reports are separate");

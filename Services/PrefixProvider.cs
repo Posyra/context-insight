@@ -25,6 +25,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
     }
     private readonly IPromptService? _prompts = services.GetService(typeof(IPromptService)) as IPromptService;
     private readonly IChatPluginManager? _plugins = services.GetService(typeof(IChatPluginManager)) as IChatPluginManager;
+    private readonly IChatToolRulesetRegistry? _toolRules = services.GetService(typeof(IChatToolRulesetRegistry)) as IChatToolRulesetRegistry;
     private readonly string _path = Path.Combine(dataDirectory, "prefix-counts.db");
     private readonly Lock _gate = new();
 
@@ -141,7 +142,9 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
             // Text-only capture avoids image reads, downloads and decoding. The host checks that the
             // prefix still matches before returning its locked tools and anchored reminders.
             var input = await ChatHistoryBuilder.CaptureModelInputAsync(generation.PromptRenderer, captured.SystemPrompt, selected,
-                Modalities.Text, null, token, context, identity.Dialect, generation.Session.SupportsToolResultBlocks).ConfigureAwait(false);
+                Modalities.Text, null, context, identity.Dialect, generation.Session.SupportsToolResultBlocks,
+                // This is an offline estimate. Never re-run a third-party handler to inspect a saved prompt.
+                modAttachmentRegistry: null, cancellationToken: token).ConfigureAwait(false);
             var projected = context.PrefixState.ProjectReadOnly(input.History, identity, DateTimeOffset.UtcNow);
             if (projected is null || projected.History.Count == 0) return captured;
             var messages = input.History.ToHashSet(ReferenceEqualityComparer.Instance);
@@ -176,9 +179,15 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
             if (_plugins is not null && assistant is { IsToolCallEnabled: true, Configuration.SupportsToolCall: true })
             {
                 var path = root.Data.SelectedNodes;
-                var user = path.Count > 0 ? path[^1].Turn?.UserNode : null;
-                var strategy = user is { IsMessageLoaded: true, Message: UserStrategyChatMessage message } ? message.Strategy : null;
-                var rules = new ToolRulesetsPipeline([assistant.ToolEnablementRulesets, strategy?.ToolPatternRulesets, root.ToolPatternRulesets]);
+                var owner = path.LastOrDefault();
+                var user = owner?.Turn?.UserNode;
+                // The registry needs a real owner and may read its user message. Never fabricate a
+                // turn or fetch an unloaded body just to estimate a new chat's tool definitions.
+                var rules = _toolRules is not null && owner is { IsMessageLoaded: true } && user is { IsMessageLoaded: true }
+                    ? _toolRules.BuildRulesets(new(assistant.Configuration, root, owner, assistant))
+                    : new ToolRulesetsPipeline([assistant.ToolEnablementRulesets,
+                        user is { IsMessageLoaded: true, Message: UserStrategyChatMessage message } ? message.Strategy.ToolPatternRulesets : null,
+                        root.ToolPatternRulesets]);
                 foreach (var plugin in _plugins.NativePlugins.Cast<ChatPlugin>().Concat(_plugins.McpPlugins))
                 {
                     if (tools.Count >= 2048) break;

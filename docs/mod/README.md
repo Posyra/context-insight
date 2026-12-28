@@ -6,7 +6,7 @@ By [Posyra](https://github.com/Posyra)
 
 Once enabled, select a screenshot above to enlarge it. Use left and right arrows to browse and `Esc` to return. All four examples use sample data and work offline.
 
-Use Everywhere Canary 42 (`1.0.0-canary.20261219.42`) or a later 1.x build with the bundled `everywhere.api` enabled.
+Use Everywhere Canary 44 (`1.0.0-canary.20261223.44`) or a later 1.x build with the bundled `everywhere.api` enabled.
 
 ## Get started
 

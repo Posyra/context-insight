@@ -60,7 +60,7 @@ With [Chatlet 1.2 or later](https://github.com/Posyra/chatlet), click the live m
 
 ## Install and choose a home page
 
-Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261219.42` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere.
+Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261223.44` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere.
 
 1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
 2. Open **Mods → … → Import package (.zip)** in Everywhere. Select the downloaded ZIP without unpacking it.

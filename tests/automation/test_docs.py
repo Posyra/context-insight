@@ -16,7 +16,7 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn(image, public)
             self.assertIn('https://github.com/Posyra/chatlet', public)
             for guide in (public, bundled):
-                for term in ('1.2', '1.5', 'everywhere.api', '1.0.0-canary.20261219.42', '`+`'):
+                for term in ('1.2', '1.5', 'everywhere.api', '1.0.0-canary.20261223.44', '`+`'):
                     self.assertIn(term, guide)
             self.assertIn('遥测' if suffix else 'telemetry', bundled)
             self.assertGreater(min(size(ROOT / image)), 480)

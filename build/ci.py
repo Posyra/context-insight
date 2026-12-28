@@ -14,12 +14,12 @@ import zipfile
 from .catalog import verify_catalog
 from .package import DIST, PROJECT, archive_name, read_version, sha256, stage_archive, verify_assets
 
-HOST_VERSION = '1.0.0-canary.20261220.43'
+HOST_VERSION = '1.0.0-canary.20261223.44'
 # Official Sylinko/Everywhere release digests. Verify before unpacking or loading the SDK references.
 HOSTS = {
-    'linux-x64': ('Linux-x64', 'tar.zst', '99fa4de6438bc69c39bd9d8938f8aa5ffbc3a008eb69a6ed196b383be120b17b'),
-    'osx-arm64': ('macOS-arm64', 'pkg', 'eea21eaf3d4925c5e75d7ad6e82c4f250f52449fbae21b3db82078dee95465da'),
-    'win-x64': ('Windows-x64', 'zip', 'a42055b09f98bc69479b06d668d5be83e71c06d7a6d1b9bec703b891052a34a8'),
+    'linux-x64': ('Linux-x64', 'tar.zst', 'b485a40b4207c940b953cd0df1da451f7bf079abea39b5644721459392b0964f'),
+    'osx-arm64': ('macOS-arm64', 'pkg', 'e105dccb66157dadd37fbf8e9280232629f67d1e83089884a176b9b1f83e019c'),
+    'win-x64': ('Windows-x64', 'zip', '1377bdeca75b2f1258d62bafec797b855edb1dbe60f7cd92a5d34f9780898835'),
 }
 PROOF = Path('tests/ContextInsight.Proof')
 

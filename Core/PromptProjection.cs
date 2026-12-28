@@ -78,8 +78,9 @@ internal static class PromptProjection
             selection.Content?.ToString() ?? "omitted due to duplicate", "</AssociatedElement>", "</Attachment>"),
         VisualElementAttachment visual => string.Join(Environment.NewLine,
             "<Attachment type=\"visual-element\">", visual.Content?.ToString() ?? "omitted due to duplicate", "</Attachment>"),
-        // The host formats the attachment object itself. Some versions send a type placeholder.
-        TextAttachment text => string.Join(Environment.NewLine, "<Attachment type=\"text\">", text.ToString(), "</Attachment>"),
+        TextAttachment text => string.Join(Environment.NewLine, "<Attachment type=\"text\">", text.Text, "</Attachment>"),
+        ModAttachment mod when !string.IsNullOrWhiteSpace(mod.FallbackPrompt) => string.Join(Environment.NewLine,
+            $"<Attachment type=\"{SecurityElement.Escape(mod.TypeId)}\">", mod.FallbackPrompt, "</Attachment>"),
         FileAttachment file => FileReference(file),
         _ => string.Empty
     };

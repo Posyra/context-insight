@@ -83,10 +83,10 @@ internal static class InsightRules
             list.Add(new(Severity.Info, Tr.Of("部分历史尚未加载", "Some history is not loaded"),
                 Tr.Of($"有 {a.Coverage.Unloaded} 个节点的正文未加载，估算未包含它们。向上滚动聊天记录即可加载。", $"{a.Coverage.Unloaded} nodes are not loaded and are excluded from estimates. Scroll the chat to load them."), "diagnostics"));
 
-        if (a.Coverage.AttachmentPlaceholders > 0)
-            list.Add(new(Severity.Warn, Tr.Of("文本附件只有占位符", "Text attachment placeholder"),
-                Tr.Of($"宿主构建请求时有 {a.Coverage.AttachmentPlaceholders} 个文本附件只包含类型名。重要内容请直接粘贴到消息中。",
-                    $"The host projected only the type name for {a.Coverage.AttachmentPlaceholders} text attachments. Paste important text directly into the message."), "browser"));
+        if (a.Coverage.ModAttachments > 0)
+            list.Add(new(Severity.Info, Tr.Of("模组附件采用备用文本", "Mod attachment estimates"),
+                Tr.Of($"{a.Coverage.ModAttachments} 个模组附件只统计保存的备用文本。发送时模组可生成其他内容，实际用量可能不同。",
+                    $"For {a.Coverage.ModAttachments} mod attachments, only saved fallback text is counted. The sending mod may supply different content."), "browser"));
 
         if (a.Coverage.ProtectedBlocks > 0)
             list.Add(new(Severity.Info, Tr.Of("包含受保护的推理", "Protected reasoning present"),

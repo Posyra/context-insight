@@ -3,7 +3,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <EverywhereModRole>Test</EverywhereModRole>
-    <EverywhereHostVersion>[1.0.0-canary.20261219.42,2.0.0)</EverywhereHostVersion>
+    <EverywhereHostVersion>[1.0.0-canary.20261223.44,2.0.0)</EverywhereHostVersion>
     <EverywhereEnableI18N>false</EverywhereEnableI18N>
     <Nullable>enable</Nullable>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
