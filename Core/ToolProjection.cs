@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security;
 using System.Text.Json;
 using Everywhere.Chat;
@@ -10,6 +11,27 @@ namespace Posyra.ContextInsight.Core;
 /// <summary>Replays text blocks without resolving managed files or reading a remote image.</summary>
 internal static class ToolProjection
 {
+    // The host exposes the portable notification preview, but its saved rich result is internal.
+    // Read only that record. Never fetch a running job's transient delta or resolve a file path.
+    private static readonly PropertyInfo? SavedResult = typeof(BackgroundJobNotificationChatMessage)
+        .GetProperty("ResultRecord", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+    public static (string Text, IEnumerable<PromptImage?> Images) Notification(
+        BackgroundJobNotificationChatMessage job, RequestFormat format, string? workingDirectory)
+    {
+        if (SavedResult?.GetValue(job) is not ToolResultRecord record) return (job.ToString(), []);
+        if (record.Result is not ToolContentResult rich)
+            return (job.ToString(), record.Result is ViewImageFunctionResult or VisualAttachmentFunctionResult ? Images(record, format) : []);
+
+        // Completions are one user message. Even connectors with plain tool results can receive
+        // inline images here. Include unavailable/omitted notices inside the escaped body once.
+        var inline = format with { SupportsResultBlocks = true };
+        var body = Blocks(rich, record, inline, workingDirectory, job);
+        var text = new BackgroundJobNotificationChatMessage(job.JobId, job.ToolName, job.Label,
+            job.IsSuccess, body, null, job.CreatedAt).ToString();
+        return (text, inline.AcceptsImages == false ? [] : Images(record, inline).Select(image => image?.Missing == true ? null : image));
+    }
+
     public static string Text(ToolResultRecord record, RequestFormat format, string? workingDirectory)
     {
         try
@@ -39,11 +61,13 @@ internal static class ToolProjection
         record.PluginName == "mcp" || record.PluginName?.StartsWith("mcp.", StringComparison.Ordinal) == true ||
         record.FunctionName?.StartsWith(McpChatPluginSnapshot.NamespacePrefix, StringComparison.Ordinal) == true;
 
-    private static string Blocks(ToolContentResult rich, ToolResultRecord record, RequestFormat format, string? workingDirectory)
+    private static string Blocks(ToolContentResult rich, ToolResultRecord record, RequestFormat format, string? workingDirectory,
+        BackgroundJobNotificationChatMessage? job = null)
     {
         var files = record.Files;
         var referencesOnly = ReferencesOnly(record);
         var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(job?.ErrorMessage)) lines.Add(job.ErrorMessage);
         foreach (var block in rich.Blocks)
         {
             switch (block)
@@ -58,6 +82,8 @@ internal static class ToolProjection
                     else if (referencesOnly) lines.Add(string.IsNullOrEmpty(attachment.FilePath)
                         ? "Tool image unavailable on this device."
                         : $"Image ({attachment.MimeType}, view_image): {attachment.FilePath}");
+                    else if (job is not null && string.IsNullOrEmpty(attachment.FilePath)) lines.Add("Tool image unavailable on this device.");
+                    else if (job is not null && format.AcceptsImages == false) lines.Add("Tool image omitted.");
                     else if (!format.SupportsResultBlocks && !string.IsNullOrEmpty(attachment.FilePath))
                         lines.Add("See the accompanying tool image.");
                     break;

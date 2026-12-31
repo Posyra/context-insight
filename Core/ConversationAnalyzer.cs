@@ -130,7 +130,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                         break;
                     case BackgroundJobNotificationChatMessage job:
                     {
-                        var text = job.ToString();
+                        var (text, images) = ToolProjection.Notification(job, Format, prefix.WorkingDirectory);
                         var tokens = counter.CountText(job, text);
                         var child = _linked?.TakeJob(job);
                         var report = child is not null && job.IsSuccess;
@@ -139,6 +139,12 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                             Title = report ? Tr.Of("子代理后台回报", "Background agent report") : Tr.Of("后台任务通知", "Background job"),
                             Detail = job.Label, Tag = job.ToolName, Tokens = tokens, Time = node.CreatedAt, NodeId = node.Id, Pos = i, Ok = job.IsSuccess,
                             Load = () => new(text) });
+                        var index = 0;
+                        foreach (var image in images)
+                        {
+                            var occurrence = new ChatImageOccurrence(node.Id, 0, index++);
+                            if (image is not null) AddImage(occurrence, $"{node.Id:N}.i{occurrence.ImageIndex}", image, node.CreatedAt, i, null);
+                        }
                         Event(EventKind.BackgroundJob, node.CreatedAt, job.Label, job.ToolName, tokens, node.Id);
                         break;
                     }

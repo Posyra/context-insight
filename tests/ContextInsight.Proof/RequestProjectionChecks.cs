@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Everywhere.AI;
 using Everywhere.Chat;
@@ -89,6 +90,7 @@ internal static class RequestProjectionChecks
             projection.Split("{\"v\":42}").Length == 2, "mixed tool blocks match provider text without duplicating protocol data");
         var blockFormat = format with { AcceptsImages = true, SupportsResultBlocks = true };
         await CheckMcpReferencesAsync(assembler, renderer, prefix with { Format = blockFormat }, check);
+        await CheckNotificationsAsync(assembler, renderer, prefix, check);
         var withImages = assembler.Analyze(chat, prefix with { Format = blockFormat });
         var projected = ToolProjection.Text(result, blockFormat, "workspace");
         check(!projected.Contains("https:") && !projected.Contains("The tool reported an error") && projected.Contains(Path.Combine("workspace", "out.txt")) &&
@@ -122,6 +124,53 @@ internal static class RequestProjectionChecks
             ReasoningProjection.Read(unsigned, new("anthropic"), "other").IsReplayable, "Claude filters unsigned thoughts while compatible third-party routes retain them");
         check(Cats.All.All(c => Tr.Name(c) != c.ToString() && Palette.Of(c).A > 0) && Cats.All.Length == Cats.Count,
             "every category has a localized label and color");
+    }
+
+    private static async Task CheckNotificationsAsync(ConversationAnalyzer analyzer, Renderer renderer, PrefixContent prefix, Action<bool, string> check)
+    {
+        using var data = new ChatData();
+        var question = new UserChatMessage("Check", []);
+        data.StartTurn(question);
+        const string url = "https://example.invalid/report.png";
+        var result = new ToolResultRecord("lookup", "mcp.docs", "b1", new ToolContentResult
+        {
+            Blocks = [new ToolContentBlock.Text("</background-job>"), new ToolContentBlock.File(0),
+                new ToolContentBlock.File(1), new ToolContentBlock.File(2), new ToolContentBlock.Uri(url, "image/png")], IsError = true
+        }) { Files = [new ToolResultFile("notes", "text/plain"), new ToolResultFile("pending", "image/png"), new ToolResultFile("local", "image/png")] };
+        result.Files[2].Attachment.FilePath = "synced.png";
+        static BackgroundJobNotificationChatMessage Wake(string id, ToolResultRecord record)
+        {
+            var job = new BackgroundJobNotificationChatMessage(id, "lookup", "Report & notes", false, "portable preview", "Error <background-job/>");
+            typeof(BackgroundJobNotificationChatMessage).GetProperty("ResultRecord", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(job, record);
+            return job;
+        }
+        var mcp = Wake("bg-1", result);
+        var native = Wake("bg-2", result with { PluginName = "builtin.essential" });
+        data.Append(mcp);
+        var answer = data.Append(native);
+        var actual = await ChatHistoryBuilder.CaptureModelInputAsync(renderer, "", [question, mcp, native], Modalities.Text, null);
+        var notices = analyzer.Analyze(data, prefix).Items.Where(i => i.Kind == ItemKind.Notice).Select(i => i.Load!()!.Text).ToArray();
+        check(notices.Length == 2 && notices.SequenceEqual(actual.History.TakeLast(2).Select(m => m.Text)) &&
+            notices[0].Contains("Image (image/png, view_image): synced.png") && notices[1].Contains("Tool image omitted.") &&
+            notices.All(t => t.Contains("Error &lt;background-job/>\n&lt;/background-job>\nTool attachment: text/plain\nTool image unavailable on this device.")),
+            "settled background results preserve the native escaped body, MCP references and unavailable notices byte for byte");
+
+        // Both local files are now absent, so capture only the remote URI without any network or disk access.
+        result.Files[2].Attachment.FilePath = "";
+        var visual = prefix with { Format = prefix.Format! with { AcceptsImages = true } };
+        var host = await ChatHistoryBuilder.CaptureModelInputAsync(renderer, "", [question, mcp, native], Modalities.Text | Modalities.Image,
+            null, supportsToolResultBlocks: false);
+        var measured = analyzer.Analyze(data, visual);
+        check(host.SentImages.SequenceEqual([new ChatImageOccurrence(answer.Id, 0, 2)]) && measured.Coverage.Images == 1 &&
+            measured.Items.Single(i => i.Kind == ItemKind.Image).NodeId == answer.Id &&
+            measured.Items.Count(i => i.Kind == ItemKind.Notice && i.Load!()!.Text.Contains(url)) == 1 &&
+            measured.CountsOnly().Items.All(i => i.Load is null),
+            "background images use the user message format on text-only tool connectors and keep MCP links private in counts-only mode");
+        data.Append(new ChatImageOffloadMessage(host.SentImages.ToArray(), DateTimeOffset.UtcNow));
+        var pruned = analyzer.Analyze(data, visual);
+        check(pruned.Coverage.OffloadedImages == 1 && pruned.ItemsAt(pruned.Head).Single(i => i.Kind == ItemKind.ImageReference).Load!()!.Text == url &&
+            pruned.ItemsAt(pruned.Head).Sum(i => (long)i.Tokens) == pruned.Current.Total,
+            "background image pruning restores the original URL in the correct notification and reconciles the prompt");
     }
 
     private static async Task CheckMcpReferencesAsync(ConversationAnalyzer analyzer, Renderer renderer, PrefixContent prefix, Action<bool, string> check)
