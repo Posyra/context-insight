@@ -152,9 +152,20 @@ internal static class SubagentChecks
         var agent = SubagentBranch.Find(earlier, child.Metadata.Id)!;
         await Load(earlier, earlier.SelectedTurns[0]);
         foreach (var turn in agent.SelectedTurns) await Load(agent, turn);
-        check(analyzer.Analyze(earlier, PrefixContent.None).Agents is
+        var partial = analyzer.Analyze(earlier, PrefixContent.None);
+        check(partial.Agents is
             [{ Partial: true, Report: "", Brief: "", Turns: 1, Input: 100, LastWindow: null, Running: false, Failed: false, Canceled: false }],
             "a later unloaded parent reply prevents the earlier linked report from appearing as the last known outcome");
+        RequestInsight Request(ChatMessageNode node, long total) => new(node.Id, "agent-model", node.CreatedAt,
+            new(total - 10, 5, 10, 2, total, 0.2))
+        {
+            InvocationId = Guid.NewGuid(), OriginChatId = agent.Metadata.Id,
+            Purpose = StatisticsModelInvocationPurpose.SubagentResponse, Succeeded = true
+        };
+        var history = Scenario.Snapshot(partial).History! with { Requests = [Request(initial, 120), Request(next, 250)] };
+        var incomplete = UsageReconciliation.Match(partial, history, null, out _);
+        check(incomplete.Agents is [{ RecordedTokens: 120, Model: null, LastWindow: null, Partial: true }] && incomplete.Billed.Total == 370,
+            "earlier ledger rows contribute to usage without becoming the latest model or window while a parent reference is unknown");
         await Load(earlier, earlier.SelectedTurns[^1]);
         check(analyzer.Analyze(earlier, PrefixContent.None).Agents is [{ Partial: false, Turns: 2, Input: 260, Report: "second report" }],
             "loading the later parent reference reveals the cached continuation without guessing from the child selection");
@@ -164,6 +175,9 @@ internal static class SubagentChecks
         await Load(nested, nested.SelectedTurns[^1]);
         check(Read().Agents is [{ Partial: true, Turns: 2, Steps: 1, Input: 160, Report: "second report" }],
             "loading one child turn counts only that turn and marks the estimate incomplete");
+        check(UsageReconciliation.Match(Read(), history, null, out _).Agents is
+            [{ Partial: true, Model: "agent-model", RecordedTokens: 370, LastWindow: 250 }],
+            "the exact latest reference restores its window even when an earlier child body remains unloaded");
         await Load(cold, cold.SelectedTurns[0]);
         await Load(nested, nested.SelectedTurns[0]);
         var loaded = Read();

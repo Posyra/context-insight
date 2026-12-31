@@ -139,6 +139,8 @@ internal sealed record AgentInfo(Guid ChatId, string Title, int ParentStep, int 
     public Guid? ParentChatId { get; init; }
     // Null distinguishes legacy, embedded one-off conversations from branch-linked agents.
     public ImmutableHashSet<Guid>? BranchNodes { get; init; }
+    // A later unloaded parent may have continued this child. Its previous window is not current.
+    public Guid? LatestAssistantId { get; init; }
     public int Turns { get; init; }
     public bool Partial { get; init; }
     public bool Canceled { get; init; }

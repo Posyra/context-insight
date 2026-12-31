@@ -178,11 +178,14 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                         child.ParentStep, child.ParentTurn, child.Succeeded, depth + 1);
                     // A history jump can load only the earlier parent turns. A later unloaded
                     // assistant may have continued this agent, even if its own history is cached.
-                    if (lastMissingAssistant > child.ParentPosition)
-                        info = info with { Partial = true, Brief = "", Report = "", LastWindow = null, Running = false, Failed = false, Canceled = false };
+                    var unknownTail = lastMissingAssistant > child.ParentPosition;
+                    if (unknownTail)
+                        info = info with { Partial = true, Brief = "", Report = "", Model = null, LastWindow = null, ContextLimit = null,
+                            Running = false, Failed = false, Canceled = false };
                     _agents.Add(info with
                     {
                         ReportTokens = child.ReportTokens, ParentChatId = _chatId, Partial = info.Partial || child.LastTurn is null,
+                        LatestAssistantId = unknownTail ? null : child.LastTurn?.SelectedNodes.LastOrDefault(n => n.MessageKind == ChatMessageKind.Assistant)?.Id,
                         BranchNodes = selected.Where(n => n.MessageKind == ChatMessageKind.Assistant).Select(n => n.Id).ToImmutableHashSet()
                     });
                 }

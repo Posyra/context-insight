@@ -109,6 +109,9 @@ internal static class UsageReconciliation
                 if (agent.BranchNodes is { } nodes && (request.NodeId is not { } node || !nodes.Contains(node))) continue;
                 usage = usage.Add(request.Tokens);
                 if (request.InvocationId is { } id && prices.TryGetValue(id, out var amount)) { priced++; cost += amount; }
+                // Earlier turns still contribute to the total. Only an identified latest reply
+                // can restore the current window of a reusable agent after a partial history load.
+                if (agent.BranchNodes is not null && agent.LatestAssistantId != request.NodeId) continue;
                 if (!request.Succeeded || request.Tokens.Total is not > 0 || last?.Started > request.Started) continue;
                 if (request.Purpose is StatisticsModelInvocationPurpose.SubagentResponse or StatisticsModelInvocationPurpose.ChatResponse or
                     StatisticsModelInvocationPurpose.ContinueResponse) last = request;
