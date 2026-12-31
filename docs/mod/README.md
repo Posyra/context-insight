@@ -8,6 +8,8 @@ Once enabled, select a screenshot above to enlarge it. Use left and right arrows
 
 Use Everywhere Canary 46 (`1.0.0-canary.20261231.46`) or a later 1.x build. Enable the bundled `everywhere.api` 1.2 or newer within 1.x. Keep 1.4.0 on Canary 42 or 43. On Canary 44 or 45, keep 1.5.0.
 
+Each mod works on its own. For all three integrations on Canary 46, use Context Insight 1.6.0, Framelet 1.8.0 and Chatlet 1.4.0 together.
+
 ## Get started
 
 1. **Home** shows usage trends, an activity calendar, models and tools. Pick a date, search for a chat and select its card to open it.

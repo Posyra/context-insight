@@ -72,6 +72,8 @@
 
 适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261231.46` 且 `<2.0.0`。请启用随客户端提供的 `everywhere.api` 1.2 或更高的 1.x 版本。仍在使用 Canary 40 或 41 时，请保留 [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3)，先升级客户端再更新模组。Canary 42 或 43 请保留 [1.4.0](https://github.com/Posyra/context-insight/releases/tag/v1.4.0)。Canary 44 或 45 请保留 [1.5.0](https://github.com/Posyra/context-insight/releases/tag/v1.5.0)。
 
+三款模组可独立使用。若需联动，在 Canary 46 上推荐搭配上下文洞察 1.6.0、帧贴 1.8.0 和浮语 1.4.0。
+
 1. 在 [Releases](https://github.com/Posyra/context-insight/releases/latest) 的 **Assets** 中下载 `posyra.context-insight-版本号.zip`。Windows、macOS 和 Linux 共用这一个文件。`.sha256` 用于[校验下载](docs/releasing.md#verify-a-download)，`Source code` 是源码。
 2. 在 Everywhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，直接选择下载的 ZIP，无需解压。
 3. 启用 **上下文洞察**。原来的 **主页** 会直接显示统计总览，名称和导航位置保持不变。

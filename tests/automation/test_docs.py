@@ -23,7 +23,7 @@ class DocumentationTests(unittest.TestCase):
             for suffix in ('', '.zh-Hans'):
                 guide = (folder / f'README{suffix}.md').read_text(encoding='utf-8')
                 for term in ('1.0.0-canary.20261231.46', '`everywhere.api` 1.2', 'Canary 42', 'Canary 44',
-                             '1.5.0', '草稿' if suffix else 'draft'):
+                             '1.5.0', '1.6.0', '1.8.0', '1.4.0', '草稿' if suffix else 'draft'):
                     self.assertIn(term, guide)
 
     def test_companion_docs(self):

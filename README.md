@@ -72,6 +72,8 @@ With [Chatlet 1.2 or later](https://github.com/Posyra/chatlet), click the live m
 
 Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261231.46` and `<2.0.0`. Enable the bundled `everywhere.api` 1.2 or newer within 1.x. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere. On Canary 42 or 43, keep [1.4.0](https://github.com/Posyra/context-insight/releases/tag/v1.4.0). On Canary 44 or 45, keep [1.5.0](https://github.com/Posyra/context-insight/releases/tag/v1.5.0).
 
+Each mod works on its own. For all three integrations on Canary 46, use Context Insight 1.6.0, Framelet 1.8.0 and Chatlet 1.4.0 together.
+
 1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
 2. Open **Mods → … → Import package (.zip)** in Everywhere. Select the downloaded ZIP without unpacking it.
 3. Enable **Context Insight**. The dashboard opens under the existing **Home** name and icon.
