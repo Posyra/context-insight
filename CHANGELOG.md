@@ -1,5 +1,23 @@
 # 更新日志 / Changelog
 
+## [1.6.0] - 2027-01-01
+
+### 在原生侧栏查看当前分支的子助手和用量
+
+- 从聊天右侧栏的 `+` 打开 **上下文洞察**。重新选择会回到原来的页面，关闭后可从新标签页恢复。窄窗口里，历史按钮不再挡住洞察、子助手或新建标签。
+- **编队** 把同一子助手的多轮任务合并到一张卡片。点 **打开子代理对话** 可查看该分支的完整记录。与浮语 1.4.0 搭配时，也可从气泡里的洞察进入。后台任务的受理回执与最终回报分开显示。
+- 用量和开场预算跟随当前会话的助手。切换分支或重新启用模组时，无法确认归属的旧读数不会被当作当前实测。历史记录仍在加载时标明不完整，附件、导出和图钉也会核对当前分支。
+- 跟随新版宿主的工具结果回放，区分 MCP 图片引用、实际图片和后台通知。保留统计主页、每轮明细和可选的草稿用量快照。
+- **升级**　需要 Everywhere `1.0.0-canary.20261231.46` 或更新的 1.x 版本，并启用内置 `everywhere.api` 1.2 或更新的 1.x 版本。Canary 44、45 请保留 v1.5.0。
+
+### Inspect the active branch in the native sidebar
+
+- Select `+` in the chat sidebar and open **Context Insight**. Return to the same view or reopen a closed tab from the start page. Compact tabs stay clear of the History button.
+- **Agents** groups multiple turns from the same subagent. Open its branch-specific conversation directly or from the inspector inside Chatlet 1.4.0. Background receipts stay separate from completed reports.
+- Usage and starting budgets follow the conversation’s assistant. Switching branches or enabling the mod no longer attributes unverified readings to the current branch. Incomplete history is labeled. Snapshots, exports and pins check the branch before use.
+- Tool replay distinguishes MCP image references, actual images and background notifications. The Home dashboard, turn details and optional usage attachments remain available.
+- **Upgrade**　Use Everywhere `1.0.0-canary.20261231.46` or a newer 1.x build with the bundled `everywhere.api` 1.2 or later in the 1.x series enabled. Keep v1.5.0 on Canary 44 or 45.
+
 ## [1.5.0] - 2026-12-28
 
 ### 把当前用量带到下一轮对话
