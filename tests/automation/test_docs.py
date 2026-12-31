@@ -4,15 +4,26 @@ import re
 import unittest
 import xml.etree.ElementTree as ET
 
+from build.ci import HOST_VERSION
 from build.examples import ROOT, scenes, size
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_production_and_proof_target_the_same_host_and_chat_api(self):
+        for path in ('ContextInsight.csproj', 'tests/ContextInsight.Proof/ContextInsight.Proof.csproj'):
+            with self.subTest(path=path):
+                project = ET.parse(ROOT / path)
+                self.assertEqual(project.findtext('.//EverywhereHostVersion'), f'[{HOST_VERSION},2.0.0)')
+                api, = project.findall('.//EverywhereModDependency[@Include="everywhere.api"]')
+                self.assertEqual(api.get('Version'), '[1.2.0,2.0.0-0)')
+                self.assertNotEqual(api.get('Optional', 'false').lower(), 'true')
+
     def test_api_rollout(self):
         for folder in (ROOT, ROOT / 'docs/mod'):
             for suffix in ('', '.zh-Hans'):
                 guide = (folder / f'README{suffix}.md').read_text(encoding='utf-8')
-                for term in ('1.0.0-canary.20261223.44', '`everywhere.api` 1.1', 'Canary 42', '草稿' if suffix else 'draft'):
+                for term in ('1.0.0-canary.20261231.46', '`everywhere.api` 1.2', 'Canary 42', 'Canary 44',
+                             '1.5.0', '草稿' if suffix else 'draft'):
                     self.assertIn(term, guide)
 
     def test_companion_docs(self):
@@ -26,7 +37,7 @@ class DocumentationTests(unittest.TestCase):
             self.assertGreater(min(size(ROOT / attachment)), 480)
             self.assertIn('https://github.com/Posyra/chatlet', public)
             for guide in (public, bundled):
-                for term in ('1.2', '1.5', 'everywhere.api', '1.0.0-canary.20261223.44', '`+`'):
+                for term in ('1.2', '1.5', 'everywhere.api', '1.0.0-canary.20261231.46', '`+`'):
                     self.assertIn(term, guide)
             self.assertIn('遥测' if suffix else 'telemetry', bundled)
             self.assertGreater(min(size(ROOT / image)), 480)

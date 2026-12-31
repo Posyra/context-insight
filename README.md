@@ -60,7 +60,7 @@ With [Chatlet 1.2 or later](https://github.com/Posyra/chatlet), click the live m
 
 ## Install and choose a home page
 
-Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261223.44` and `<2.0.0`. Keep the bundled `everywhere.api` (Everywhere API) enabled. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere. On Canary 42 or 43, keep [1.4.0](https://github.com/Posyra/context-insight/releases/tag/v1.4.0).
+Requires [Everywhere desktop](https://github.com/Sylinko/Everywhere) `>=1.0.0-canary.20261231.46` and `<2.0.0`. Enable the bundled `everywhere.api` 1.2 or newer within 1.x. On Canary 40 or 41, keep [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3) until you upgrade Everywhere. On Canary 42 or 43, keep [1.4.0](https://github.com/Posyra/context-insight/releases/tag/v1.4.0). On Canary 44 or 45, keep [1.5.0](https://github.com/Posyra/context-insight/releases/tag/v1.5.0).
 
 1. Download `posyra.context-insight-X.Y.Z.zip` under **Assets** in the [latest release](https://github.com/Posyra/context-insight/releases/latest). Windows, macOS and Linux use the same ZIP. The `.sha256` file is for [verification](docs/releasing.md#verify-a-download). The **Source code** archives are for developers.
 2. Open **Mods → … → Import package (.zip)** in Everywhere. Select the downloaded ZIP without unpacking it.
@@ -110,7 +110,7 @@ Open **Overview** in the right sidebar and select **Attach usage to draft** on t
 
 Nothing is sent automatically. Remove the old attachment to take a fresh reading. Turn off **Allow local report export** to hide the button. Sent snapshots stay readable after the mod is disabled.
 
-On hosts with `everywhere.api` 1.1, inspect the selected assistant’s context limit below the starter cards. Tool estimates use the host’s combined rules for the loaded branch. Mod attachment estimates use only saved fallback text. A sending mod can supply different content.
+Inspect the selected assistant’s context limit below the starter cards. Tool estimates use the host’s combined rules for the loaded branch. Mod attachment estimates use only saved fallback text. A sending mod can supply different content.
 
 [See the snapshot in the sidebar and draft](docs/examples/usage-attachment.png)
 

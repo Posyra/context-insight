@@ -6,7 +6,7 @@ By [Posyra](https://github.com/Posyra)
 
 Once enabled, select a screenshot above to enlarge it. Use left and right arrows to browse and `Esc` to return. All four examples use sample data and work offline.
 
-Use Everywhere Canary 44 (`1.0.0-canary.20261223.44`) or a later 1.x build with the bundled `everywhere.api` enabled. Keep 1.4.0 on Canary 42 or 43.
+Use Everywhere Canary 46 (`1.0.0-canary.20261231.46`) or a later 1.x build. Enable the bundled `everywhere.api` 1.2 or newer within 1.x. Keep 1.4.0 on Canary 42 or 43. On Canary 44 or 45, keep 1.5.0.
 
 ## Get started
 
@@ -27,7 +27,7 @@ Open **Overview** in the right sidebar and select **Attach usage to draft** on t
 
 Nothing is sent automatically. Remove the old attachment to take a fresh reading. Turn off **Allow local report export** to hide the button. Sent snapshots stay readable after the mod is disabled.
 
-On hosts with `everywhere.api` 1.1, inspect the selected assistant’s context limit below the starter cards. Tool estimates use the host’s combined rules for the loaded branch. Mod attachment estimates use only saved fallback text. A sending mod can supply different content.
+Inspect the selected assistant’s context limit below the starter cards. Tool estimates use the host’s combined rules for the loaded branch. Mod attachment estimates use only saved fallback text. A sending mod can supply different content.
 
 ## Inside Chatlet
 

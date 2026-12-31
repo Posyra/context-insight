@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <Version>1.5.0</Version>
-    <EverywhereHostVersion>[1.0.0-canary.20261223.44,2.0.0)</EverywhereHostVersion>
+    <EverywhereHostVersion>[1.0.0-canary.20261231.46,2.0.0)</EverywhereHostVersion>
     <RootNamespace>Posyra.ContextInsight</RootNamespace>
     <EverywhereModId>posyra.context-insight</EverywhereModId>
     <EverywhereModCategory>tools</EverywhereModCategory>
@@ -29,7 +29,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EverywhereModDependency Include="everywhere.api" />
+    <EverywhereModDependency Include="everywhere.api" Version="[1.2.0,2.0.0-0)" />
     <Compile Include="Core/**/*.cs;Services/**/*.cs;Ui/**/*.cs;Views/**/*.cs;Mod/**/*.cs;Tools/**/*.cs" />
   </ItemGroup>
 

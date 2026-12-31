@@ -60,7 +60,7 @@
 
 ## 安装和首页
 
-适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261223.44` 且 `<2.0.0`。请启用随客户端提供的 `everywhere.api`（Everywhere 标准扩展 API）。仍在使用 Canary 40 或 41 时，请保留 [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3)，先升级客户端再更新模组。Canary 42 或 43 请保留 [1.4.0](https://github.com/Posyra/context-insight/releases/tag/v1.4.0)。
+适用的 [Everywhere 桌面版](https://github.com/Sylinko/Everywhere) 为 `>=1.0.0-canary.20261231.46` 且 `<2.0.0`。请启用随客户端提供的 `everywhere.api` 1.2 或更高的 1.x 版本。仍在使用 Canary 40 或 41 时，请保留 [1.3.3](https://github.com/Posyra/context-insight/releases/tag/v1.3.3)，先升级客户端再更新模组。Canary 42 或 43 请保留 [1.4.0](https://github.com/Posyra/context-insight/releases/tag/v1.4.0)。Canary 44 或 45 请保留 [1.5.0](https://github.com/Posyra/context-insight/releases/tag/v1.5.0)。
 
 1. 在 [Releases](https://github.com/Posyra/context-insight/releases/latest) 的 **Assets** 中下载 `posyra.context-insight-版本号.zip`。Windows、macOS 和 Linux 共用这一个文件。`.sha256` 用于[校验下载](docs/releasing.md#verify-a-download)，`Source code` 是源码。
 2. 在 Everywhere 打开 **模组 → 更多操作（…）→ 导入模组包 (.zip)**，直接选择下载的 ZIP，无需解压。
@@ -110,7 +110,7 @@
 
 快照不会自动发送或随用量变化。要更新它，先移除旧附件，再附加一次。关闭「允许导出本地报告」可隐藏此按钮。已发送的快照随对话保留，停用模组后仍可读取。
 
-在支持 `everywhere.api` 1.1 的客户端，新会话策略下方能查看当前助手的上下文上限并打开洞察。估算工具定义时会读取宿主为当前分支汇总的工具规则。模组附件只按已保存的备用文本估算，不执行其他模组的发送逻辑，实际输入可能不同。
+新会话策略下方能查看当前助手的上下文上限并打开洞察。估算工具定义时会读取宿主为当前分支汇总的工具规则。模组附件只按已保存的备用文本估算，不执行其他模组的发送逻辑，实际输入可能不同。
 
 [查看侧栏和草稿中的用量快照](docs/examples/usage-attachment.zh-Hans.png)
 

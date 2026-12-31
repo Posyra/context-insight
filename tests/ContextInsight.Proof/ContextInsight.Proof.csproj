@@ -3,14 +3,14 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <EverywhereModRole>Test</EverywhereModRole>
-    <EverywhereHostVersion>[1.0.0-canary.20261223.44,2.0.0)</EverywhereHostVersion>
+    <EverywhereHostVersion>[1.0.0-canary.20261231.46,2.0.0)</EverywhereHostVersion>
     <EverywhereEnableI18N>false</EverywhereEnableI18N>
     <Nullable>enable</Nullable>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <RootNamespace>Posyra.ContextInsight.Proof</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <EverywhereModDependency Include="everywhere.api" />
+    <EverywhereModDependency Include="everywhere.api" Version="[1.2.0,2.0.0-0)" />
     <PackageReference Include="Everywhere.Modding.Testing" Version="1.0.0-beta.5" GeneratePathProperty="true" ExcludeAssets="compile;runtime" />
     <Reference Include="$(PkgEverywhere_Modding_Testing)/lib/net11.0/Everywhere.Modding.Testing.dll" />
     <ProjectReference Include="../../ContextInsight.csproj" />
