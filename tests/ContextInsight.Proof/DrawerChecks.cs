@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -19,37 +18,19 @@ namespace Posyra.ContextInsight.Proof;
 
 internal static class DrawerChecks
 {
-    // Use the public API from the same collectible context as the packaged mod. Referencing
-    // the API statically here would load a second registry with no registered chat window.
-    private static IDisposable OpenCompanionTab()
-    {
-        var api = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.IsCollectible && a.GetName().Name == "Everywhere.Mods.Api");
-        Type Contract(string name) => api.GetType("Everywhere.Mods.Api." + name, throwOnError: true)!;
-        var chat = Contract("EverywhereApi").GetProperty("Chat")!.GetValue(null);
-        var sidebar = Contract("IChatApi").GetProperty("RightSidebar")!.GetValue(chat);
-        var lease = Contract("ChatSurfaceViewLease").GetConstructor([typeof(Control), typeof(IDisposable)])!;
-        var surface = Expression.Parameter(Contract("ChatSurfaceContext"));
-        var view = Expression.Constant(new Border { Name = "FixtureSidebar" }, typeof(Control));
-        var factory = Expression.Lambda(Expression.New(lease, view, Expression.Constant(null, typeof(IDisposable))), surface).Compile();
-        var tab = Activator.CreateInstance(Contract("ChatRightSidebarTabDescriptor"), "fixture.tab.sibling",
-            new DirectLocaleKey("Another workspace"), factory, null, null, true, false, false, 90);
-        return (IDisposable)Contract("IChatRightSidebar").GetMethod("OpenTab")!.Invoke(sidebar, [tab, true])!;
-    }
+    // Native and mod tabs share the same strip in API 1.2. Avoid loading a second mod API assembly.
+    private static IDisposable OpenCompanionTab(ChatWindow chat) => chat.RightSidebar.OpenTab(new(
+        "fixture.tab.sibling", new DirectLocaleKey("Another workspace"), () => (new Border { Name = "FixtureSidebar" }, null), Order: 90));
 
     public static async Task StartersAsync(IModTestContext host, ChatWindow chat, string output, Action<bool, string> check)
     {
         var starter = chat.FindControl<Control>("ChatEmptyStateView");
         for (var i = 0; i < 12; i++) { await host.DrainUIAsync(); await Task.Delay(35); }
         var button = chat.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "ContextInsightStart");
-        if (starter is null)
-        {
-            check(button is null, "the legacy chat stays free of unsupported empty-state contributions");
-            return;
-        }
         var draft = chat.ViewModel.ChatContextManager.Current.Input.ActiveDraft;
         var original = draft.Text;
         check(button is { IsEffectivelyVisible: true } && button.GetVisualAncestors().OfType<Panel>()
-            .Any(c => c.Name == "EmptyStateFooterPanel") && starter.GetVisualDescendants().OfType<ItemsControl>()
+            .Any(c => c.Name == "EmptyStateFooterPanel") && starter is not null && starter.GetVisualDescendants().OfType<ItemsControl>()
             .Any(c => c.Name == "EmptyStateStrategiesItemsControl"), "the official empty-state footer preserves starter strategies");
         if (button is null) return;
         button.BringIntoView();
@@ -220,7 +201,7 @@ internal static class DrawerChecks
                 }
                 await Settle();
                 CheckCompactTitle();
-                using (OpenCompanionTab())
+                using (OpenCompanionTab(chat))
                 {
                     await Settle(12);
                     var buttonEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
@@ -261,19 +242,32 @@ internal static class DrawerChecks
         check(AtWidth(317) && state.ChatWindowRightSidebarDrawerWidth == 409, "the live width lock updates without overwriting the saved width");
         await Change("LockSidebarWidth", false);
         check(AtWidth(409) && drawer.SplitterSize == 1, "unlock restores the remembered right width and native splitter");
-        var close = TabButton()!.GetVisualDescendants().OfType<Button>().Single();
-        Click(close);
-        await Settle(8);
-        check(TabButton() is null && content.Child is null && plus.IsVisible && logo.IsChecked == false,
-            "closing the tab releases its view while the + template remains");
+        // Changing auto-open above replaced the immutable tab descriptor and its initial view.
+        var beforeLauncher = content.Child;
+        Button Launcher() => content.GetVisualDescendants().OfType<Button>().Single(b =>
+            b is { DataContext: ChatRightSidebarTemplate { Id: "posyra.context-insight.inspector" } } && b.Classes.Contains("Launcher"));
         Click(plus);
-        await Settle(5);
-        var menu = (MenuFlyout)FlyoutBase.GetAttachedFlyout(plus)!;
-        var restore = menu.Items.OfType<MenuItem>().Single();
-        restore.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-        menu.Hide();
+        await Settle(8);
+        var tile = Launcher();
+        check(drawer.IsOpened && !Showing() && TabButton() is not null && tile.IsEffectivelyVisible && tile.Focusable &&
+            tile.GetVisualDescendants().OfType<Image>().Any(i => i.Source is not null) &&
+            AutomationProperties.GetName(tile) == AutomationProperties.GetName(logo),
+            "the native start page offers a named, focusable launch tile while the inspector is inactive");
+        Render($"chat-sidebar-start-{language}");
+        Click(tile);
         await Settle(10);
-        check(Showing() && TabButton() is not null && !ReferenceEquals(kept, content.Child), "the + template creates a fresh inspector");
+        check(Showing() && tabs.Children.Count == 1 && ReferenceEquals(beforeLauncher, content.Child),
+            "the start tile reactivates the existing inspector without duplicating its tab or rebuilding its page");
+        Click(TabButton()!.GetVisualDescendants().OfType<Button>().Single());
+        await Settle(8);
+        check(TabButton() is null && content.Child is null && !drawer.IsOpened && rightToggle.IsVisible && logo.IsChecked == false,
+            "closing the only tab releases the inspector and leaves the native sidebar toggle available");
+        Click(rightToggle);
+        await Settle(8);
+        Click(Launcher());
+        await Settle(10);
+        check(Showing() && tabs.Children.Count == 1 && !ReferenceEquals(beforeLauncher, content.Child),
+            "opening the sidebar with no tabs offers a fresh inspector from the start page");
         Click(TabButton()!.GetVisualDescendants().OfType<Button>().Single());
         await Settle(6);
         Click(logo);

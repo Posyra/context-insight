@@ -3,7 +3,6 @@ using System.Reactive.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -27,7 +26,6 @@ internal sealed class InsightWorkspace : IDisposable
 {
     public const string TabId = "posyra.context-insight.tab.inspector";
     private readonly SessionEngine _engine;
-    private readonly object _templateMarker = new();
     private readonly IChatRightSidebar _sidebar;
     private readonly IChatUIRegistry _ui;
     private readonly Border? _titleBar;
@@ -65,23 +63,15 @@ internal sealed class InsightWorkspace : IDisposable
         _extension = chat.UI.Contribute(ChatSlotIds.TitleBarExtensions, _action);
         try
         {
-            // API 1.1 owns the responsive empty state. Avoid installing on older hosts
-            // or replacing strategy cards supplied by the user and other mods.
-            const string footer = "empty-state.footer";
-            if (_ui.TryGetZoneHost(footer) is not null)
-                _starter = _ui.Contribute(footer, new ChatViewContribution
-                {
-                    Id = "posyra.context-insight.budget", TitleKey = title,
-                    SupportedSurfaces = new HashSet<ChatSurfaceKind> { ChatSurfaceKind.PrimaryWindow },
-                    ViewFactory = _ => CreateStarter()
-                }, ChatSlotPlacement.AtOrder(200));
+            // The host owns the launch tiles, including their keyboard focus and removal.
+            _starter = _ui.Contribute(ChatSlotIds.EmptyStateFooter, new ChatViewContribution
+            {
+                Id = "posyra.context-insight.budget", TitleKey = title,
+                SupportedSurfaces = new HashSet<ChatSurfaceKind> { ChatSurfaceKind.PrimaryWindow },
+                ViewFactory = _ => CreateStarter()
+            }, ChatSlotPlacement.AtOrder(200));
             _template = _sidebar.RegisterTabTemplate(new("posyra.context-insight.inspector", _action.TitleKey,
-                Descriptor, IconFactory: _ =>
-                {
-                    var icon = Brand.Mark(15);
-                    icon.Tag = _templateMarker;
-                    return icon;
-                }));
+                Descriptor, IconFactory: _ => Brand.Mark(22)));
             _sidebar.IsOpenedChanged += OpenedChanged;
             _sidebar.ActiveTabChanged += TabChanged;
             _sidebar.TabClosed += Closed;
@@ -269,7 +259,7 @@ internal sealed class InsightWorkspace : IDisposable
     private void SetWidth(int width)
     {
         if (_fixedWidth == width) return;
-        // API 1.0 owns display mode and resizing, but exposes no per-tab width. Lease only the
+        // The host owns display mode and resizing, but exposes no per-tab width. Lease only the
         // requested width and splitter while this tab is visible, never the history drawer or its state.
         var state = _engine.Window.ViewModel.PersistentState;
         var saved = state.ChatWindowRightSidebarDrawerWidth;
@@ -338,27 +328,7 @@ internal sealed class InsightWorkspace : IDisposable
         _sidebar.TabClosed -= Closed;
         SetWidth(0);
         _tab?.Dispose();
-        _template?.Dispose(); // Also removes tabs reopened from the host's + menu.
-        // The SDK clears the + menu on close. Avalonia 12.2 can still remember the last
-        // focused menu item (and its template callback) on the reusable flyout presenter.
-        // Release only our own bookmark, without moving keyboard focus or removing other tabs.
-        if (_engine.Window.FindControl<Button>("RightSidebarNewTabButton") is { } add &&
-            FlyoutBase.GetAttachedFlyout(add) is MenuFlyout menu)
-        {
-            bool IsMine(MenuItem item) => item.Icon is Control icon && icon.Tag == _templateMarker;
-            if (menu.Popup.Child is MenuFlyoutPresenter presenter)
-            {
-                foreach (var property in AvaloniaPropertyRegistry.Instance.GetRegisteredAttached(presenter.GetType()))
-                {
-                    if (property != KeyboardNavigation.TabOnceActiveElementProperty &&
-                        (property.OwnerType != typeof(FocusManager) || property.Name != "FocusedElement")) continue;
-                    if (presenter.GetValue(property) is MenuItem last && IsMine(last)) presenter.ClearValue(property);
-                }
-            }
-            foreach (var item in menu.Items.OfType<MenuItem>().Where(IsMine).ToArray())
-                menu.Items.Remove(item);
-            if (menu.Items.Count == 0 && menu.IsOpen) menu.Hide();
-        }
+        _template?.Dispose(); // Also removes tabs reopened from the native start page.
         _starter?.Dispose();
         _extension.Dispose();
     }
