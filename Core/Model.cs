@@ -137,6 +137,11 @@ internal sealed record AgentInfo(Guid ChatId, string Title, int ParentStep, int 
     public int Priced { get; init; }
     public int ReportTokens { get; init; }
     public Guid? ParentChatId { get; init; }
+    // Null distinguishes legacy, embedded one-off conversations from branch-linked agents.
+    public ImmutableHashSet<Guid>? BranchNodes { get; init; }
+    public int Turns { get; init; }
+    public bool Partial { get; init; }
+    public bool Canceled { get; init; }
     public double Seconds => Math.Max(0, ((Finished ?? DateTimeOffset.UtcNow) - Started).TotalSeconds);
 }
 

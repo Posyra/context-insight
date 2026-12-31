@@ -86,16 +86,18 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
         private readonly List<WebAccess> _web = [];
         private readonly Dictionary<string, ToolStat> _tools = new(StringComparer.Ordinal);
         private readonly List<AgentInfo> _agents = [];
+        private SubagentBranch? _linked;
         private Mix _cur = Mix.Zero, _pending = Mix.Zero;
         private OpenStep? _open;
         private int _request, _turn = -1, _unloaded, _unmeasured, _images;
         private double _waiting, _thinking, _answering, _toolArgs, _toolRuns, _other;
 
-        public SessionAnalysis Execute(ChatData data, PrefixContent prefix, int depth)
+        public SessionAnalysis Execute(ChatData data, PrefixContent prefix, int depth, IReadOnlyList<ChatMessageNode>? branch = null)
         {
             _chatId = data.Metadata.Id;
             var revision = data.BranchRevision;
-            var path = data.SelectedNodes;
+            var path = branch ?? data.SelectedNodes;
+            if (depth == 0) _linked = new SubagentBranch(data, path);
             _prefix = prefix;
             AddPrefix(prefix);
             for (var i = 1; i < path.Count; i++)
@@ -130,7 +132,11 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     {
                         var text = job.ToString();
                         var tokens = counter.CountText(job, text);
-                        Add(new() { Key = $"{node.Id:N}", Cat = Cat.Reminders, Kind = ItemKind.Notice, Title = Tr.Of("后台任务通知", "Background job"),
+                        var child = _linked?.TakeJob(job);
+                        var report = child is not null && job.IsSuccess;
+                        if (report) child!.ReportTokens += tokens;
+                        Add(new() { Key = $"{node.Id:N}", Cat = report ? Cat.AgentResults : Cat.Reminders, Kind = report ? ItemKind.AgentReport : ItemKind.Notice,
+                            Title = report ? Tr.Of("子代理后台回报", "Background agent report") : Tr.Of("后台任务通知", "Background job"),
                             Detail = job.Label, Tag = job.ToolName, Tokens = tokens, Time = node.CreatedAt, NodeId = node.Id, Pos = i, Ok = job.IsSuccess,
                             Load = () => new(text) });
                         Event(EventKind.BackgroundJob, node.CreatedAt, job.Label, job.ToolName, tokens, node.Id);
@@ -148,6 +154,23 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 }
             }
             CloseStep(null);
+            // Only the latest linked turn on this branch selects the child's path. Analyze it once,
+            // even after many continuations, without changing the child's own UI selection.
+            if (_linked is not null)
+            {
+                foreach (var child in _linked.Agents)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var selected = child.Path();
+                    var info = Subagent(child.Data, selected, child.Title, child.Prompt ?? string.Empty,
+                        child.ParentStep, child.ParentTurn, child.Succeeded, depth + 1);
+                    _agents.Add(info with
+                    {
+                        ReportTokens = child.ReportTokens, ParentChatId = _chatId, Partial = info.Partial || child.LastTurn is null,
+                        BranchNodes = selected.Where(n => n.MessageKind == ChatMessageKind.Assistant).Select(n => n.Id).ToImmutableHashSet()
+                    });
+                }
+            }
             // Runtime reminders are non-persistent. Do not retroactively assign them to older requests.
             for (var i = 0; i < prefix.Reminders.Count; i++)
             {
@@ -546,7 +569,10 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     plugin?.StartsWith("mod.", StringComparison.Ordinal) != true && !ReferenceCollector.WasSkipped(result)
                     ? ReferenceCollector.SkillPath(Arg(args, "path"), blocks, calls.Length == 1) : null;
                 var skill = skillPath is not null;
-                var isReport = !mcp && name == "run_subagent" && ok == true;
+                var invocation = plugin == "builtin.essential" && name == "manage_subagent" && calls.Length == 1
+                    ? _linked?.Track(Arg(args, "action"), Arg(args, "agentId"), Arg(args, "prompt"), blocks, result, step.Index, step.Turn, ok)
+                    : null;
+                var isReport = invocation?.Report == true || !mcp && name == "run_subagent" && ok == true;
                 if (result is not null)
                 {
                     var record = result;
@@ -590,6 +616,11 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 {
                     if (!ReferenceCollector.WasSkipped(result)) _references.RecordMcp(plugin, name, group, step.Index, ok);
                     continue;
+                }
+                if (invocation is { } linked)
+                {
+                    if (linked.Report) linked.Child.ReportTokens += resultTokens;
+                    Event(EventKind.Subagent, group.CreatedAt, linked.Child.Title, linked.Action, resultTokens, node.Id);
                 }
                 ChatData? child = null;
                 if (name == "run_subagent" && subagentIndex < subagents.Length) child = subagents[subagentIndex++].ChatData;
@@ -649,6 +680,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 "web_extract" => ArgList(args, "urls").FirstOrDefault(),
                 "view_image" => ArgList(args, "paths").FirstOrDefault(),
                 "run_subagent" => Arg(args, "title"),
+                "manage_subagent" => Arg(args, "title") ?? Arg(args, "action"),
                 _ => Arg(args, "description") ?? Arg(args, "title") ?? Arg(args, "query") ?? Arg(args, "path") ?? Arg(args, "action")
             };
             if (string.IsNullOrWhiteSpace(text) && args is not null)
@@ -774,7 +806,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 }
                 case "run_subagent" when child is not null && depth < MaxDepth:
                 {
-                    var info = Subagent(child, Arg(args, "title") ?? string.Empty, Arg(args, "prompt") ?? string.Empty, step, ok, depth + 1);
+                    var info = Subagent(child, child.SelectedNodes, Arg(args, "title") ?? string.Empty,
+                        Arg(args, "prompt") ?? string.Empty, step.Index, step.Turn, ok, depth + 1);
                     _agents.Add(info with { ReportTokens = resultTokens, ParentChatId = _chatId });
                     Event(EventKind.Subagent, at, info.Title, Tr.Of($"{info.Steps} 步，{info.Tools} 次工具", $"{info.Steps} steps, {info.Tools} tools"), resultTokens, null);
                     break;
@@ -788,33 +821,43 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             return dir.Length > 0 && dir is not ("." or "..") ? dir : Path.GetFileName(path);
         }
 
-        private AgentInfo Subagent(ChatData child, string title, string prompt, OpenStep parent, bool? ok, int depth)
+        private AgentInfo Subagent(ChatData child, IReadOnlyList<ChatMessageNode> path, string title, string prompt,
+            int parentStep, int parentTurn, bool? ok, int depth)
         {
-            var usage = usageOf?.Invoke(child);
+            // The live measurement follows the execution path; a historical sibling must not inherit it.
+            var usage = path.Count > 1 && child.SelectedNodes[^1] == path[^1] ? usageOf?.Invoke(child) : null;
             var inner = new Run(counter, usageOf, token).Execute(child, PrefixContent.None with
             {
                 Model = usage?.ModelId, ContextLimit = usage?.ContextLimit ?? 0,
                 EstimateImages = _prefix.EstimateImages, WorkingDirectory = _prefix.WorkingDirectory
-            }, depth);
-            _agents.AddRange(inner.Agents.Select(descendant => descendant with { ParentStep = parent.Index, ParentTurn = parent.Turn }));
+            }, depth, path);
+            _agents.AddRange(inner.Agents.Select(descendant => descendant with { ParentStep = parentStep, ParentTurn = parentTurn }));
             long input = 0, cached = 0, cacheInput = 0, output = 0, reasoning = 0;
             DateTimeOffset started = child.Metadata.DateCreated; DateTimeOffset? finished = null;
-            var running = false; var failed = ok == false; string report = string.Empty;
-            foreach (var node in child.SelectedNodes)
+            var running = false; var failed = ok == false; var canceled = false;
+            AssistantChatMessage? latest = null;
+            foreach (var node in path)
             {
-                if (!node.IsMessageLoaded || node.Message is not AssistantChatMessage a) continue;
+                if (node.IsTurnStart) latest = null;
+                if (node.MessageKind != ChatMessageKind.Assistant) continue;
+                latest = node.IsMessageLoaded ? node.Message as AssistantChatMessage : null;
+                if (latest is not { } a) continue;
                 var u = a.UsageDetails;
                 input += u.InputTokenCount; output += u.OutputTokenCount; reasoning += Math.Min(u.OutputTokenCount, u.ReasoningTokenCount);
                 if (u.CachedInputHitRate.HasValue) { cached += Math.Min(u.InputTokenCount, u.CachedInputTokenCount); cacheInput += u.InputTokenCount; }
-                if (a.IsBusy) running = true; else if (a.FinishedAt > started) finished = a.FinishedAt;
-                if (a.ErrorMessageKey is not null || a.Error is not null) failed = true;
-                var text = a.ToString();
-                if (text.Length > 0) report = text;
             }
-            return new(child.Metadata.Id, title.Length > 0 ? title : child.Metadata.Topic ?? Tr.Of("子代理", "Subagent"), parent.Index, parent.Turn, started,
-                running ? null : finished, running, failed && !running, inner.Current, inner.Steps.Length, inner.ToolCalls, input, cached, output, reasoning,
-                usage?.ModelId, Brief(prompt, 240), Brief(report, 600), depth)
+            if (latest is not null)
             {
+                running = latest.IsBusy;
+                canceled = latest.IsCanceled;
+                if (latest.FinishedAt > started) finished = latest.FinishedAt;
+                failed |= latest.ErrorMessageKey is not null || latest.Error is not null;
+            }
+            return new(child.Metadata.Id, title.Length > 0 ? title : child.Metadata.Topic ?? Tr.Of("子代理", "Subagent"), parentStep, parentTurn, started,
+                running ? null : finished, running, failed && !running, inner.Current, inner.Steps.Length, inner.ToolCalls, input, cached, output, reasoning,
+                usage?.ModelId, Brief(prompt, 240), Brief(latest?.ToString(), 600), depth)
+            {
+                Turns = inner.Turns.Length, Partial = inner.Coverage.Unloaded > 0, Canceled = canceled,
                 ContextLimit = usage?.ContextLimit, LastWindow = usage?.TotalTokenCount is > 0 ? usage.TotalTokenCount : null,
                 CacheRatio = cacheInput > 0 ? (double)cached / cacheInput : null
             };

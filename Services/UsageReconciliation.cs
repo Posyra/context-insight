@@ -104,6 +104,9 @@ internal static class UsageReconciliation
             var priced = 0;
             foreach (var request in byAgent[agent.ChatId])
             {
+                // One reusable ID can own several incompatible histories. The session ledger keeps
+                // all rows, but a branch card can claim only invocations tied to its assistant nodes.
+                if (agent.BranchNodes is { } nodes && (request.NodeId is not { } node || !nodes.Contains(node))) continue;
                 usage = usage.Add(request.Tokens);
                 if (request.InvocationId is { } id && prices.TryGetValue(id, out var amount)) { priced++; cost += amount; }
                 if (!request.Succeeded || request.Tokens.Total is not > 0 || last?.Started > request.Started) continue;

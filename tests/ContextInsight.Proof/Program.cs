@@ -119,6 +119,7 @@ try
         ProjectionChecks.Run(counter, Check);
         await RequestProjectionChecks.RunAsync(counter, Check);
         UsageChecks.Run(raw, Check);
+        SubagentChecks.Run(counter, Check);
         CalibrationChecks.Run(raw, Check);
         ActivityIndexChecks.Run(raw, Check);
         ReferenceChecks.Run(counter, Check);
