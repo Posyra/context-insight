@@ -153,7 +153,7 @@ internal sealed class TimelinePage : IPage
             if (index >= turns.Length) return string.Empty;
             var last = a.Steps[turns[index].FirstStep + turns[index].StepCount - 1];
             return Tr.Of($"第 {turns[index].Index + 1} 轮（{turns[index].StepCount} 步）\n≈{Fmt.Exact(last.InputMix.Total)} 词元\n{turns[index].UserBrief}",
-                $"Turn {turns[index].Index + 1} ({turns[index].StepCount} steps)\n≈{Fmt.Exact(last.InputMix.Total)} tokens\n{turns[index].UserBrief}");
+                $"Turn {turns[index].Index + 1} ({Fmt.EnglishCount(turns[index].StepCount, "step")})\n≈{Fmt.Exact(last.InputMix.Total)} tokens\n{turns[index].UserBrief}");
         }
         var s = a.Steps[index];
         var lines = new List<string> { Shared.StepName(a, index) + "   " + Fmt.Clock(s.Started), $"≈{Fmt.Exact(s.InputMix.Total)}  (Δ {Fmt.Signed(s.InputDelta.Total, false)})" };
@@ -183,7 +183,7 @@ internal sealed class TimelinePage : IPage
         }
         else Add(Tr.Of($"估算输出 ≈{Fmt.Tokens(s.OutputEstimate)}", $"Est. out ≈{Fmt.Tokens(s.OutputEstimate)}"), Palette.Pink, Tr.Of("统计库中没有与此步匹配的请求记录。", "No request record matched this step."));
         if (_engine.Settings.ShowPerformance && s.Seconds is { } seconds) Add(Tr.Of($"耗时 {Fmt.Duration(seconds)}", $"{Fmt.Duration(seconds)}"), Palette.Slate, Tr.Of("模型活跃时间，不含工具执行与等待确认。", "Model-active time, excluding tool runs and approvals."));
-        if (_engine.Settings.ShowTools && s.ToolCount > 0) Add(Tr.Of($"工具 {s.ToolCount}   {Fmt.Duration(s.ToolSeconds)}", $"{s.ToolCount} tools   {Fmt.Duration(s.ToolSeconds)}"), Palette.Teal);
+        if (_engine.Settings.ShowTools && s.ToolCount > 0) Add(Tr.Of($"工具 {s.ToolCount}   {Fmt.Duration(s.ToolSeconds)}", $"{Fmt.EnglishCount(s.ToolCount, "tool")}   {Fmt.Duration(s.ToolSeconds)}"), Palette.Teal);
         if (s.UsdCost is { } cost && _engine.Settings.ShowCostEstimates) Add(Fmt.Usd(cost), Palette.Green);
         foreach (var flag in s.Flags) Add(Tr.Name(flag), Palette.Of(flag));
 
@@ -221,12 +221,12 @@ internal sealed class TimelinePage : IPage
         var input = (metrics.EstimatedInput ? "≈" : "") + Fmt.Tokens(metrics.Input);
         var output = (metrics.EstimatedOutput ? "≈" : "") + Fmt.Tokens(metrics.Output);
         var chips = Wrap(5,
-            Chip(Tr.Of($"{steps.Length} 步", $"{steps.Length} steps"), Palette.Teal),
+            Chip(Tr.Of($"{steps.Length} 步", Fmt.EnglishCount(steps.Length, "step")), Palette.Teal),
             Chip(Tr.Of($"输入 {input}", $"In {input}"), Palette.Blue).Tip(Tr.Of("轮内各次请求的输入之和，缺少上报的步骤使用本地估算。", "Input summed over the turn. Missing reports use local estimates.")),
             Chip(Tr.Of($"输出 {output}", $"Out {output}"), Palette.Pink));
         if (_engine.Settings.ShowCache && metrics.CacheRatio is { } hit) chips.Children.Add(Chip(Tr.Of($"缓存 {hit:P0}", $"Cache {hit:P0}"), Palette.Teal));
         if (_engine.Settings.ShowPerformance && metrics.Elapsed is { } elapsed) chips.Children.Add(Chip(Fmt.Duration(elapsed), Palette.Slate));
-        if (_engine.Settings.ShowTools) chips.Children.Add(Chip(Tr.Of($"工具 {metrics.Tools}", $"{metrics.Tools} tools"), Palette.Teal));
+        if (_engine.Settings.ShowTools) chips.Children.Add(Chip(Tr.Of($"工具 {metrics.Tools}", Fmt.EnglishCount(metrics.Tools, "tool")), Palette.Teal));
         if (_engine.Settings.ShowCostEstimates && metrics.Usd is { } amount) chips.Children.Add(Chip(Fmt.Usd(amount), Palette.Green));
         if (turn.Steered) chips.Children.Add(Chip(Tr.Of("含轮内追加", "Steered"), Palette.Blue));
         var bar = new StackBar(10);

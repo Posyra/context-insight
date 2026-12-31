@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
+using Everywhere.Configuration;
 using Everywhere.Database;
 using Everywhere.Harness;
 using Everywhere.I18N;
@@ -16,6 +17,7 @@ using Everywhere.Statistics;
 using Everywhere.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Everywhere.Views;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
@@ -164,6 +166,9 @@ internal static class SubagentChecks
     public static async Task CheckSidebarAsync(IModTestContext host, ChatWindow window, string output, Action<bool, string> check)
     {
         using var services = HostViewServices.Install(host);
+        var state = host.Services.GetRequiredService<PersistentState>();
+        var savedWidth = state.ChatWindowRightSidebarDrawerWidth;
+        state.ChatWindowRightSidebarDrawerWidth = 526;
         var manager = window.ViewModel.ChatContextManager;
         var root = manager.CreateChat(isTemporary: true);
         var parent = root.Data;
@@ -258,6 +263,15 @@ internal static class SubagentChecks
         await Wait(() => Open() is not null);
         check(Open() is not null, "restoring the parent branch restores one live child action");
         Select("概览", "Overview");
+        var latest = (AssistantChatMessage)child.SelectedNodes[^1].Message;
+        bool Running() => inspector.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == Tr.Of("1 个运行中", "1 running"));
+        await root.DispatchAsync(() => { latest.IsBusy = true; latest.FinishedAt = default; });
+        await Wait(Running);
+        check(Running(), "the overview reflects an agent running even when the number of agents is unchanged");
+        await root.DispatchAsync(() => { latest.IsBusy = false; latest.FinishedAt = DateTimeOffset.UtcNow; });
+        await Wait(() => !Running());
+        check(!Running(), "the overview clears the running marker on completion without a parent update");
+        state.ChatWindowRightSidebarDrawerWidth = savedWidth;
         draft.Text = string.Empty;
     }
 
@@ -289,8 +303,8 @@ internal static class SubagentChecks
             call.DisplaySink.Add((ChatPluginDisplayBlock)Activator.CreateInstance(reference, child.Metadata.Id, assistant.Turn!.Id)!);
         }
         call.AddResult(new ToolResultRecord(tool, plugin, id, result));
-        call.FinishedAt = DateTimeOffset.UtcNow;
+        call.FinishedAt = call.CreatedAt.AddSeconds(1);
         owner.AddSpan(new AssistantChatMessageFunctionCallSpan(call));
-        owner.FinishedAt = DateTimeOffset.UtcNow;
+        owner.FinishedAt = call.FinishedAt.AddSeconds(1);
     }
 }

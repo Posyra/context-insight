@@ -110,8 +110,7 @@ internal sealed class FleetPage(SessionEngine engine, bool bubble = false) : IPa
         var window = new Disclosure(Cols("*,Auto", 5, Text(used is null ? Tr.Of("预计输入", "Input estimate") : Tr.Of("最近窗口", "Last window"), 11.5, K.Muted),
             Num(size, 11.5)), () => Shared.Legend(parts));
         if (agent?.Partial == true)
-            body.Children.Add(Text(Tr.Of("仅统计已加载的内容。打开子代理对话可查看当前分支。",
-                "Only loaded content is counted. Open the agent chat to inspect this branch."), 11, K.Muted, wrap: true));
+            body.Children.Add(Text(Tr.Of("仅统计当前分支已加载的内容。", "Counts cover only loaded messages on this branch."), 11, K.Muted, wrap: true));
         if (agent?.Partial != true || used is not null) body.Children.Add(Col(1, bar, window.Root));
         var counts = new MetricStrip(13);
         if (agent is { BranchNodes: not null, Turns: > 0 }) counts.Add(Tr.Of("轮次", "Turns"), agent.Turns.ToString());

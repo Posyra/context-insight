@@ -73,6 +73,8 @@ internal static class Fmt
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     public static volatile bool Compact = true;
 
+    public static string EnglishCount(int count, string singular) => count == 1 ? $"1 {singular}" : $"{count} {singular}s";
+
     public static string Tokens(long? value, bool? compact = null)
     {
         if (value is null or < 0) return None;

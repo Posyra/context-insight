@@ -100,7 +100,7 @@ internal sealed class RingView : LiveSurface
         _recentCard.IsVisible = settings.ShowRingTrend && a.Steps.Length > 0;
         _counts.IsVisible = settings.ShowRingActivity;
         var n = a.Steps.Length - _first;
-        _recentTitle.Text = Tr.Of($"最近 {n} 步增量", $"Last {n} steps");
+        _recentTitle.Text = Tr.Of($"最近 {n} 步增量", n == 1 ? "Last step" : $"Last {n} steps");
         _recent.IsHitTestVisible = Engine.CanNavigate("timeline");
         var recentKey = (a.ChatId, a.Steps, Palette.Accessible, _first);
         if (!recentKey.Equals(_recentKey))
@@ -119,15 +119,15 @@ internal sealed class RingView : LiveSurface
             var chip = Chip(text, color, icon);
             chips.Children.Add(Engine.CanNavigate(target) ? Clickable(chip, () => Engine.Navigate(target), 1, text) : chip);
         }
-        if (settings.ShowTools) Add(Tr.Of($"工具 {a.ToolCalls}", $"{a.ToolCalls} tools"), Palette.Amber, TablerIconKind.Tool, "activity:tools");
-        Add(Tr.Of($"命令 {a.Commands.Length}", $"{a.Commands.Length} commands"), Palette.Slate, TablerIconKind.Terminal2, "activity:commands");
-        Add(Tr.Of($"文件 {a.Files.Length}", $"{a.Files.Length} files"), Palette.Green, TablerIconKind.Files, "activity:files");
+        if (settings.ShowTools) Add(Tr.Of($"工具 {a.ToolCalls}", Fmt.EnglishCount(a.ToolCalls, "tool")), Palette.Amber, TablerIconKind.Tool, "activity:tools");
+        Add(Tr.Of($"命令 {a.Commands.Length}", Fmt.EnglishCount(a.Commands.Length, "command")), Palette.Slate, TablerIconKind.Terminal2, "activity:commands");
+        Add(Tr.Of($"文件 {a.Files.Length}", Fmt.EnglishCount(a.Files.Length, "file")), Palette.Green, TablerIconKind.Files, "activity:files");
         if (a.References.SkillCount is > 0 and var skills)
             Add(Tr.Of($"技能 {skills}", skills == 1 ? "1 skill" : $"{skills} skills"), Palette.Violet, TablerIconKind.Book2, "activity:references");
         if (settings.ShowTools && a.References.ServerCount is > 0 and var servers)
             Add($"MCP {servers}", Palette.Teal, TablerIconKind.Mcp, "activity:references");
-        if (settings.ShowFleet && a.Agents.Length > 0) Add(Tr.Of($"子代理 {a.Agents.Length}", $"{a.Agents.Length} subagents"), Palette.Indigo, TablerIconKind.Robot, "fleet");
-        if (a.Events.Length > 0) Add(Tr.Of($"事件 {a.Events.Length}", $"{a.Events.Length} events"), Palette.Red, TablerIconKind.Bolt, "activity:events");
+        if (settings.ShowFleet && a.Agents.Length > 0) Add(Tr.Of($"子代理 {a.Agents.Length}", Fmt.EnglishCount(a.Agents.Length, "subagent")), Palette.Indigo, TablerIconKind.Robot, "fleet");
+        if (a.Events.Length > 0) Add(Tr.Of($"事件 {a.Events.Length}", Fmt.EnglishCount(a.Events.Length, "event")), Palette.Red, TablerIconKind.Bolt, "activity:events");
         _counts.Child = chips;
     }
 }
@@ -199,9 +199,9 @@ internal sealed class FooterView : LiveSurface
             _summary.Add(string.Empty, Output(metrics), TablerIconKind.ArrowDown, Tr.Of("输出词元", "Output tokens"));
             if (settings.ShowCache && metrics.CacheRatio is { } ratio)
                 _summary.Add(Tr.Of("缓存", "Cache"), Fmt.Percent(ratio, 0), tip: CacheNote(metrics, steps.Length));
-            _summary.Add(string.Empty, Tr.Of($"{steps.Length} 步", $"{steps.Length} steps"), TablerIconKind.Stack2);
+            _summary.Add(string.Empty, Tr.Of($"{steps.Length} 步", Fmt.EnglishCount(steps.Length, "step")), TablerIconKind.Stack2);
             if (settings.ShowTools && metrics.Tools > 0)
-                _summary.Add(string.Empty, Tr.Of($"{metrics.Tools} 次工具", $"{metrics.Tools} tools"), TablerIconKind.Tool);
+                _summary.Add(string.Empty, Tr.Of($"{metrics.Tools} 次工具", Fmt.EnglishCount(metrics.Tools, "tool")), TablerIconKind.Tool);
             if (settings.ShowPerformance)
             {
                 if (metrics.Elapsed is { } elapsed) _summary.Add(string.Empty, Fmt.Duration(elapsed), TablerIconKind.Clock);
