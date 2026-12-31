@@ -59,7 +59,7 @@ internal static class ReplayChecks
                 if (history.UsageCoverage is not { } coverage) { failed++; continue; }
                 var model = history.Requests.LastOrDefault(r => r.OriginChatId == chat.Id &&
                     r.Purpose is StatisticsModelInvocationPurpose.ChatResponse or StatisticsModelInvocationPurpose.ContinueResponse)?.Model;
-                var prefix = prefixes?.ReadStored(chat.Id, model) ?? PrefixContent.None with { Model = model };
+                var prefix = prefixes?.ReadStored(chat.Id, model, data.Metadata.CustomAssistantId) ?? PrefixContent.None with { Model = model };
                 if (prefix.Source == PrefixSource.Stored) stored++;
                 var raw = analyzer.Analyze(data, prefix);
                 var branch = UsageReconciliation.Match(raw, history, null, out _);

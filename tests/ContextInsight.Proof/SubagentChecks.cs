@@ -8,10 +8,14 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
+using Everywhere.Database;
 using Everywhere.Harness;
 using Everywhere.I18N;
 using Everywhere.Modding.Testing;
 using Everywhere.Statistics;
+using Everywhere.Storage;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Everywhere.Views;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
@@ -101,6 +105,62 @@ internal static class SubagentChecks
         };
     }
 
+    private sealed class Fixture(string path) : IDbContextFactory<ChatV2DbContext>
+    {
+        private readonly DbContextOptions<ChatV2DbContext> _options = new DbContextOptionsBuilder<ChatV2DbContext>()
+            .UseSqlite(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()).Options;
+        public ChatV2DbContext CreateDbContext() => new(_options);
+    }
+
+    public static async Task CheckStorageAsync(string directory, TokenCounter counter, Action<bool, string> check)
+    {
+        var factory = new Fixture(Path.Combine(directory, "agent-checks.db"));
+        // The native migrations install deferred parent/child foreign keys missing from EnsureCreated.
+        await using (var db = factory.CreateDbContext()) await db.Database.MigrateAsync();
+        var store = new ChatTurnStorage(factory);
+        using var parent = new ChatData();
+        parent.StartTurn(new UserChatMessage("Start", []));
+        var spawn = new AssistantChatMessage();
+        var first = parent.Append(spawn);
+        var child = NewChild(first);
+        typeof(ChatData).GetMethod("AttachSubagent", Internal)!.Invoke(parent, [child]);
+        var initial = Reply(child, "first report", 100);
+        Manage(spawn, "spawn", child, initial, "initial task", "first report");
+        parent.StartTurn(new UserChatMessage("Follow up", []));
+        var follow = new AssistantChatMessage();
+        parent.Append(follow);
+        var next = Reply(child, "second report", 160);
+        Manage(follow, "continue", child, next, "follow-up task", "second report");
+        var batch = ChatWriteBatch.Capture(parent).Batch;
+        await store.SaveChatContextAsync(batch);
+        using var cold = await store.GetChatContextAsync(ChatMetadataMapper.Materialize(batch.Metadata.Snapshot));
+        var nested = SubagentBranch.Find(cold, child.Metadata.Id)!;
+        var analyzer = new ConversationAnalyzer(counter);
+        SessionAnalysis Read() => analyzer.Analyze(cold, PrefixContent.None);
+        async Task Load(ChatData data, ChatTurn turn)
+        {
+            var messages = await store.LoadMessagesAsync(cold.Metadata.Id, turn.Id, default);
+            foreach (var (id, message) in messages)
+                if (data.FindNode(id)?.TryLoadMessage(message) != true) (message as IDisposable)?.Dispose();
+        }
+        check(Read().Agents is [{ Partial: true, ParentStep: -1, Steps: 0, Report: "" }] &&
+            nested.SelectedNodes.Skip(1).All(n => !n.IsMessageLoaded),
+            "a cold SQLite graph lists only the visible child title without forcing any conversation body to load");
+        await Load(cold, cold.SelectedTurns[^1]);
+        check(Read().Agents is [{ Partial: true, Turns: 2, Report: "" } a] && a.BranchNodes?.SetEquals([initial.Id, next.Id]) == true,
+            "the latest parent reference selects both child turns from topology while the earlier parent body is unloaded");
+        await Load(nested, nested.SelectedTurns[^1]);
+        check(Read().Agents is [{ Partial: true, Turns: 2, Steps: 1, Input: 160, Report: "second report" }],
+            "loading one child turn counts only that turn and marks the estimate incomplete");
+        await Load(cold, cold.SelectedTurns[0]);
+        await Load(nested, nested.SelectedTurns[0]);
+        var loaded = Read();
+        check(loaded.Agents is [{ Partial: false, Turns: 2, Steps: 2, Input: 260, Report: "second report" }] &&
+            loaded.Current == analyzer.Analyze(parent, PrefixContent.None).Current &&
+            !cold.PersistenceDirtyState.HasChanges && !nested.PersistenceDirtyState.HasChanges,
+            "a fully restored SQLite graph matches live replay without writing a child choice or mutating the stored conversation");
+    }
+
     public static async Task CheckSidebarAsync(IModTestContext host, ChatWindow window, string output, Action<bool, string> check)
     {
         using var services = HostViewServices.Install(host);
@@ -109,20 +169,24 @@ internal static class SubagentChecks
         var parent = root.Data;
         var (question, first, child) = await root.DispatchAsync(() =>
         {
-            var question = parent.StartTurn(new UserChatMessage(Tr.Of("核对资料两次。", "Review the sources twice."), []));
+            var question = parent.StartTurn(new UserChatMessage(Tr.Of("帮我核对本周简报里引用的资料。", "Check the sources cited in this week’s briefing."), []));
             var spawn = new AssistantChatMessage();
             var first = parent.Append(spawn);
             var child = NewChild(first);
-            var start = Reply(child, Tr.Of("已整理出 12 条来源。", "Listed 12 sources."), 400);
-            Manage(spawn, "spawn", child, start, Tr.Of("整理可核验的资料。", "List verifiable sources."),
-                Tr.Of("已整理出 12 条来源。", "Listed 12 sources."));
+            var initial = Tr.Of("按原文顺序列出所有出处。", "List the sources in order of appearance.");
+            var result = Tr.Of("共找到 12 条引用，其中 8 条为研究论文，4 条为统计公报。", "Found 12 citations, including eight papers and four statistical bulletins.");
+            var start = Reply(child, result, 400, prompt: initial);
+            Manage(spawn, "spawn", child, start, initial, result);
+            spawn.AddSpan(new AssistantChatMessageTextSpan(Tr.Of("简报中有 12 条引用，来自研究论文和统计公报。", "The briefing has 12 citations from research papers and statistical bulletins.")));
             typeof(RootChatContext).GetMethod("AttachSubagent", Internal)!.Invoke(root, [child]);
             parent.StartTurn(new UserChatMessage(Tr.Of("排除重复项。", "Remove duplicates."), []));
             var follow = new AssistantChatMessage();
             parent.Append(follow);
-            var continued = Reply(child, Tr.Of("两条重复，保留十条来源。", "Kept ten distinct sources."), 650);
-            Manage(follow, "continue", child, continued, Tr.Of("复核来源并去重。", "Recheck and deduplicate."),
-                Tr.Of("两条重复，保留十条来源。", "Kept ten distinct sources."));
+            var request = Tr.Of("按标题和发布日期复核，合并重复引用。", "Check titles and dates, then merge duplicate citations.");
+            var summary = Tr.Of("第 7 和第 11 条分别重复了第 2 和第 4 条。合并后剩下 10 个独立来源。", "Citations 7 and 11 repeat 2 and 4 respectively, leaving ten distinct sources.");
+            var continued = Reply(child, summary, 650, prompt: request);
+            Manage(follow, "continue", child, continued, request, summary);
+            follow.AddSpan(new AssistantChatMessageTextSpan(Tr.Of("已合并两条重复引用，保留 10 个独立来源。", "Merged two duplicates, leaving ten distinct sources.")));
             return (question, first, child);
         });
         var draft = root.Input.ActiveDraft;
@@ -173,7 +237,15 @@ internal static class SubagentChecks
         await host.DrainUIAsync();
         Shot("chat-agent-detail");
         var childTab = window.RightSidebar.ActiveTabId!;
-        window.RightSidebar.ActivateTab(InsightWorkspace.TabId);
+        var plus = window.FindControl<Button>("RightSidebarNewTabButton")!;
+        plus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Wait(() => window.GetVisualDescendants().OfType<Button>().Count(b => b.DataContext is ChatRightSidebarTemplate) == 2);
+        var tiles = window.GetVisualDescendants().OfType<Button>().Where(b => b.DataContext is ChatRightSidebarTemplate).ToArray();
+        check(tiles.Length == 2 && tiles.All(b => b.IsEffectivelyVisible && b.Focusable),
+            "the shared native start page displays the inspector and built-in subagent launchers together");
+        Shot("chat-agent-launchers");
+        tiles.Single(b => b.DataContext is ChatRightSidebarTemplate { Id: "posyra.context-insight.inspector" })
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Wait(() => Open() is { IsEffectivelyVisible: true });
         var stale = Open()!;
         window.RightSidebar.CloseTab(childTab);
@@ -192,9 +264,9 @@ internal static class SubagentChecks
     private static ChatData NewChild(ChatMessageNode owner) => (ChatData)typeof(ChatData)
         .GetMethod("NewSubagent", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [Tr.Of("资料核对", "Research"), owner.Id])!;
 
-    private static ChatMessageNode Reply(ChatData child, string text, int input, bool canceled = false)
+    private static ChatMessageNode Reply(ChatData child, string text, int input, bool canceled = false, string prompt = "Task")
     {
-        child.StartTurn(new UserChatMessage("Task", []));
+        child.StartTurn(new UserChatMessage(prompt, []));
         var answer = new AssistantChatMessage { FinishedAt = DateTimeOffset.UtcNow.AddSeconds(1), IsCanceled = canceled };
         if (text.Length > 0) answer.AddSpan(new AssistantChatMessageTextSpan(text));
         answer.UsageDetails.InputTokenCount = input;

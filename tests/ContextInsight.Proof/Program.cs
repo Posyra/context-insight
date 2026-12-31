@@ -120,6 +120,7 @@ try
         await RequestProjectionChecks.RunAsync(counter, Check);
         UsageChecks.Run(raw, Check);
         SubagentChecks.Run(counter, Check);
+        await SubagentChecks.CheckStorageAsync(profile, counter, Check);
         CalibrationChecks.Run(raw, Check);
         ActivityIndexChecks.Run(raw, Check);
         ReferenceChecks.Run(counter, Check);
