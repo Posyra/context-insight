@@ -187,6 +187,7 @@ internal static class DrawerChecks
             CheckCompactTitle();
             if (width == 400)
             {
+                var naturalWidth = TabButton()!.Bounds.Width;
                 Render($"chat-minimum-{language}");
                 // Also model a wide system button group or additional right-side actions even
                 // when the current desktop happens to have room for the entire localized title.
@@ -201,6 +202,8 @@ internal static class DrawerChecks
                 }
                 await Settle();
                 CheckCompactTitle();
+                check(Math.Abs(TabButton()!.Bounds.Width - naturalWidth) < 1,
+                    $"a temporary title constraint never leaves a permanent ellipsis ({naturalWidth:0} → {TabButton()!.Bounds.Width:0})");
                 using (OpenCompanionTab(chat))
                 {
                     await Settle(12);

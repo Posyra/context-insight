@@ -145,9 +145,28 @@ internal sealed class InsightWorkspace : IDisposable
             if (icon.FindAncestorOfType<Button>() is not { } button ||
                 button.FindAncestorOfType<ScrollViewer>() is not { } viewport ||
                 viewport.Content is not Panel tabs || button.Parent != tabs) return;
-            fit = button.Bind(Control.MaxWidthProperty, viewport.GetObservable(Control.BoundsProperty)
-                .Select(bounds => bounds.Width > 0 ? Math.Max(64, Math.Floor(bounds.Width)) : double.PositiveInfinity),
-                BindingPriority.Template);
+            // With one tab the host measures the title against the available space. Binding
+            // it to the resulting viewport would lock in every temporary width reduction.
+            IDisposable? multiple = null;
+            void UpdateLimit(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs? args)
+            {
+                if (tabs.Children.Count > 1)
+                    multiple ??= button.Bind(Control.MaxWidthProperty, viewport.GetObservable(Control.BoundsProperty)
+                        .Select(bounds => bounds.Width > 0 ? Math.Max(64, Math.Floor(bounds.Width)) : double.PositiveInfinity),
+                        BindingPriority.Template);
+                else
+                {
+                    multiple?.Dispose();
+                    multiple = null;
+                }
+            }
+            tabs.Children.CollectionChanged += UpdateLimit;
+            UpdateLimit(null, null);
+            fit = Disposable.Create(() =>
+            {
+                tabs.Children.CollectionChanged -= UpdateLimit;
+                multiple?.Dispose();
+            });
         };
         icon.DetachedFromVisualTree += (_, _) => { fit?.Dispose(); fit = null; };
         return icon;
