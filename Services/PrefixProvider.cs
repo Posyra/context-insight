@@ -21,7 +21,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         public WeakReference<GenerationContext>? Generation { get; set; }
         public PrefixContent? Prefix { get; set; }
         public bool IsProjected { get; set; }
-        public PrefixInfo? Persisted { get; set; }
+        public (Guid? AssistantId, PrefixInfo Counts)? Persisted { get; set; }
     }
     private readonly IPromptService? _prompts = services.GetService(typeof(IPromptService)) as IPromptService;
     private readonly IChatPluginManager? _plugins = services.GetService(typeof(IChatPluginManager)) as IChatPluginManager;
@@ -46,7 +46,11 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                 {
                     Dialect = generation.Session.Dialect, AcceptsImages = generation.InputModalities.SupportsImage,
                     SupportsResultBlocks = generation.Session.SupportsToolResultBlocks
-                }) { RenderedStrategies = RenderStrategies(generation) };
+                })
+            {
+                RenderedStrategies = RenderStrategies(generation),
+                AssistantId = (generation.Assistant as CustomAssistant)?.Id ?? context.Data.Metadata.CustomAssistantId
+            };
             lock (observed)
             {
                 observed.Generation = new(generation);
@@ -98,7 +102,8 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         {
             lock (observed)
             {
-                if (observed.Prefix is { } seen && (isLive || assistant is null || string.Equals(assistant.Configuration.ModelId, seen.Model, StringComparison.OrdinalIgnoreCase)))
+                if (observed.Prefix is { } seen && (isLive || assistant is not null && seen.AssistantId == assistant.Id &&
+                    string.Equals(assistant.Configuration.ModelId, seen.Model, StringComparison.OrdinalIgnoreCase)))
                     return seen with { Source = isLive ? PrefixSource.Live : PrefixSource.Observed, ContextLimit = contextLimit, WorkingDirectory = context.WorkingDirectory };
             }
         }
@@ -112,7 +117,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         if (captured.Source == PrefixSource.Live && _observed.TryGetValue(context.Data, out var observed))
             return await ProjectAsync(context, observed, captured, token).ConfigureAwait(false);
         if (captured.Source == PrefixSource.Observed) return captured;
-        if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data.Metadata.Id, captured.Model) is { } stored)
+        if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data.Metadata.Id, captured.Model, captured.AssistantId) is { } stored)
             return stored with { ContextLimit = captured.ContextLimit, MaxContextRounds = captured.MaxContextRounds, Format = captured.Format, WorkingDirectory = captured.WorkingDirectory };
         if (_prompts is null || captured.TemplateId is not { } id) return captured;
         try
@@ -207,11 +212,11 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         catch (Exception e) when (e is not OutOfMemoryException) { tools.Clear(); }
         return new PrefixContent(PrefixSource.Configured, null, tools, Model: assistant.Configuration.ModelId, MaxContextRounds: assistant.MaxContextRounds, Format: RequestFormat.From(assistant),
             Note: Tr.Of("尚未观察到本会话的生成请求，按当前助手的提示模板与已启用工具估算；模板中的占位符（如技能目录）未展开。",
-                "No request has been observed for this chat yet. Estimated from the assistant's prompt template and enabled tools; placeholders such as the skill catalog are not expanded.")) { TemplateId = promptId };
+                "No request has been observed for this chat yet. Estimated from the assistant's prompt template and enabled tools; placeholders such as the skill catalog are not expanded.")) { TemplateId = promptId, AssistantId = assistant.Id };
     }
 
     /// <summary>Persists counts of an observed prefix so a reopened chat keeps an exact reading.</summary>
-    public void Remember(ChatData data, PrefixInfo info)
+    public void Remember(ChatData data, PrefixInfo info, Guid? assistantId = null)
     {
         if (data.Metadata.IsTemporary || stop.IsCancellationRequested || info.Source is not (PrefixSource.Live or PrefixSource.Observed)) return;
         var chat = data.Metadata.Id;
@@ -219,7 +224,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         var counts = info with { Source = PrefixSource.Stored, Note = null };
         lock (_gate)
         {
-            if (observed.Persisted == counts) return;
+            if (observed.Persisted == (assistantId, counts)) return;
             try
             {
                 Directory.CreateDirectory(dataDirectory);
@@ -230,7 +235,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                         tool_tokens INTEGER NOT NULL, tool_count INTEGER NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;
                     INSERT OR REPLACE INTO prefix_v2 VALUES ($chat,$model,$system,$skills,$tools,$count,$at);
                     """;
-                command.Parameters.AddWithValue("$chat", chat.ToString("N"));
+                command.Parameters.AddWithValue("$chat", CacheKey(chat, assistantId));
                 command.Parameters.AddWithValue("$model", (object?)info.Model ?? DBNull.Value);
                 command.Parameters.AddWithValue("$system", info.SystemTokens);
                 command.Parameters.AddWithValue("$skills", info.SkillTokens);
@@ -238,13 +243,17 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                 command.Parameters.AddWithValue("$count", info.ToolCount);
                 command.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.UtcTicks);
                 command.ExecuteNonQuery();
-                observed.Persisted = counts;
+                observed.Persisted = (assistantId, counts);
             }
             catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException) { }
         }
     }
 
-    internal PrefixContent? ReadStored(Guid chat, string? model)
+    // Keep the v2 schema readable on rollback. A model is not an assistant identity: two assistants
+    // can have completely different templates, tools and round limits despite sharing a model ID.
+    private static string CacheKey(Guid chat, Guid? assistant) => assistant is { } id ? $"{chat:N}:{id:N}" : chat.ToString("N");
+
+    internal PrefixContent? ReadStored(Guid chat, string? model, Guid? assistantId = null)
     {
         lock (_gate)
         {
@@ -254,13 +263,13 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                 using var db = Open(SqliteOpenMode.ReadOnly);
                 using var command = db.CreateCommand();
                 command.CommandText = "SELECT model,system_tokens,skill_tokens,tool_tokens,tool_count FROM prefix_v2 WHERE chat=$chat";
-                command.Parameters.AddWithValue("$chat", chat.ToString("N"));
+                command.Parameters.AddWithValue("$chat", CacheKey(chat, assistantId));
                 using var row = command.ExecuteReader();
                 if (!row.Read()) return null;
                 var storedModel = row.IsDBNull(0) ? null : row.GetString(0);
                 if (!string.IsNullOrEmpty(model) && !string.Equals(storedModel, model, StringComparison.OrdinalIgnoreCase)) return null;
                 return new(PrefixSource.Stored, null, [], row.GetInt32(1), row.GetInt32(3), row.GetInt32(4), storedModel,
-                    Tr.Of("使用上次生成时保存的计数；提示词与工具正文不落盘，重新对话后可再次浏览。", "Using counts saved at the last generation. Prompt and tool text is never stored; it becomes browsable again after the next request."), SkillTokens: row.GetInt32(2));
+                    Tr.Of("使用上次生成时保存的计数；提示词与工具正文不落盘，重新对话后可再次浏览。", "Using counts saved at the last generation. Prompt and tool text is never stored; it becomes browsable again after the next request."), SkillTokens: row.GetInt32(2)) { AssistantId = assistantId };
             }
             catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidCastException) { return null; }
         }

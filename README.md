@@ -140,7 +140,7 @@ This independent community mod has no telemetry or network client. It reads `sta
 
 Configure individual cards, chat surfaces, timeline defaults, warning thresholds, refresh intervals, colors and motion. Before screen sharing, turn off **Show chat titles and content previews**. The inspector retains model names, tool names and counts. The host's own chat messages remain visible.
 
-- **Local analysis.** The mod reads host statistics, chat metadata and cached prices. It analyzes the loaded conversation in memory without archiving prompts, tool arguments, messages or ciphertext. The optional `prefix-counts.db` stores chat and model IDs plus prompt, skill and tool counts. Temporary chats are excluded.
+- **Local analysis.** The mod reads host statistics, chat metadata and cached prices. It analyzes the loaded conversation in memory without archiving prompts, tool arguments, messages or ciphertext. The optional `prefix-counts.db` stores chat, assistant and model IDs plus prompt, skill and tool counts. Temporary chats are excluded.
 - **Manual export.** The drawer writes `report.md` and `steps.csv` under `exports/` in the mod data directory. Chat and event labels are off by default. Check the statistics and tool names before sharing.
 - **Assistant access.** The optional `describe_context` tool is enabled by default and follows host permissions. Its results enter the calling conversation and may be sent to the model. Sharing repeated file names requires a separate opt-in.
 

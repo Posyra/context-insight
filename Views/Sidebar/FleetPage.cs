@@ -144,7 +144,8 @@ internal sealed class DiagnosticsPage : IPage
 {
     private readonly SessionEngine _engine;
     private readonly Border _measure = new(), _coverage = new(), _ledger = new();
-    private readonly Border _policy;
+    private readonly Disclosure _policy;
+    private Guid? _policyAssistant;
     private readonly RequestList _requests;
     private object? _key;
     public Control Root { get; }
@@ -153,17 +154,25 @@ internal sealed class DiagnosticsPage : IPage
     {
         _engine = engine;
         _requests = new(engine);
-        _policy = Card(new Disclosure(Header(TablerIconKind.Adjustments, Tr.Of("当前助手的上下文策略", "Assistant context policy"), null, Palette.Violet), PolicyEditor).Root, 8);
-        _policy.IsVisible = engine.Settings.ShowPolicyEditor;
+        _policy = new Disclosure(Header(TablerIconKind.Adjustments, Tr.Of("当前助手的上下文策略", "Assistant context policy"), null, Palette.Violet), PolicyEditor);
+        _policy.Header.Named("PolicyEditor");
+        var policy = Card(_policy.Root, 8);
+        policy.IsVisible = engine.Settings.ShowPolicyEditor;
         var privacy = Text(Tr.Of("本页所有估算都在本机完成。插件只读访问宿主的统计库与会话元数据，落盘的只有计数，不保存提示词、消息或工具输出。",
             "All estimates are computed locally. The mod reads the host statistics and chat metadata read-only and stores counts only — never prompts, messages or tool output."), 11, K.Muted, wrap: true);
-        Root = Col(10, _measure.Enter(0), _coverage.Enter(1), _ledger.Enter(2), _requests.Root.Enter(3), _policy.Enter(4), privacy.Enter(5));
+        Root = Col(10, _measure.Enter(0), _coverage.Enter(1), _ledger.Enter(2), _requests.Root.Enter(3), policy.Enter(4), privacy.Enter(5));
     }
 
     public void Update(SessionSnapshot s)
     {
         var a = s.Analysis; var w = s.Window; var h = s.History;
         _requests.Update(a, h);
+        var assistant = _engine.CurrentPolicy?.Id;
+        if (_policyAssistant != assistant)
+        {
+            _policyAssistant = assistant;
+            _policy.Invalidate();
+        }
         var key = (w, s.Reading, a.Coverage, a.Prefix, h?.Calls, h?.Failures, h?.Cancellations, s.Cost, a.Steps, _engine.Settings.WarningPercent);
         if (key.Equals(_key)) return;
         _key = key;
@@ -222,11 +231,11 @@ internal sealed class DiagnosticsPage : IPage
     private Control PolicyEditor()
     {
         if (_engine.CurrentPolicy is not { } initial) return Text(Tr.Of("请先在输入区选择一个助手。", "Select an assistant in the composer first."), 11.5, K.Muted).Margin(6, 6);
-        var threshold = new NumericUpDown { Minimum = 5, Maximum = 95, Increment = 1, FormatString = "0", Value = initial.Threshold, MinHeight = 30 };
+        var threshold = new NumericUpDown { Minimum = 5, Maximum = 95, Increment = 1, FormatString = "0", Value = initial.Threshold, MinHeight = 30 }.Named("PolicyThreshold");
         var values = Enum.GetValues<VisualContextLengthLimit>();
         var modes = new ComboBox { ItemsSource = values.Select(v => v.ToString()).ToArray(), SelectedIndex = Array.IndexOf(values, initial.VisualBudget), HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30 };
         var note = Text(Tr.Of($"影响使用「{initial.Name}」的所有会话，从下一次请求生效。", $"Affects every chat that uses “{initial.Name}”, from the next request."), 11, K.Muted, wrap: true);
-        var apply = Action(Tr.Of("应用到此助手", "Apply to this assistant"), "Secondary");
+        var apply = Action(Tr.Of("应用到此助手", "Apply to this assistant"), "Secondary").Named("ApplyPolicy");
         apply.HorizontalAlignment = HorizontalAlignment.Left;
         apply.Click += (_, _) =>
         {

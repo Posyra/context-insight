@@ -395,7 +395,7 @@
     <value>保存系统提示和工具的计数</value>
   </data>
   <data name="ContextInsight_SavePrefixCounts_Help" xml:space="preserve">
-    <value>只保存计数和模型标识，临时会话不保存。关闭后不读取或更新已有计数。</value>
+    <value>只保存计数及会话、助手和模型标识，临时会话不保存。关闭后不读取或更新已有计数。</value>
   </data>
   <data name="ContextInsight_EnableAssistantTool" xml:space="preserve">
     <value>允许助手调用 describe_context</value>

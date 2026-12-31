@@ -151,6 +151,7 @@ internal sealed class SessionEngine
         if (_manager is INotifyPropertyChanged notify) notify.PropertyChanged += ManagerChanged;
         Settings.PropertyChanged += SettingsChanged;
         _window.PropertyChanged += WindowChanged;
+        _window.ViewModel.PropertyChanged += AssistantChanged;
         _tick.Tick += Tick;
         SelectCurrent();
         if (_window.IsVisible) _tick.Start();
@@ -166,6 +167,22 @@ internal sealed class SessionEngine
     private void ManagerChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(IChatContextManager.Current) or nameof(IChatContextManager.CurrentMetadata)) OnUi(SelectCurrent);
+    }
+    private void AssistantChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(_window.ViewModel.SelectedCustomAssistant)) return;
+        // A switch can leave the model, capacity and current usage entirely unchanged.
+        // Discard in-flight projections of the previous assistant's prompt and tools.
+        OnUi(() =>
+        {
+            SelectCurrent();
+            _generation++;
+            _nextAnalysis = default;
+            _forceRead |= _read is not null;
+            _needsMatch = false;
+            Interlocked.Exchange(ref _dirty, 1);
+            Publish();
+        });
     }
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e) => OnUi(() =>
     {
@@ -237,12 +254,12 @@ internal sealed class SessionEngine
     }
 
     public bool CanCompact => !_stopped && _root is { IsBusy: false } root && root.Data.HasHistory &&
-        _window.ViewModel.Settings.Model.SelectedCustomAssistant is not null && _window.ViewModel.CompactContextCommand.CanExecute(null);
+        _window.ViewModel.SelectedCustomAssistant is not null && _window.ViewModel.CompactContextCommand.CanExecute(null);
 
     private WindowInsight LiveWindow()
     {
         var s = _root?.ContextUsage.Snapshot ?? ContextUsageSnapshot.NotMeasured;
-        var assistant = _window.ViewModel.Settings.Model.SelectedCustomAssistant;
+        var assistant = _window.ViewModel.SelectedCustomAssistant;
         var model = s.ModelId ?? assistant?.Configuration.ModelId;
         long? limit = s.ContextLimit;
         if (limit is null && assistant?.Configuration is { ContextLimit: > 0 } config && model == config.ModelId) limit = config.ContextLimit;
@@ -311,7 +328,7 @@ internal sealed class SessionEngine
             _nextAnalysis = now.AddMilliseconds(root.IsBusy ? 900 : 200);
             var settings = _window.ViewModel.Settings;
             var window = LiveWindow();
-            var captured = _prefix.Capture(root, settings.Model.SelectedCustomAssistant, settings.Plugin.ToolEnablementRulesets, (int)Math.Min(int.MaxValue, window.Capacity ?? 0));
+            var captured = _prefix.Capture(root, _window.ViewModel.SelectedCustomAssistant, settings.Plugin.ToolEnablementRulesets, (int)Math.Min(int.MaxValue, window.Capacity ?? 0));
             var data = root.Data;
             var token = _stop.Token;
             var saveCounts = Settings.SavePrefixCounts;
@@ -324,7 +341,7 @@ internal sealed class SessionEngine
             {
                 var prefix = await _prefix.ResolveAsync(root, captured, saveCounts, token).ConfigureAwait(false);
                 var result = _analyzer.Analyze(data, prefix with { EstimateImages = estimateImages, McpServerNames = mcpNames }, token);
-                if (saveCounts && Settings.SavePrefixCounts) _prefix.Remember(data, result.Prefix);
+                if (saveCounts && Settings.SavePrefixCounts) _prefix.Remember(data, result.Prefix, prefix.AssistantId);
                 return new AnalysisBatch(result, ActivityIndex.Prepare(result, temporary, scope));
             }, token);
         }
@@ -463,14 +480,15 @@ internal sealed class SessionEngine
 
     internal sealed record AssistantPolicy(Guid Id, string Name, int Threshold, VisualContextLengthLimit VisualBudget, int MaxRounds);
     public AssistantPolicy? CurrentPolicy =>
-        !IsPreview && _window.ViewModel.Settings.Model.SelectedCustomAssistant is { } a
+        !IsPreview && _window.ViewModel.SelectedCustomAssistant is { } a
             ? new(a.Id, a.Name ?? a.Configuration.ModelId ?? Tr.Of("当前助手", "Current assistant"), a.ContextCompressionThreshold, a.VisualContextLengthLimit, a.MaxContextRounds) : null;
 
     public string ApplyPolicy(AssistantPolicy original, int threshold, VisualContextLengthLimit budget)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_stopped || _root?.IsBusy != false) return Tr.Of("请在当前轮结束后再应用。", "Apply after the current turn finishes.");
-        var assistant = _window.ViewModel.Settings.Model.SelectedCustomAssistant;
+        if (_stopped || _root?.IsBusy != false || _manager.CaptureNavigationSnapshot() is not { WasSwitching: false } navigation ||
+            navigation.Context != _root) return Tr.Of("请在当前轮结束后再应用。", "Apply after the current turn finishes.");
+        var assistant = _window.ViewModel.SelectedCustomAssistant;
         if (assistant is null || CurrentPolicy != original) return Tr.Of("助手或策略已变更，请重新打开后再应用。", "The assistant or its policy changed. Reopen and try again.");
         if (threshold is < ContextUsageSnapshot.MinimumCompressionThresholdPercentage or > ContextUsageSnapshot.MaximumCompressionThresholdPercentage || !Enum.IsDefined(budget))
             return Tr.Of("取值超出宿主支持的范围。", "The value is outside the range the host supports.");
@@ -493,6 +511,7 @@ internal sealed class SessionEngine
     {
         _tick.Stop(); _tick.Tick -= Tick;
         _window.PropertyChanged -= WindowChanged;
+        _window.ViewModel.PropertyChanged -= AssistantChanged;
         Settings.PropertyChanged -= SettingsChanged;
         if (_manager is INotifyPropertyChanged notify) notify.PropertyChanged -= ManagerChanged;
         Unsubscribe();

@@ -412,6 +412,7 @@ try
             chat.PlatformImpl!.Resize(new Size(1220, 860), WindowResizeReason.User);
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(60); }
             var manager = (Everywhere.Chat.IChatContextManager)host.Services.GetService(typeof(Everywhere.Chat.IChatContextManager))!;
+            await AssistantChecks.RunAsync(host, chat, Check);
             var root = manager.CreateChat(isTemporary: true);
             await DrawerChecks.StartersAsync(host, chat, output, Check);
             await root.DispatchAsync(() => Scenario.Build(root.Data, useExampleAnswers: true));

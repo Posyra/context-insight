@@ -20,6 +20,7 @@ internal sealed record PrefixContent(PrefixSource Source, string? SystemPrompt, 
     public IReadOnlyDictionary<Guid, string>? RenderedStrategies { get; init; }
     public IReadOnlyList<string> Reminders { get; init; } = [];
     public Guid? TemplateId { get; init; }
+    public Guid? AssistantId { get; init; }
     public string? WorkingDirectory { get; init; }
     public bool EstimateImages { get; init; } = true;
 }

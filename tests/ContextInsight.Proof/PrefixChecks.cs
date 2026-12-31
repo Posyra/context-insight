@@ -44,7 +44,7 @@ internal static class PrefixChecks
             "removing a ruleset restores the tool estimate without changing assistant settings");
         var session = new OfflineSession(configuration);
         await using var generation = new GenerationContext(new ServiceCollection().BuildServiceProvider(), session, null,
-            new Renderer(), "changed prompt", Modalities.Text, 80, -1, new GenerationApprovalState(default), true, tail);
+            new Renderer(), "changed prompt", Modalities.Text, 80, -1, new GenerationApprovalState(default), true, tail, assistant);
         var generationProperty = typeof(ChatContext).GetProperty(nameof(ChatContext.GenerationContext))!;
         await root.DispatchAsync(() =>
         {
@@ -67,6 +67,13 @@ internal static class PrefixChecks
         }
         finally { await root.DispatchAsync(() => generationProperty.SetValue(root, null)); }
 
+        var alternate = new CustomAssistant { MaxContextRounds = 4, Configuration = configuration };
+        var same = source.Capture(root, assistant, null, 200_000);
+        var other = source.Capture(root, alternate, null, 200_000);
+        check(same is { Source: PrefixSource.Observed, SystemPrompt: "original prompt" } && same.AssistantId == assistant.Id &&
+            other is { Source: PrefixSource.Configured, MaxContextRounds: 4, SystemPrompt: null } && other.AssistantId == alternate.Id,
+            "two assistants sharing one model never borrow each other's live prefix, tools or history policy");
+
         var saved = manager.CreateChat(isTemporary: false);
         var counts = new PrefixInfo(PrefixSource.Live, 930, 44, 456, 12, Scenario.Model, "private diagnostic that must not be stored");
         await Task.Run(() => source.Remember(saved.Data, counts));
@@ -87,6 +94,13 @@ internal static class PrefixChecks
             "saved prefix round-trip preserves skill counts without retaining prompt text");
         var switched = await source.ResolveAsync(saved, PrefixContent.None with { Model = Scenario.Other }, true, CancellationToken.None);
         check(switched.Source == PrefixSource.Unavailable, "a stored prefix cannot cross a model change when replaying history");
+        await Task.Run(() => source.Remember(saved.Data, counts, assistant.Id));
+        var cold = new PrefixProvider(directory, host.Services, CancellationToken.None);
+        var sameStored = await cold.ResolveAsync(saved, original, true, CancellationToken.None);
+        var otherStored = await cold.ResolveAsync(saved, other, true, CancellationToken.None);
+        check(sameStored is { Source: PrefixSource.Stored, SystemTokens: 930 } && sameStored.AssistantId == assistant.Id &&
+            otherStored is { Source: PrefixSource.Configured, MaxContextRounds: 4 },
+            "cold reopen uses the selected assistant's count cache and ignores unscoped legacy values when an assistant is known");
         var bypassed = await source.ResolveAsync(saved, PrefixContent.None, false, CancellationToken.None);
         check(bypassed.Source == PrefixSource.Unavailable, "opting out bypasses saved prefix counts");
     }

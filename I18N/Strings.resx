@@ -395,7 +395,7 @@
     <value>Remember prompt and tool counts</value>
   </data>
   <data name="ContextInsight_SavePrefixCounts_Help" xml:space="preserve">
-    <value>Only counts and model IDs are saved. Temporary chats are excluded. Turn off to stop reading or updating saved counts.</value>
+    <value>Only counts and chat, assistant and model IDs are saved. Temporary chats are excluded. Turn off to stop reading or updating saved counts.</value>
   </data>
   <data name="ContextInsight_EnableAssistantTool" xml:space="preserve">
     <value>Enable the describe_context tool</value>
