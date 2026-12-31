@@ -262,10 +262,21 @@ internal static class DrawerChecks
         await Settle(8);
         check(TabButton() is null && content.Child is null && !drawer.IsOpened && rightToggle.IsVisible && logo.IsChecked == false,
             "closing the only tab releases the inspector and leaves the native sidebar toggle available");
+        await Resize(400);
         Click(rightToggle);
-        await Settle(8);
-        Click(Launcher());
+        await Settle(12);
+        var historyEnd = toggle.TranslatePoint(new Point(toggle.Bounds.Width, 0), chat)!.Value.X;
+        var headerStart = scroller.TranslatePoint(default, chat)!.Value.X;
+        var launcher = Launcher();
+        check(drawer.IsOpened && TabButton() is null && launcher.IsEffectivelyVisible &&
+            headerStart > historyEnd && scroller.Bounds.Width > 0 && scroller.Offset.X == 0,
+            $"with no inspector tab, the new-tab page still clears history ({headerStart:0} > {historyEnd:0})");
+        Render($"chat-launcher-compact-{language}");
+        Click(launcher);
         await Settle(10);
+        CheckCompactTitle();
+        await Resize(originalSize.Width);
+        check(scroller.Margin.Left == 0, "the expanded strip restores its original margin after launching a compact tab");
         check(Showing() && tabs.Children.Count == 1 && !ReferenceEquals(beforeLauncher, content.Child),
             "opening the sidebar with no tabs offers a fresh inspector from the start page");
         Click(TabButton()!.GetVisualDescendants().OfType<Button>().Single());

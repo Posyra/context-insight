@@ -27,12 +27,9 @@ internal sealed class InsightWorkspace : IDisposable
     public const string TabId = "posyra.context-insight.tab.inspector";
     private readonly SessionEngine _engine;
     private readonly IChatRightSidebar _sidebar;
-    private readonly IChatUIRegistry _ui;
-    private readonly Border? _titleBar;
     private readonly ChatActionContribution _action;
     private readonly IDisposable _template, _extension;
     private IDisposable? _tab, _width, _splitter, _inset, _starter;
-    private double _reserved;
     private Border? _content;
     private SidebarView? _view;
     private int _fixedWidth;
@@ -42,8 +39,6 @@ internal sealed class InsightWorkspace : IDisposable
     {
         _engine = engine;
         _sidebar = chat.RightSidebar;
-        _ui = chat.UI;
-        _titleBar = engine.Window.FindControl<Border>("RightSidebarTitleBarBorder");
         var title = new DynamicLocaleKey(I18N.LocaleKey.ContextInsight_ChatTitle);
         _action = new ChatActionContribution
         {
@@ -64,7 +59,7 @@ internal sealed class InsightWorkspace : IDisposable
         try
         {
             // The host owns the launch tiles, including their keyboard focus and removal.
-            _starter = _ui.Contribute(ChatSlotIds.EmptyStateFooter, new ChatViewContribution
+            _starter = chat.UI.Contribute(ChatSlotIds.EmptyStateFooter, new ChatViewContribution
             {
                 Id = "posyra.context-insight.budget", TitleKey = title,
                 SupportedSurfaces = new HashSet<ChatSurfaceKind> { ChatSurfaceKind.PrimaryWindow },
@@ -76,8 +71,7 @@ internal sealed class InsightWorkspace : IDisposable
             _sidebar.ActiveTabChanged += TabChanged;
             _sidebar.TabClosed += Closed;
             _engine.Window.AddHandler(InputElement.KeyDownEvent, Shortcut, RoutingStrategies.Bubble);
-            _engine.Window.SizeChanged += OnSizeChanged;
-            if (_titleBar is not null) _titleBar.SizeChanged += OnSizeChanged;
+            _inset = SidebarHeaderInset.Attach(chat, TabId);
             _engine.InspectStepRequested += Inspect;
             _engine.NavigateRequested += Navigate;
             _tab = _sidebar.OpenTab(Descriptor(), shouldActivate: false);
@@ -102,33 +96,36 @@ internal sealed class InsightWorkspace : IDisposable
         };
         button.Classes.Add("Ghost");
         button.Classes.Add("Compact");
-        var models = _engine.Window.ViewModel.Settings.Model;
+        var viewModel = _engine.Window.ViewModel;
         int? lastLimit = null;
         capacity.IsVisible = false;
         void Refresh()
         {
             if (_disposed) return;
-            var limit = models.SelectedCustomAssistant?.Configuration.ContextLimit;
+            var limit = viewModel.SelectedCustomAssistant?.Configuration.ContextLimit;
             if (lastLimit == limit) return;
             lastLimit = limit;
             capacity.Text = limit is > 0 ? Fmt.Tokens(limit.Value) : null;
             capacity.IsVisible = limit is > 0;
         }
         void Show(object? sender, RoutedEventArgs args) => Navigate("overview");
-        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => _engine.OnUi(Refresh);
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName is null or "" or nameof(viewModel.SelectedCustomAssistant)) _engine.OnUi(Refresh);
+        }
         var leases = new CompositeDisposable
         {
             button.Bind(AutomationProperties.NameProperty, title), label.Bind(TextBlock.TextProperty, title)
         };
         _engine.Changed += Refresh;
         button.Click += Show;
-        models.PropertyChanged += Changed;
+        viewModel.PropertyChanged += Changed;
         Refresh();
         leases.Add(Disposable.Create(() =>
         {
             _engine.Changed -= Refresh;
             button.Click -= Show;
-            models.PropertyChanged -= Changed;
+            viewModel.PropertyChanged -= Changed;
         }));
         return new(button, leases);
     }
@@ -160,18 +157,15 @@ internal sealed class InsightWorkspace : IDisposable
     {
         var content = new Border { Name = "ContextInsightDrawer" };
         _content = content;
-        if (_titleBar is null) content.SizeChanged += OnSizeChanged;
         Rebuild();
         return new(content, Disposable.Create(() =>
         {
-            if (_titleBar is null) content.SizeChanged -= OnSizeChanged;
             content.Child = null;
             if (_content != content) return;
             _view?.Dispose();
             _view = null;
             _content = null;
             SetWidth(0);
-            Reserve(0);
         }));
     }
 
@@ -218,42 +212,6 @@ internal sealed class InsightWorkspace : IDisposable
         _action.IsChecked = visible;
         if (_content is not null) _content.IsVisible = visible;
         SetWidth(visible && _engine.Settings.LockSidebarWidth ? _engine.Settings.SidebarWidth : 0);
-        FitTabStrip();
-    }
-
-    private void OnSizeChanged(object? sender, SizeChangedEventArgs args) => FitTabStrip();
-
-    private void FitTabStrip()
-    {
-        // In Compact mode the macOS history toggle sits beside the traffic lights, above
-        // the overlay. Reserve just the part that would obscure the start of the tab strip.
-        var window = _engine.Window;
-        var left = _ui.TryGetSlotControl(ChatSlotIds.BuiltInLeftSidebarToggle);
-        // The tab stays on the strip while another workspace owns the content and width.
-        if (!_disposed && _sidebar.IsOpened && window.Morphology == ChatWindowMorphology.Compact &&
-            (_titleBar ?? _content) is { Bounds.Width: > 0 } content && left is { IsEffectivelyVisible: true } &&
-            (_sidebar.ActiveTabId == TabId || _sidebar.Tabs.Any(t => t.Id == TabId)) &&
-            left.TranslatePoint(new Point(left.Bounds.Width, 0), window) is { } end)
-        {
-            var available = window.ClientSize.Width - content.Bounds.Width;
-            Reserve(Math.Max(0, Math.Ceiling(end.X - available)));
-        }
-        else Reserve(0);
-    }
-
-    private void Reserve(double width)
-    {
-        if (_reserved == width) return;
-        _inset?.Dispose();
-        _inset = null;
-        _reserved = 0;
-        if (width <= 0 || _ui.TryGetZoneHost(ChatSlotIds.RightSidebarTabs) is not { } tabs) return;
-        // Inset the viewport, since a margin on its content scrolls out of sight with the tabs.
-        Control strip = tabs.Parent is ScrollViewer scroll && scroll.Content == tabs ? scroll : tabs;
-        var margin = strip.Margin;
-        _inset = strip.SetValue(Control.MarginProperty, new Thickness(margin.Left + width, margin.Top,
-            margin.Right, margin.Bottom), BindingPriority.Animation);
-        _reserved = width;
     }
 
     private void SetWidth(int width)
@@ -318,9 +276,7 @@ internal sealed class InsightWorkspace : IDisposable
         if (_disposed) return;
         _disposed = true;
         _engine.Window.RemoveHandler(InputElement.KeyDownEvent, Shortcut);
-        _engine.Window.SizeChanged -= OnSizeChanged;
-        if (_titleBar is not null) _titleBar.SizeChanged -= OnSizeChanged;
-        Reserve(0);
+        _inset?.Dispose();
         _engine.InspectStepRequested -= Inspect;
         _engine.NavigateRequested -= Navigate;
         _sidebar.IsOpenedChanged -= OpenedChanged;
