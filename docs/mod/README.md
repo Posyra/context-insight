@@ -11,9 +11,12 @@ Use Everywhere Canary 46 (`1.0.0-canary.20261231.46`) or a later 1.x build. Enab
 ## Get started
 
 1. **Home** shows usage trends, an activity calendar, models and tools. Pick a date, search for a chat and select its card to open it.
-2. **In chat**, select the title bar portrait to open or collapse the inspector on the right. Manage its pin in the extensions menu. If you close the tab, use `+` in the right sidebar or select the portrait to bring it back. The composer ring shows occupancy and recent growth.
+2. **In chat**, select the title bar portrait to open or collapse the inspector on the right. Manage its pin in the extensions menu. Select `+` in the right sidebar and choose **Context Insight** to return to an open tab or restore a closed one. The composer ring shows occupancy and recent growth.
 3. **Below a reply**, expand the summary and select a bar to locate a request. Compare the previous step or turn in the browser. Inspect file operations, commands and individual subagents.
 4. **Activity → References** groups skill reads and MCP calls on the loaded branch, including steps before compaction. Expand a skill or server to see paths, tools and outcomes. Select an entry to locate it on the timeline. Disable content previews to show counts only or turn off tool statistics to hide the MCP card.
+5. **Agents** groups follow-ups with the same subagent on one card for the selected branch. **Open agent chat** shows its read-only conversation in the native **Subagents** tab, preserving your main chat and draft. Turning off content previews also hides this shortcut.
+
+Each agent has its own context window. Background receipts and stop requests do not count as reports. Completed replies count once when they reach the parent. The session ledger includes recorded child requests. **Partial** means some messages have yet to load.
 
 Click anywhere on a chat card to open it. Cards highlight at the edges without popups. Pause over a chart for exact figures. Scrolling dismisses chart details and postpones background updates until you stop.
 
@@ -27,7 +30,13 @@ Open **Overview** in the right sidebar and select **Attach usage to draft** on t
 
 Nothing is sent automatically. Remove the old attachment to take a fresh reading. Turn off **Allow local report export** to hide the button. Sent snapshots stay readable after the mod is disabled.
 
-Inspect the selected assistant’s context limit below the starter cards. Tool estimates use the host’s combined rules for the loaded branch. Mod attachment estimates use only saved fallback text. A sending mod can supply different content.
+After switching branches, wait for the new reading before attaching, pinning or exporting. A local estimate fills in when the provider reading belongs to another branch and no matching request is available.
+
+## Assistant settings and estimates
+
+Check the context limit below the starter cards. Estimates and the **Health** policy editor follow the assistant selected for this chat. Changes to compaction or visual detail apply to every chat that uses that assistant.
+
+Tool estimates use the host’s combined rules for the loaded branch. They include saved background completions and MCP image references. Pixels count separately when a tool such as `view_image` supplies them. Mod attachments use saved fallback text, which can differ from the content supplied when sending.
 
 ## Inside Chatlet
 

@@ -18,6 +18,8 @@ The day cover supplied the composition and the [Framelet night cover](https://gi
 
 The gallery uses real Everywhere and Avalonia controls with generated sessions and usage records. The fixture [renders Home](../tests/ContextInsight.Proof/HomeExamples.cs) inside the original template, including the Star, Sponsor and dismiss controls. The [chat tests](../tests/ContextInsight.Proof/DrawerChecks.cs) expand the request summary and exercise the sidebar. No production profile, clipboard, desktop capture or private conversation is used.
 
+The [subagent fixture](../tests/ContextInsight.Proof/SubagentChecks.cs) follows two requests to the same agent. It captures the [combined usage card](examples/agents.png), the [read-only conversation](examples/agent-detail.png) and the [native sidebar start page](examples/agent-launchers.png) with a draft still in the main composer.
+
 The following commands build a disposable profile, render both languages, check the mod and stage the selected examples in `docs/images` and `docs/examples`.
 
 ```sh
