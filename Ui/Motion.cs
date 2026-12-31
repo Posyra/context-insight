@@ -13,16 +13,14 @@ namespace Posyra.ContextInsight.Ui;
 /// <summary>Shared timing and easing for every animated surface. Turning motion off makes all of them settle at once.</summary>
 internal static class Anim
 {
-    // ShadUI introduced this public preference after Canary 44. Read its current value
-    // without subscribing a collectible delegate to a process-wide event.
-    private static readonly Func<bool>? HostReducesMotion = typeof(ShadUI.ShadWindow).Assembly
-        .GetType("ShadUI.MotionAssist")?.GetProperty("IsReducedMotion")?.GetMethod?.CreateDelegate<Func<bool>>();
     private static volatile bool _enabled = true;
     public static bool Enabled
     {
-        get => _enabled && HostReducesMotion?.Invoke() != true;
+        get => _enabled && !ShadUI.MotionAssist.IsReducedMotion;
         set => _enabled = value;
     }
+    public static bool CanAnimate(Visual target) => Enabled && !ShadUI.MotionAssist.GetIsReducedMotion(target);
+
     public const double Quick = 140, Standard = 240, Gentle = 420, Chart = 620;
     public static readonly Easing Out = new CubicEaseOut();
     public static readonly Easing InOut = new CubicEaseInOut();
@@ -38,11 +36,18 @@ internal static class Anim
     /// <summary>Fades and lifts a control into place the first time it is shown. Later items start slightly later.</summary>
     public static T Enter<T>(this T control, int index = 0, double rise = 10) where T : Control
     {
-        if (!Enabled) return control;
+        if (!CanAnimate(control)) return control;
         control.Opacity = 0;
         control.RenderTransform = TransformOperations.Parse($"translateY({rise.ToString(System.Globalization.CultureInfo.InvariantCulture)}px)");
         void Play()
         {
+            // The control can inherit a reduced-motion preference only after it has a parent.
+            if (!CanAnimate(control))
+            {
+                control.Opacity = 1;
+                control.RenderTransform = null;
+                return;
+            }
             var delay = Ms(Math.Min(index, 14) * 38);
             control.Transitions =
             [
@@ -67,7 +72,7 @@ internal static class Anim
     /// <summary>Eases background changes, used for hover and selection.</summary>
     public static T Smooth<T>(this T control, params AvaloniaProperty[] brushes) where T : Control
     {
-        if (!Enabled) return control;
+        if (!CanAnimate(control)) return control;
         var transitions = control.Transitions ?? [];
         foreach (var property in brushes)
             transitions.Add(property.PropertyType == typeof(double)
@@ -92,14 +97,14 @@ internal static class Anim
 
         public void Start()
         {
-            if (!Enabled || ms <= 0 || TopLevel.GetTopLevel(anchor) is not { } top) { Finish(); return; }
+            if (!CanAnimate(anchor) || ms <= 0 || TopLevel.GetTopLevel(anchor) is not { } top) { Finish(); return; }
             top.RequestAnimationFrame(Frame);
         }
 
         private void Frame(TimeSpan now)
         {
             if (_stopped) return;
-            if (!Enabled) { Finish(); return; }
+            if (!CanAnimate(anchor)) { Finish(); return; }
             _origin ??= now;
             var t = Math.Clamp((now - _origin.Value).TotalMilliseconds / ms, 0, 1);
             step(ease(t));
@@ -122,7 +127,7 @@ internal static class Anim
     public static void Reveal(Control region, bool open, Action? done = null)
     {
         if (Reveals.TryGetValue(region, out var previous)) { previous.Dispose(); Reveals.Remove(region); }
-        if (!Enabled || !Live(region))
+        if (!CanAnimate(region) || !Live(region))
         {
             region.IsVisible = open; region.Opacity = 1; region.RenderTransform = null;
             done?.Invoke();
@@ -149,7 +154,7 @@ internal static class Anim
     /// <summary>Counts a number towards its new value.</summary>
     public static IDisposable Count(TextBlock block, double from, double to, Func<double, string> format)
     {
-        if (!Enabled || Math.Abs(to - from) < double.Epsilon || !Anim.Live(block)) { block.Text = format(to); return EmptyDisposable.Instance; }
+        if (!CanAnimate(block) || Math.Abs(to - from) < double.Epsilon || !Anim.Live(block)) { block.Text = format(to); return EmptyDisposable.Instance; }
         return Run(block, Gentle + 120, t => block.Text = format(Lerp(from, to, t)), () => block.Text = format(to), EaseOutQuint);
     }
 
@@ -171,9 +176,9 @@ internal sealed class PageHost : Panel
         if (ReferenceEquals(next, _current)) return;
         var old = _current;
         _current = next;
-        if (!Anim.Enabled || !Anim.Live(this))
+        if (!Anim.CanAnimate(this) || !Anim.Live(this))
         {
-            Children.Clear(); next.IsHitTestVisible = true; next.Opacity = 1; next.RenderTransform = null; Children.Add(next);
+            Children.Clear(); next.Transitions = null; next.IsHitTestVisible = true; next.Opacity = 1; next.RenderTransform = null; Children.Add(next);
             return;
         }
         if (old is not null)

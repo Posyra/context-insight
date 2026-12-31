@@ -40,7 +40,25 @@ try
         }
         // PROOF_ANIM=1 keeps motion on and waits for it to settle, exercising every animated path.
         var animated = Environment.GetEnvironmentVariable("PROOF_ANIM") == "1";
-        Anim.Enabled = animated;
+        var reduced = ShadUI.MotionAssist.IsReducedMotion;
+        try
+        {
+            Anim.Enabled = true;
+            ShadUI.MotionAssist.IsReducedMotion = true;
+            var still = new Border().Enter();
+            Check(!Anim.Enabled && still.Opacity == 1 && still.Transitions is null,
+                "the native reduced-motion preference disables mod entry transitions immediately");
+            ShadUI.MotionAssist.IsReducedMotion = false;
+            still.SetValue(ShadUI.MotionAssist.IsReducedMotionProperty, true);
+            Check(!Anim.CanAnimate(still) && Anim.Enabled, "a local motion override stays effective without muting other panels");
+            Anim.Enabled = false;
+            Check(!Anim.CanAnimate(new Border()), "the mod animation switch remains authoritative when the host permits motion");
+        }
+        finally
+        {
+            ShadUI.MotionAssist.IsReducedMotion = reduced;
+            Anim.Enabled = animated;
+        }
         ProofOptions.SettleMs = animated ? 2400 : 250;
         if (args.Contains("--scroll-bench"))
         {
