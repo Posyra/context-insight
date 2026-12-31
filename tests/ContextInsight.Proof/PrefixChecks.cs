@@ -73,6 +73,16 @@ internal static class PrefixChecks
         check(same is { Source: PrefixSource.Observed, SystemPrompt: "original prompt" } && same.AssistantId == assistant.Id &&
             other is { Source: PrefixSource.Configured, MaxContextRounds: 4, SystemPrompt: null } && other.AssistantId == alternate.Id,
             "two assistants sharing one model never borrow each other's live prefix, tools or history policy");
+        var sibling = await root.DispatchAsync(() => root.Data.Append(user, new AssistantChatMessage()));
+        await using (rules.Register(new RuleOwner(host), current => current.OwnerNode == sibling ? new NoTools() : null))
+        {
+            var fork = source.Capture(root, assistant, null, 200_000);
+            check(fork is { Source: PrefixSource.Configured, SystemPrompt: null, Reminders.Count: 0, Tools.Count: 0 },
+                "a sibling uses its own tool rules without the last generation's system text or transient reminders");
+        }
+        await root.SelectChildAsync(user, tail);
+        check(source.Capture(root, assistant, null, 200_000) is { Source: PrefixSource.Observed, Reminders.Count: 1 },
+            "returning to the original generation path restores its observed prefix");
 
         var saved = manager.CreateChat(isTemporary: false);
         var counts = new PrefixInfo(PrefixSource.Live, 930, 44, 456, 12, Scenario.Model, "private diagnostic that must not be stored");
@@ -103,6 +113,13 @@ internal static class PrefixChecks
             "cold reopen uses the selected assistant's count cache and ignores unscoped legacy values when an assistant is known");
         var bypassed = await source.ResolveAsync(saved, PrefixContent.None, false, CancellationToken.None);
         check(bypassed.Source == PrefixSource.Unavailable, "opting out bypasses saved prefix counts");
+        // A detached copy exercises cold lookup without publishing new history to the UI fixture.
+        using var forked = new ChatData(new ChatMetadata(saved.Data.Metadata.Id, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, null));
+        var owner = forked.StartTurn(new UserChatMessage("Fork", []));
+        forked.Append(new AssistantChatMessage());
+        forked.Append(owner, new AssistantChatMessage());
+        check(cold.ReadStored(forked, original.Model, assistant.Id) is null,
+            "an unanchored count cache cannot override a reopened branch's configured tools");
     }
 
     private sealed class NoTools : IToolRulesets

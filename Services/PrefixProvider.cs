@@ -21,6 +21,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
     {
         public WeakReference<GenerationContext>? Generation { get; set; }
         public PrefixContent? Prefix { get; set; }
+        public (int Position, Guid NodeId) Origin { get; set; }
         public bool IsProjected { get; set; }
         public (Guid? AssistantId, PrefixInfo Counts)? Persisted { get; set; }
     }
@@ -39,6 +40,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
             if (observed.Generation?.TryGetTarget(out var current) == true && ReferenceEquals(current, generation)) return false;
         try
         {
+            var path = generation.GetPath();
             var tools = generation.PluginScope?.Declarations is { } declarations
                 ? declarations.Select(d => new ToolSchema(d.Name, d.Description, Raw(d.JsonSchema))).ToArray() : [];
             var captured = new PrefixContent(PrefixSource.Observed, generation.SystemPrompt, tools,
@@ -49,12 +51,13 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
                     SupportsResultBlocks = generation.Session.SupportsToolResultBlocks
                 })
             {
-                RenderedStrategies = RenderStrategies(generation),
+                RenderedStrategies = RenderStrategies(generation, path),
                 AssistantId = (generation.Assistant as CustomAssistant)?.Id ?? context.Data.Metadata.CustomAssistantId
             };
             lock (observed)
             {
                 observed.Generation = new(generation);
+                observed.Origin = (path.Count - 1, path[^1].Id);
                 observed.Prefix = captured;
                 observed.IsProjected = false;
             }
@@ -63,10 +66,10 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         catch (Exception e) when (e is not OutOfMemoryException) { return false; }
     }
 
-    private static Dictionary<Guid, string>? RenderStrategies(GenerationContext generation)
+    private static Dictionary<Guid, string>? RenderStrategies(GenerationContext generation, IReadOnlyList<ChatMessageNode> path)
     {
         Dictionary<Guid, string>? rendered = null;
-        foreach (var node in generation.GetPath())
+        foreach (var node in path)
         {
             if (!node.IsMessageLoaded || node.Message is not UserStrategyChatMessage { Strategy.Body.Length: > 0 } user) continue;
             var body = generation.PromptRenderer.RenderStrategyUserPrompt(user.Strategy.Body, user.Content, user.PreprocessorResult);
@@ -103,7 +106,10 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         {
             lock (observed)
             {
-                if (observed.Prefix is { } seen && (isLive || assistant is not null && seen.AssistantId == assistant.Id &&
+                var path = context.Data.SelectedNodes;
+                var (position, origin) = observed.Origin;
+                if (observed.Prefix is { } seen && position < path.Count && path[position].Id == origin &&
+                    (isLive || assistant is not null && seen.AssistantId == assistant.Id &&
                     string.Equals(assistant.Configuration.ModelId, seen.Model, StringComparison.OrdinalIgnoreCase)))
                     return seen with { Source = isLive ? PrefixSource.Live : PrefixSource.Observed, ContextLimit = contextLimit, WorkingDirectory = context.WorkingDirectory };
             }
@@ -118,7 +124,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         if (captured.Source == PrefixSource.Live && _observed.TryGetValue(context.Data, out var observed))
             return await ProjectAsync(context, observed, captured, token).ConfigureAwait(false);
         if (captured.Source == PrefixSource.Observed) return captured;
-        if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data.Metadata.Id, captured.Model, captured.AssistantId) is { } stored)
+        if (allowCounts && !context.Data.Metadata.IsTemporary && ReadStored(context.Data, captured.Model, captured.AssistantId) is { } stored)
             return stored with { ContextLimit = captured.ContextLimit, MaxContextRounds = captured.MaxContextRounds, Format = captured.Format, WorkingDirectory = captured.WorkingDirectory };
         if (_prompts is null || captured.TemplateId is not { } id) return captured;
         try
@@ -225,7 +231,7 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
         var counts = info with { Source = PrefixSource.Stored, Note = null };
         lock (_gate)
         {
-            if (observed.Persisted == (assistantId, counts)) return;
+            if (observed.Persisted == (assistantId, counts) || !BranchUsage.IsLinear(data.SelectedNodes)) return;
             try
             {
                 Directory.CreateDirectory(dataDirectory);
@@ -254,8 +260,12 @@ internal sealed class PrefixProvider(string dataDirectory, IServiceProvider serv
     // can have completely different templates, tools and round limits despite sharing a model ID.
     private static string CacheKey(Guid chat, Guid? assistant) => assistant is { } id ? $"{chat:N}:{id:N}" : chat.ToString("N");
 
-    internal PrefixContent? ReadStored(Guid chat, string? model, Guid? assistantId = null)
+    internal PrefixContent? ReadStored(ChatData data, string? model, Guid? assistantId = null)
     {
+        // The on-disk cache deliberately has no message IDs. On a fork, recompute from the active
+        // tool rules rather than assigning unanchored counts from an unknown sibling branch.
+        if (!BranchUsage.IsLinear(data.SelectedNodes)) return null;
+        var chat = data.Metadata.Id;
         lock (_gate)
         {
             try

@@ -45,9 +45,12 @@ internal sealed class BranchUsage
         }
     }
 
+    public static bool IsLinear(IReadOnlyList<ChatMessageNode> path) =>
+        path.Count > 0 && path[^1].Children.Count == 0 && !path.Any(n => n.Children.Count > 1);
+
     private static bool CanRestore(IReadOnlyList<ChatMessageNode> path, ContextUsageSnapshot usage)
     {
-        if (path[^1].Children.Count == 0 && !path.Any(n => n.Children.Count > 1)) return true;
+        if (IsLinear(path)) return true;
         if (usage.TotalTokenCount is not > 0 || path[^1] is not { IsMessageLoaded: true, Message: AssistantChatMessage reply }) return false;
         var details = reply.UsageDetails;
         return details.TotalTokenCount == usage.TotalTokenCount && details.InputTokenCount == usage.InputTokenCount &&
