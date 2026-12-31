@@ -1,9 +1,18 @@
 using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
 using Everywhere.Harness;
 using Everywhere.I18N;
+using Everywhere.Modding.Testing;
 using Everywhere.Statistics;
+using Everywhere.Views;
 using Posyra.ContextInsight.Core;
 using Posyra.ContextInsight.Services;
 using Tabler.Avalonia;
@@ -90,6 +99,94 @@ internal static class SubagentChecks
             InvocationId = Guid.NewGuid(), OriginChatId = child.Metadata.Id,
             Purpose = StatisticsModelInvocationPurpose.SubagentResponse, Succeeded = true
         };
+    }
+
+    public static async Task CheckSidebarAsync(IModTestContext host, ChatWindow window, string output, Action<bool, string> check)
+    {
+        using var services = HostViewServices.Install(host);
+        var manager = window.ViewModel.ChatContextManager;
+        var root = manager.CreateChat(isTemporary: true);
+        var parent = root.Data;
+        var (question, first, child) = await root.DispatchAsync(() =>
+        {
+            var question = parent.StartTurn(new UserChatMessage(Tr.Of("核对资料两次。", "Review the sources twice."), []));
+            var spawn = new AssistantChatMessage();
+            var first = parent.Append(spawn);
+            var child = NewChild(first);
+            var start = Reply(child, Tr.Of("已整理出 12 条来源。", "Listed 12 sources."), 400);
+            Manage(spawn, "spawn", child, start, Tr.Of("整理可核验的资料。", "List verifiable sources."),
+                Tr.Of("已整理出 12 条来源。", "Listed 12 sources."));
+            typeof(RootChatContext).GetMethod("AttachSubagent", Internal)!.Invoke(root, [child]);
+            parent.StartTurn(new UserChatMessage(Tr.Of("排除重复项。", "Remove duplicates."), []));
+            var follow = new AssistantChatMessage();
+            parent.Append(follow);
+            var continued = Reply(child, Tr.Of("两条重复，保留十条来源。", "Kept ten distinct sources."), 650);
+            Manage(follow, "continue", child, continued, Tr.Of("复核来源并去重。", "Recheck and deduplicate."),
+                Tr.Of("两条重复，保留十条来源。", "Kept ten distinct sources."));
+            return (question, first, child);
+        });
+        var draft = root.Input.ActiveDraft;
+        draft.Text = Tr.Of("再核对一次。", "Check once more.");
+        var input = draft.Text;
+        var inspector = window.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "ContextInsight.Sidebar");
+        void Select(string zh, string en) => inspector.GetVisualDescendants().OfType<Border>()
+            .Single(b => b.Focusable && (AutomationProperties.GetName(b) == zh || AutomationProperties.GetName(b) == en))
+            .RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Button? Open() => inspector.GetVisualDescendants().OfType<Button>()
+            .SingleOrDefault(b => AutomationProperties.GetAutomationId(b) == "ContextInsight.OpenAgent");
+        async Task Wait(Func<bool> condition)
+        {
+            for (var i = 0; i < 90; i++)
+            {
+                await host.DrainUIAsync();
+                if (condition()) return;
+                await Task.Delay(50);
+            }
+        }
+        void Shot(string name)
+        {
+            using var bitmap = new RenderTargetBitmap(new PixelSize((int)window.ClientSize.Width, (int)window.ClientSize.Height), new Vector(96, 96));
+            bitmap.Render(window);
+            bitmap.Save(Path.Combine(output, $"{name}-{(LocaleManager.CurrentLocale == LocaleName.En ? "en" : "zh-Hans")}.png"), PngBitmapEncoderOptions.Default);
+        }
+        Select("编队", "Agents");
+        await Wait(() => Open() is { IsEffectivelyVisible: true });
+        check(Open() is not null && parent.SelectedTurns.Count == 2 && child.SelectedTurns.Count == 2,
+            "the active branch exposes one native Open agent chat action for both invocations");
+        var title = Tr.Of("已复核的资料", "Reviewed sources");
+        await root.DispatchAsync(() => child.Metadata.Rename(title));
+        await Wait(() => inspector.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == title));
+        check(inspector.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == title),
+            "renaming a reusable agent updates its card without a new parent message or manual refresh");
+        await Task.Delay(550);
+        await host.DrainUIAsync();
+        Shot("chat-agents");
+        var branch = parent.BranchRevision;
+        Open()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Wait(() => window.GetVisualDescendants().OfType<ChatSubagentSidebar>().Any());
+        var sidebar = window.GetVisualDescendants().OfType<ChatSubagentSidebar>().Single();
+        await Wait(() => sidebar.GetVisualDescendants().OfType<ChatMessageItemsControl>().Any());
+        check(sidebar.GetVisualDescendants().OfType<ChatMessageItemsControl>().Any(v => v.IsReadonly && v.ChatContext?.Data == child) &&
+            manager.Current == root && parent.BranchRevision == branch && draft.Text == input,
+            "Open agent chat reveals the host's read-only conversation while preserving the parent branch and unsent draft");
+        await Task.Delay(400);
+        await host.DrainUIAsync();
+        Shot("chat-agent-detail");
+        var childTab = window.RightSidebar.ActiveTabId!;
+        window.RightSidebar.ActivateTab(InsightWorkspace.TabId);
+        await Wait(() => Open() is { IsEffectivelyVisible: true });
+        var stale = Open()!;
+        window.RightSidebar.CloseTab(childTab);
+        await root.DispatchAsync(() => parent.Append(question, new AssistantChatMessage()));
+        stale.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Wait(() => Open() is null);
+        check(Open() is null && window.RightSidebar.ActiveTabId == InsightWorkspace.TabId && draft.Text == input,
+            "a stale action cannot open a child after switching the parent branch");
+        await root.DispatchAsync(() => parent.SelectChild(question, first));
+        await Wait(() => Open() is not null);
+        check(Open() is not null, "restoring the parent branch restores one live child action");
+        Select("概览", "Overview");
+        draft.Text = string.Empty;
     }
 
     private static ChatData NewChild(ChatMessageNode owner) => (ChatData)typeof(ChatData)

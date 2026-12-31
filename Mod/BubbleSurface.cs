@@ -46,7 +46,7 @@ internal sealed class BubbleSurface : IDisposable
         else
         {
             Root.Name = "ContextInsightBubbleDetails";
-            _details = new SidebarView(engine, embedded: true);
+            _details = new SidebarView(engine, embedded: true, bubble: true);
             Root.Child = _details.Root;
             _details.Navigate(target);
         }

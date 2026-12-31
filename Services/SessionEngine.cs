@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Messaging;
 using Everywhere.Automation;
 using Everywhere.Chat;
 using Everywhere.Common;
@@ -51,6 +52,7 @@ internal sealed class SessionEngine
     private Task<string?>? _export;
     private readonly ActivityIndex? _activity;
     private ImmutableArray<Guid> _childIds = [];
+    private readonly List<NestedChatContext> _watched = [];
     private Task<AnalysisBatch>? _analysis;
     private Task<SessionProjection>? _matching;
     private SessionProjection _projection = SessionProjection.Empty(Guid.Empty);
@@ -240,11 +242,73 @@ internal sealed class SessionEngine
 
     private void Unsubscribe()
     {
+        StopWatchingAgents();
         if (_root is null) return;
         _root.ContextUsage.PropertyChanged -= MarkDirty;
         _root.PropertyChanged -= RootChanged;
         _root.Data.BranchChanged -= MarkDirty;
         _root.Data.DurableChanged -= MarkDirty;
+    }
+
+    private void WatchAgents(RootChatContext root, ImmutableArray<Guid> ids)
+    {
+        StopWatchingAgents();
+        // A reusable child no longer owns a display block that forwards durable changes to the parent.
+        foreach (var id in ids)
+        {
+            if (SubagentBranch.Find(root.Data, id) is not { IsDisposed: false } data) continue;
+            NestedChatContext agent;
+            try { agent = root.GetNested(data); }
+            catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException) { continue; }
+            agent.ContextUsage.PropertyChanged += MarkDirty;
+            agent.PropertyChanged += MarkDirty;
+            data.BranchChanged += MarkDirty;
+            data.DurableChanged += MarkDirty;
+            data.Metadata.PropertyChanged += MarkDirty;
+            _watched.Add(agent);
+        }
+        if (_watched.Count > 0) Interlocked.Exchange(ref _dirty, 1);
+    }
+
+    private void StopWatchingAgents()
+    {
+        foreach (var agent in _watched)
+        {
+            agent.ContextUsage.PropertyChanged -= MarkDirty;
+            agent.PropertyChanged -= MarkDirty;
+            agent.Data.BranchChanged -= MarkDirty;
+            agent.Data.DurableChanged -= MarkDirty;
+            agent.Data.Metadata.PropertyChanged -= MarkDirty;
+        }
+        _watched.Clear();
+    }
+
+    public bool CanOpenAgent(bool bubble) => !IsPreview && !_stopped && Settings.AllowContentPreview &&
+        _root is { HasSubagents: true } root && (bubble ? AskChatlet(root.Data.Metadata.Id, Guid.Empty) : _window.IsVisible);
+
+    public void OpenAgent(AgentInfo agent, long revision, bool bubble)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (IsPreview || _stopped || _stop.IsCancellationRequested || !Settings.AllowContentPreview || agent.BranchNodes is null ||
+            _root is not { HasSubagents: true, Data.IsDisposed: false } root || root.Data.Metadata.Id != agent.ParentChatId ||
+            root.Data.BranchRevision != revision || Snapshot.Analysis.Revision != revision || _manager.CaptureNavigationSnapshot() is not { WasSwitching: false } navigation ||
+            navigation.Context != root || !Snapshot.Analysis.Agents.Any(a => a.ChatId == agent.ChatId)) return;
+        // The host verifies membership once more and resolves the last linked turn on this branch.
+        // A bubble must let its owner transfer focus and restore the draft before revealing the chat.
+        if (bubble) AskChatlet(root.Data.Metadata.Id, agent.ChatId);
+        else if (_window.IsVisible) _window.OpenSubagent(agent.ChatId);
+    }
+
+    private bool AskChatlet(Guid chat, Guid agent)
+    {
+        var accepted = false;
+        try
+        {
+            WeakReferenceMessenger.Default.Send(Tuple.Create(_window, chat, agent, new Action(() => accepted = true)),
+                "posyra.chatlet/open-subagent/v1");
+        }
+        catch (Exception error) when (error is not OutOfMemoryException) { return false; }
+        return accepted;
     }
 
     private ContextUsageSnapshot? NestedUsage(ChatData data)
@@ -307,6 +371,7 @@ internal sealed class SessionEngine
                     if (!_childIds.AsSpan().SequenceEqual(children.AsSpan()))
                     {
                         _childIds = children;
+                        WatchAgents(root, children);
                         _forceRead = true;
                     }
                     if (!root.Data.Metadata.IsTemporary) _activity?.RememberChildren(id, children);

@@ -19,6 +19,7 @@ internal sealed class SidebarView : IDisposable
 {
     private static readonly string[] Keys = ["overview", "timeline", "browser", "activity", "fleet", "diagnostics"];
     private readonly SessionEngine _engine;
+    private readonly bool _bubble;
     private readonly IPage?[] _pages = new IPage?[Keys.Length];
     private readonly ScrollViewer?[] _scrolls = new ScrollViewer?[Keys.Length];
     private readonly long[] _seen = new long[Keys.Length];
@@ -35,9 +36,10 @@ internal sealed class SidebarView : IDisposable
     private bool _disposed;
     public Border Root { get; } = new() { ClipToBounds = true };
 
-    public SidebarView(SessionEngine engine, int? initial = null, bool embedded = false)
+    public SidebarView(SessionEngine engine, int? initial = null, bool embedded = false, bool bubble = false)
     {
         _engine = engine;
+        _bubble = bubble;
         var settings = engine.Settings;
         _visible = [.. Enumerable.Range(0, Keys.Length).Where(settings.IsTabVisible)];
         _tab = initial ?? (int)settings.DefaultTab;
@@ -83,14 +85,20 @@ internal sealed class SidebarView : IDisposable
             _engine.InspectStepRequested += ShowStep;
             _engine.NavigateRequested += Navigate;
         }
-        Root.AttachedToVisualTree += (_, _) => { Show(_tab, 0); Refresh(); };
+        Root.AttachedToVisualTree += (_, _) =>
+        {
+            Show(_tab, 0);
+            Refresh();
+            // Native agent details load turn bodies lazily. Replay once on return, never force I/O on open.
+            if (_tab == 4 && engine.Snapshot.Analysis.Agents.Any(a => a.Partial)) engine.Refresh();
+        };
         Root.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && Root.IsVisible) Refresh(); };
     }
 
     private IPage Page(int index) => _pages[index] ??= index switch
     {
         0 => new OverviewPage(_engine), 1 => new TimelinePage(_engine), 2 => new BrowserPage(_engine), 3 => new ActivityPage(_engine),
-        4 => new FleetPage(_engine), _ => new DiagnosticsPage(_engine)
+        4 => new FleetPage(_engine, _bubble), _ => new DiagnosticsPage(_engine)
     };
 
     public void SelectTab(int index)

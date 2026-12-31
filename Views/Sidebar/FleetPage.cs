@@ -13,16 +13,18 @@ using static Posyra.ContextInsight.Ui.Kit;
 namespace Posyra.ContextInsight.Views;
 
 /// <summary>The agent family of this chat: the main agent and every subagent it launched.</summary>
-internal sealed class FleetPage(SessionEngine engine) : IPage
+internal sealed class FleetPage(SessionEngine engine, bool bubble = false) : IPage
 {
     private readonly Border _host = new();
+    private bool _canOpen;
     private object? _key;
     public Control Root => _host;
 
     public void Update(SessionSnapshot s)
     {
         var a = s.Analysis;
-        var key = (a.Agents, s.Reading, s.Busy, s.Title, s.Window.Model, a.Steps.Length, a.ToolCalls, s.History?.UsageCoverage);
+        _canOpen = a.Agents.Any(x => x.BranchNodes is not null) && engine.CanOpenAgent(bubble);
+        var key = (a.Agents, s.Reading, s.Busy, s.Title, s.Window.Model, a.Steps.Length, a.ToolCalls, s.History?.UsageCoverage, _canOpen);
         if (key.Equals(_key)) return;
         var first = _key is null;
         _key = key;
@@ -80,7 +82,10 @@ internal sealed class FleetPage(SessionEngine engine) : IPage
         int steps, int tools, string? model, AgentInfo? agent)
     {
         var settings = engine.Settings;
-        var status = running ? Chip(Tr.Of("运行中", "Running"), Palette.Green, TablerIconKind.PlayerPlay) : failed ? Chip(Tr.Of("失败", "Failed"), Palette.Red, TablerIconKind.AlertTriangle)
+        var status = running ? Chip(Tr.Of("运行中", "Running"), Palette.Green, TablerIconKind.PlayerPlay)
+            : agent?.Canceled == true ? Chip(Tr.Of("已停止", "Stopped"), Palette.Slate, TablerIconKind.PlayerStop)
+            : failed ? Chip(Tr.Of("失败", "Failed"), Palette.Red, TablerIconKind.AlertTriangle)
+            : agent?.Partial == true ? Chip(Tr.Of("部分加载", "Partial"), Palette.Orange, TablerIconKind.Clock)
             : Chip(Tr.Of("已完成", "Done"), Palette.Slate, TablerIconKind.Check);
         var avatar = agent is null ? (Control)Brand.Mark(27) : new Border
         {
@@ -104,12 +109,19 @@ internal sealed class FleetPage(SessionEngine engine) : IPage
             (limit is > 0 ? $" / {Fmt.Tokens(limit)}  ({Fmt.Percent((double)total / limit.Value)})" : string.Empty);
         var window = new Disclosure(Cols("*,Auto", 5, Text(used is null ? Tr.Of("预计输入", "Input estimate") : Tr.Of("最近窗口", "Last window"), 11.5, K.Muted),
             Num(size, 11.5)), () => Shared.Legend(parts));
-        body.Children.Add(Col(1, bar, window.Root));
+        if (agent?.Partial == true)
+            body.Children.Add(Text(Tr.Of("仅统计已加载的内容。打开子代理对话可查看当前分支。",
+                "Only loaded content is counted. Open the agent chat to inspect this branch."), 11, K.Muted, wrap: true));
+        if (agent?.Partial != true || used is not null) body.Children.Add(Col(1, bar, window.Root));
         var counts = new MetricStrip(13);
-        counts.Add(Tr.Of("步骤", "Steps"), steps.ToString());
-        if (settings.ShowTools) counts.Add(Tr.Of("工具", "Tools"), tools.ToString());
-        if (agent is not null && settings.ShowPerformance) counts.Add(Tr.Of("耗时", "Time"), Fmt.Duration(agent.Seconds));
-        body.Children.Add(counts);
+        if (agent is { BranchNodes: not null, Turns: > 0 }) counts.Add(Tr.Of("轮次", "Turns"), agent.Turns.ToString());
+        if (agent?.Partial != true || steps > 0)
+        {
+            counts.Add(Tr.Of("步骤", "Steps"), steps.ToString());
+            if (settings.ShowTools) counts.Add(Tr.Of("工具", "Tools"), tools.ToString());
+            if (agent is not null && settings.ShowPerformance) counts.Add(Tr.Of("耗时", "Time"), Fmt.Duration(agent.Seconds));
+        }
+        if (counts.Items.Count > 0) body.Children.Add(counts);
         if (agent is not null)
         {
             var usage = new MetricStrip(13);
@@ -121,11 +133,19 @@ internal sealed class FleetPage(SessionEngine engine) : IPage
                 usage.Add(Tr.Of("估价", "Est."), Fmt.Usd(cost), tip: Tr.Of($"已计价 {agent.Priced} / {agent.Requests} 次请求", $"{agent.Priced} / {agent.Requests} priced"));
             if (usage.Items.Count > 0) body.Children.Add(usage);
             if (agent.ReportTokens > 0)
-                body.Children.Add(Pair(Tr.Of("回传给上级", "To parent"), Fmt.Approx(agent.ReportTokens), Tr.Of("此工具结果的估算大小。", "Estimated size of the returned tool result.")));
+                body.Children.Add(Pair(Tr.Of("回传给上级", "To parent"), Fmt.Approx(agent.ReportTokens), Tr.Of("当前分支已回传的报告合计，含后台完成通知。", "Total estimated reports on this branch, including background completions.")));
             if (settings.AllowContentPreview && agent.Report.Length > 0)
                 body.Children.Add(new Disclosure(Text(Tr.Of("回报摘要", "Report excerpt"), 11.5, K.Ink, FontWeight.Medium), () =>
                     TextPages.Preview(agent.Report, settings.BrowserPreviewChars, () => settings.AllowContentPreview)).Root);
-            if (engine.CanNavigate("timeline"))
+            if (_canOpen && agent.BranchNodes is not null)
+            {
+                var open = Action(Tr.Of("打开子代理对话", "Open agent chat"), "Secondary", TablerIconKind.Messages).Named("OpenAgent");
+                open.HorizontalAlignment = HorizontalAlignment.Left;
+                var revision = engine.Snapshot.Analysis.Revision;
+                open.Click += (_, _) => engine.OpenAgent(agent, revision, bubble);
+                body.Children.Add(open);
+            }
+            if (agent.ParentStep >= 0 && engine.CanNavigate("timeline"))
             {
                 var go = Action(Tr.Of($"定位到主会话第 {agent.ParentStep + 1} 步", $"Go to main step {agent.ParentStep + 1}"), "Ghost", TablerIconKind.Target);
                 go.Click += (_, _) => engine.InspectStep(agent.ParentStep);

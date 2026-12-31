@@ -835,6 +835,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             long input = 0, cached = 0, cacheInput = 0, output = 0, reasoning = 0;
             DateTimeOffset started = child.Metadata.DateCreated; DateTimeOffset? finished = null;
             var running = false; var failed = ok == false; var canceled = false;
+            var activeSeconds = 0d;
             AssistantChatMessage? latest = null;
             foreach (var node in path)
             {
@@ -842,6 +843,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 if (node.MessageKind != ChatMessageKind.Assistant) continue;
                 latest = node.IsMessageLoaded ? node.Message as AssistantChatMessage : null;
                 if (latest is not { } a) continue;
+                activeSeconds += Math.Max(0, ((a.IsBusy ? DateTimeOffset.UtcNow : a.FinishedAt) - a.CreatedAt).TotalSeconds);
                 var u = a.UsageDetails;
                 input += u.InputTokenCount; output += u.OutputTokenCount; reasoning += Math.Min(u.OutputTokenCount, u.ReasoningTokenCount);
                 if (u.CachedInputHitRate.HasValue) { cached += Math.Min(u.InputTokenCount, u.CachedInputTokenCount); cacheInput += u.InputTokenCount; }
@@ -858,6 +860,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                 usage?.ModelId, Brief(prompt, 240), Brief(latest?.ToString(), 600), depth)
             {
                 Turns = inner.Turns.Length, Partial = inner.Coverage.Unloaded > 0, Canceled = canceled,
+                ActiveSeconds = inner.Turns.Length > 1 ? activeSeconds : null,
                 ContextLimit = usage?.ContextLimit, LastWindow = usage?.TotalTokenCount is > 0 ? usage.TotalTokenCount : null,
                 CacheRatio = cacheInput > 0 ? (double)cached / cacheInput : null
             };

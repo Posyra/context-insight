@@ -142,7 +142,8 @@ internal sealed record AgentInfo(Guid ChatId, string Title, int ParentStep, int 
     public int Turns { get; init; }
     public bool Partial { get; init; }
     public bool Canceled { get; init; }
-    public double Seconds => Math.Max(0, ((Finished ?? DateTimeOffset.UtcNow) - Started).TotalSeconds);
+    public double? ActiveSeconds { get; init; }
+    public double Seconds => ActiveSeconds ?? Math.Max(0, ((Finished ?? DateTimeOffset.UtcNow) - Started).TotalSeconds);
 }
 
 /// <summary>Seconds of observed activity, partitioned without double counting.</summary>

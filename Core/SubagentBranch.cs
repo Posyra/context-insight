@@ -12,8 +12,9 @@ namespace Posyra.ContextInsight.Core;
 /// </summary>
 internal sealed class SubagentBranch
 {
-    private static readonly PropertyInfo? Children = typeof(ChatData).GetProperty("Subagents", BindingFlags.Instance | BindingFlags.NonPublic);
-    private static readonly PropertyInfo? SpawnNode = typeof(ChatMetadata).GetProperty("SubagentSpawnNodeId", BindingFlags.Instance | BindingFlags.NonPublic);
+    private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private static readonly PropertyInfo? Children = typeof(ChatData).GetProperty("Subagents", Fields);
+    private static readonly PropertyInfo? SpawnNode = typeof(ChatMetadata).GetProperty("SubagentSpawnNodeId", Fields);
     private static readonly Type? Reference = typeof(ChatPluginDisplayBlock).Assembly.GetType("Everywhere.Chat.Plugins.ChatPluginSubagentReferenceBlock");
     private static readonly PropertyInfo? Agent = Reference?.GetProperty("AgentId");
     private static readonly PropertyInfo? Turn = Reference?.GetProperty("TurnId");
@@ -37,6 +38,9 @@ internal sealed class SubagentBranch
     private readonly Dictionary<Guid, Child> _children = [];
     private readonly Dictionary<string, Child> _jobs = new(StringComparer.Ordinal);
     public IEnumerable<Child> Agents => _children.Values;
+
+    public static ChatData? Find(ChatData parent, Guid id) =>
+        (Children?.GetValue(parent) as IReadOnlyDictionary<Guid, ChatData>)?.GetValueOrDefault(id);
 
     public SubagentBranch(ChatData parent, IReadOnlyList<ChatMessageNode> path)
     {
