@@ -552,6 +552,8 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     var format = Format;
                     var directory = _prefix.WorkingDirectory;
                     var stamp = HashCode.Combine(format.AcceptsImages, format.SupportsResultBlocks, directory);
+                    // Synced result files can acquire a local path without replacing their record.
+                    foreach (var file in record.Files) stamp = HashCode.Combine(stamp, file.Attachment.FilePath);
                     string Project() => ToolProjection.Text(record, format, directory);
                     resultTokens = counter.Count(record, stamp, Project) + 4;
                     Add(new() { Key = resultKey, Cat = skill ? Cat.Skills : isReport ? Cat.AgentResults : Cat.ToolResults,
@@ -565,6 +567,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     foreach (var image in ToolProjection.Images(record, format))
                     {
                         var occurrence = new ChatImageOccurrence(node.Id, spanIndex, batch.ImageIndex++);
+                        if (image is null) continue;
                         AddImage(occurrence, $"{resultKey}.i{occurrence.ImageIndex}", image, group.FinishedAt, pos, null,
                             image.Inline ? batch.Results : batch.Extras);
                     }

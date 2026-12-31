@@ -1,6 +1,7 @@
 using System.Security;
 using System.Text.Json;
 using Everywhere.Chat;
+using Everywhere.Chat.Plugins;
 using Everywhere.Harness;
 using Everywhere.Prompting.Documents;
 
@@ -19,7 +20,7 @@ internal static class ToolProjection
                 null => string.Empty,
                 string s => s,
                 PromptNode node => node.ToString(),
-                ToolContentResult rich => Blocks(rich, record.Files, format, workingDirectory),
+                ToolContentResult rich => Blocks(rich, record, format, workingDirectory),
                 FileAttachment file => PromptProjection.FileReference(file),
                 // A direct non-file attachment also has a separate, wrapped user content block.
                 ChatAttachment attachment => attachment.ToString() ?? string.Empty,
@@ -32,36 +33,53 @@ internal static class ToolProjection
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException) { return string.Empty; }
     }
 
-    private static string Blocks(ToolContentResult rich, ToolResultFile[] files, RequestFormat format, string? workingDirectory)
+    // Follow ToolResultRecord.IsMcp for wire projection, including legacy records with no server ID.
+    // Activity attribution is deliberately stricter: a wire prefix alone cannot identify a server.
+    private static bool ReferencesOnly(ToolResultRecord record) =>
+        record.PluginName == "mcp" || record.PluginName?.StartsWith("mcp.", StringComparison.Ordinal) == true ||
+        record.FunctionName?.StartsWith(McpChatPluginSnapshot.NamespacePrefix, StringComparison.Ordinal) == true;
+
+    private static string Blocks(ToolContentResult rich, ToolResultRecord record, RequestFormat format, string? workingDirectory)
     {
+        var files = record.Files;
+        var referencesOnly = ReferencesOnly(record);
         var lines = new List<string>();
         foreach (var block in rich.Blocks)
         {
             switch (block)
             {
-                case ToolContentBlock.Text text: lines.Add(text.Value); break;
+                case ToolContentBlock.Text { Value.Length: > 0 } text: lines.Add(text.Value); break;
                 case ToolContentBlock.Json json: lines.Add(json.Value.GetRawText()); break;
                 case ToolContentBlock.SpillOutput spill: lines.Add(ToolOutputWriter.FormatSpillBlock(spill, workingDirectory)); break;
-                case ToolContentBlock.Uri uri when !RemoteImage(uri, format): lines.Add(uri.Address); break;
+                case ToolContentBlock.Uri { Address.Length: > 0 } uri when referencesOnly || !RemoteImage(uri, format): lines.Add(uri.Address); break;
                 case ToolContentBlock.File file when (uint)file.Index < (uint)files.Length:
                     var attachment = files[file.Index].Attachment;
                     if (!attachment.IsImage) lines.Add($"Tool attachment: {attachment.MimeType}");
+                    else if (referencesOnly) lines.Add(string.IsNullOrEmpty(attachment.FilePath)
+                        ? "Tool image unavailable on this device."
+                        : $"Image ({attachment.MimeType}, view_image): {attachment.FilePath}");
                     else if (!format.SupportsResultBlocks && !string.IsNullOrEmpty(attachment.FilePath))
                         lines.Add("See the accompanying tool image.");
                     break;
             }
         }
-        // StructuredContent and protocol metadata are alternatives or transport-only fields.
+        // The host materializes structured fallbacks at capture or legacy deserialization time.
         if (rich.IsError is true && !format.SupportsResultBlocks) lines.Add("The tool reported an error.");
         return string.Join('\n', lines);
     }
 
-    private static bool RemoteImage(ToolContentBlock.Uri uri, RequestFormat format) =>
-        format.SupportsResultBlocks && format.AcceptsImages == true && uri.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true &&
-        Uri.TryCreate(uri.Address, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps;
+    private static bool RemoteImage(ToolContentBlock.Uri uri, RequestFormat format)
+    {
+        if (!format.SupportsResultBlocks || format.AcceptsImages != true ||
+            uri.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true ||
+            !Uri.TryCreate(uri.Address, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps) return false;
+        // The native projection falls back to a link when the AI connector rejects a MIME type.
+        try { _ = new Microsoft.Extensions.AI.UriContent(address, uri.MediaType); return true; }
+        catch (ArgumentException) { return false; }
+    }
 
-    /// <summary>Yield even unavailable files so later occurrence indexes match the host's offload records.</summary>
-    public static IEnumerable<PromptImage> Images(ToolResultRecord record, RequestFormat format)
+    /// <summary>Null reserves an MCP occurrence for old offload records without counting an image.</summary>
+    public static IEnumerable<PromptImage?> Images(ToolResultRecord record, RequestFormat format)
     {
         // The host unwraps structured results for rich blocks, but additional attachments
         // are selected from the persisted result itself.
@@ -76,12 +94,13 @@ internal static class ToolProjection
                 yield return new(Tr.Of("界面截图", "Screenshot"), shot, record.CallId);
                 break;
             case ToolContentResult rich:
+                var referencesOnly = ReferencesOnly(record);
                 foreach (var block in rich.Blocks)
                 {
                     if (block is ToolContentBlock.File file && (uint)file.Index < (uint)record.Files.Length && record.Files[file.Index].Attachment is { IsImage: true } image)
-                        yield return new(Tr.Of("工具图像", "Tool image"), image, record.CallId, Inline: format.SupportsResultBlocks || string.IsNullOrEmpty(image.FilePath));
+                        yield return referencesOnly ? null : new(Tr.Of("工具图像", "Tool image"), image, record.CallId, Inline: format.SupportsResultBlocks || string.IsNullOrEmpty(image.FilePath));
                     if (block is ToolContentBlock.Uri uri && RemoteImage(uri, format))
-                        yield return new(Tr.Of("远程图像", "Remote image"), null, record.CallId, Inline: true, Remote: uri);
+                        yield return referencesOnly ? null : new(Tr.Of("远程图像", "Remote image"), null, record.CallId, Inline: true, Remote: uri);
                 }
                 break;
         }

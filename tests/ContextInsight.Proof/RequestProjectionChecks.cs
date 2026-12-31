@@ -39,7 +39,6 @@ internal static class RequestProjectionChecks
         var rich = new ToolContentResult
         {
             IsError = true,
-            StructuredContent = document.RootElement, ProtocolMetadata = document.RootElement,
             Blocks = [new ToolContentBlock.Text("one"), new ToolContentBlock.Json(document.RootElement),
                 new ToolContentBlock.Uri("https://example.invalid/preview.png", "image/png"),
                 new ToolContentBlock.File(0), new ToolContentBlock.File(1),
@@ -89,6 +88,7 @@ internal static class RequestProjectionChecks
         check(actual == projection.Replace("Tool attachment: text/plain\n", "Tool attachment: text/plain\nTool image unavailable on this device.\n") &&
             projection.Split("{\"v\":42}").Length == 2, "mixed tool blocks match provider text without duplicating protocol data");
         var blockFormat = format with { AcceptsImages = true, SupportsResultBlocks = true };
+        await CheckMcpReferencesAsync(assembler, renderer, prefix with { Format = blockFormat }, check);
         var withImages = assembler.Analyze(chat, prefix with { Format = blockFormat });
         var projected = ToolProjection.Text(result, blockFormat, "workspace");
         check(!projected.Contains("https:") && !projected.Contains("The tool reported an error") && projected.Contains(Path.Combine("workspace", "out.txt")) &&
@@ -122,6 +122,48 @@ internal static class RequestProjectionChecks
             ReasoningProjection.Read(unsigned, new("anthropic"), "other").IsReplayable, "Claude filters unsigned thoughts while compatible third-party routes retain them");
         check(Cats.All.All(c => Tr.Name(c) != c.ToString() && Palette.Of(c).A > 0) && Cats.All.Length == Cats.Count,
             "every category has a localized label and color");
+    }
+
+    private static async Task CheckMcpReferencesAsync(ConversationAnalyzer analyzer, Renderer renderer, PrefixContent prefix, Action<bool, string> check)
+    {
+        using var data = new ChatData();
+        var question = new UserChatMessage("Preview", []);
+        data.StartTurn(question);
+        var reply = new AssistantChatMessage();
+        const string remote = "https://example.invalid/reference.png";
+        var file = new ToolResultFile("local", "image/png");
+        var mcp = new ToolResultRecord("lookup", "mcp.docs", "m1", new ToolContentResult
+        {
+            Blocks = [new ToolContentBlock.Text("first"), new ToolContentBlock.Text(""), new ToolContentBlock.Uri(remote, "image/png"),
+                new ToolContentBlock.File(0), new ToolContentBlock.File(1), new ToolContentBlock.Text("last")]
+        }) { Files = [file, new ToolResultFile("missing", "image/png")] };
+        var span = Calls(mcp);
+        span.Add(Function(new ToolResultRecord("native", "builtin.essential", "n1", new ToolContentResult
+            { Blocks = [new ToolContentBlock.Uri("https://example.invalid/native.png", "image/png")] })));
+        reply.AddSpan(span);
+        reply.FinishedAt = DateTimeOffset.UtcNow;
+        var answer = data.Append(reply);
+        var missing = analyzer.Analyze(data, prefix);
+        file.Attachment.FilePath = "synced.png";
+        var host = await ChatHistoryBuilder.CaptureModelInputAsync(renderer, "", [question, reply], Modalities.Text | Modalities.Image,
+            null, supportsToolResultBlocks: true);
+        var hostRefs = host.History.SelectMany(m => m.Contents.OfType<AI.FunctionResultContent>()).Single(r => r.CallId == "m1");
+        var text = string.Join('\n', ((IEnumerable<AI.AIContent>)hostRefs.Result!).OfType<AI.TextContent>().Select(t => t.Text));
+        var restored = analyzer.Analyze(data, prefix);
+        var item = restored.Items.Single(i => i.Kind == ItemKind.ToolResult && i.Title == "lookup");
+        check(text == $"first\n{remote}\nImage (image/png, view_image): synced.png\nTool image unavailable on this device.\nlast" &&
+            item.Load?.Invoke()?.Text == text && item.Tokens == TokenCounter.Count(text) + 4 &&
+            item.Tokens != missing.Items.Single(i => i.Key == item.Key).Tokens && restored.Coverage.Images == 1 &&
+            host.SentImages.SequenceEqual([new ChatImageOccurrence(answer.Id, 0, 3)]),
+            "MCP images remain link or view_image references after a sync, reserving the native image index without charging pixels");
+        check(ToolProjection.Text(mcp with { PluginName = "mcp" }, prefix.Format!, null) == text &&
+            ToolProjection.Text(mcp with { PluginName = null, FunctionName = "mcp__legacy" }, new("openai", false), null) == text,
+            "legacy MCP result identifiers retain exactly the same image references on text-only connectors");
+        data.Append(new ChatImageOffloadMessage(host.SentImages.ToArray(), DateTimeOffset.UtcNow));
+        var pruned = analyzer.Analyze(data, prefix);
+        check(pruned.Coverage.OffloadedImages == 1 && !pruned.ItemsAt(pruned.Head).Any(i => i.Kind == ItemKind.Image) &&
+            pruned.ItemsAt(pruned.Head).Single(i => i.Key == item.Key).Tokens == item.Tokens,
+            "old offload positions remove native pixels while retaining all MCP text references");
     }
 
     private static AssistantChatMessageFunctionCallSpan Calls(ToolResultRecord result, string? path = null) => new(Function(result, path));
