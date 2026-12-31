@@ -15,6 +15,7 @@ namespace Posyra.ContextInsight.Services;
 /// </summary>
 internal sealed class PrefixProvider(string dataDirectory, IServiceProvider services, CancellationToken stop)
 {
+    public BranchUsage Usage { get; } = new();
     private readonly ConditionalWeakTable<ChatData, Observation> _observed = new();
     private sealed class Observation
     {

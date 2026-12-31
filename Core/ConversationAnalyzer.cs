@@ -195,7 +195,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     Title = Tr.Of("运行时系统提醒", "Runtime reminder"), Detail = Brief(text), Pos = -1,
                     Tokens = counter.CountText(text, text), Load = () => new(text) });
             }
-            return Build(data, prefix, _isLimited, revision, path.Count - 1);
+            return Build(data, prefix, _isLimited, revision, path.Count - 1) with { TailId = path[^1].Id };
         }
 
         // ---- prefix ---------------------------------------------------------------------------------------

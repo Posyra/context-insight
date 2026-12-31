@@ -31,7 +31,7 @@ internal sealed class SidebarView : IDisposable
     private readonly Border _busy = new() { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Background = Palette.Solid(Palette.Green) };
     private readonly Button _compact, _pin;
     private readonly Border _exportNotice = new() { IsVisible = false };
-    private Guid? _exportChat;
+    private (Guid? Chat, long Revision) _exportBranch;
     private int _tab;
     private bool _disposed;
     public Border Root { get; } = new() { ClipToBounds = true };
@@ -133,12 +133,12 @@ internal sealed class SidebarView : IDisposable
     {
         if (_disposed || !Root.IsEffectivelyVisible) return;
         var s = _engine.Snapshot;
-        if (s.ChatId != _exportChat) { _exportNotice.IsVisible = false; _exportNotice.Child = null; }
+        if ((s.ChatId, s.Analysis.Revision) != _exportBranch || s.Loading) { _exportNotice.IsVisible = false; _exportNotice.Child = null; }
         _subtitle.Text = s.ChatId is null ? Tr.Of("暂无活动会话", "No active chat") : s.Window.Model ?? s.Title;
         _subtitle.Tip(s.Title);
         _busy.IsVisible = s.Busy;
         _compact.IsEnabled = s.CanCompact;
-        _pin.IsVisible = !_engine.IsPreview && s.ChatId.HasValue && s.Reading.Used > 0 && CanPin();
+        _pin.IsVisible = !_engine.IsPreview && !s.Loading && s.ChatId.HasValue && s.Reading.Used > 0 && CanPin();
         _status.Text = s.Notice ?? (s.Loading ? Tr.Of("正在读取…", "Loading…") : null);
         ((Border)_status.Parent!).IsVisible = !string.IsNullOrEmpty(_status.Text);
         if (_seen[_tab] == s.Version) return;
@@ -159,7 +159,8 @@ internal sealed class SidebarView : IDisposable
 
     private void PinReading()
     {
-        if (_disposed || _engine.IsPreview || _engine.Snapshot is not { ChatId: { } chat, Reading: { } reading } || !CanPin()) return;
+        if (_disposed || _engine.IsPreview || _engine.Snapshot is not { ChatId: { } chat, Reading: { Used: > 0 } reading } snapshot ||
+            !CanPin() || !_engine.CanShare(snapshot)) return;
         var received = false;
         try
         {
@@ -200,7 +201,7 @@ internal sealed class SidebarView : IDisposable
     {
         if (!_engine.Settings.AllowReportExport) return;
         button.IsEnabled = false;
-        var id = _engine.Snapshot.ChatId;
+        var snapshot = _engine.Snapshot;
         string? folder = null;
         string status;
         try
@@ -214,8 +215,9 @@ internal sealed class SidebarView : IDisposable
             status = Tr.Of("无法写入导出目录，请检查权限和剩余空间。", "Could not save reports. Check permissions and available space.");
         }
         finally { button.IsEnabled = true; }
-        if (_disposed || id != _engine.Snapshot.ChatId || !_engine.Settings.AllowReportExport) return;
-        _exportChat = id;
+        if (_disposed || !_engine.Settings.AllowReportExport || !_engine.CanShare(_engine.Snapshot) ||
+            snapshot.ChatId != _engine.Snapshot.ChatId || snapshot.Analysis.Revision != _engine.Snapshot.Analysis.Revision) return;
+        _exportBranch = (snapshot.ChatId, snapshot.Analysis.Revision);
         var text = Text(status, 11.5, K.Ink, wrap: true);
         var open = IconButton(TablerIconKind.Folder, Tr.Of("打开导出目录", "Open export folder")).Named("OpenExport");
         open.IsVisible = folder is not null;
@@ -250,7 +252,7 @@ internal sealed class OverviewPage : IPage
     private readonly ContextCard _context;
     private readonly Button? _attach;
     private readonly TextBlock? _attachmentStatus;
-    private Guid? _attachmentChat;
+    private (Guid? Chat, long Revision) _attachmentBranch;
     private readonly Border _insights = new(), _tiles = new(), _tokenLegend = new(), _timeLegend = new(), _tokenNote = new(), _timeNote = new();
     private readonly TextBlock _usageCoverage = Text(null, 11, K.Muted, wrap: true);
     private readonly Ui.Charts.DonutChart _tokens = new(92), _time = new(92);
@@ -304,8 +306,8 @@ internal sealed class OverviewPage : IPage
         {
             _attach.IsVisible = settings.AllowReportExport && s.Reading.Used > 0;
             _attach.IsEnabled = !s.Loading && s.ChatId is not null;
-            if (_attachmentChat != s.ChatId || !_attach.IsVisible) _attachmentStatus.IsVisible = false;
-            _attachmentChat = s.ChatId;
+            if (_attachmentBranch != (s.ChatId, s.Analysis.Revision) || !_attach.IsVisible || s.Loading) _attachmentStatus.IsVisible = false;
+            _attachmentBranch = (s.ChatId, s.Analysis.Revision);
         }
         _insightCard.IsVisible = settings.ShowHints && s.Insights.Length > 0;
         _tiles.IsVisible = settings.ShowSessionMetrics;

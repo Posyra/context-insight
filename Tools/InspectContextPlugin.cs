@@ -38,7 +38,8 @@ internal sealed class InspectContextPlugin : ModChatPlugin
     {
         if (!_settings.EnableAssistantTool) return "Context reporting is disabled.";
         var id = chatContext.Data.Metadata.Id;
-        var window = chatContext.ContextUsage.Snapshot;
+        var revision = chatContext.Data.BranchRevision;
+        var window = _prefix.Usage.Read(chatContext);
         var start = _prefix.Capture(chatContext, null, null, window.ContextLimit ?? 0);
         var (analysis, history) = await Task.Run(async () =>
         {
@@ -49,6 +50,8 @@ internal sealed class InspectContextPlugin : ModChatPlugin
             return (UsageReconciliation.Match(a, h, null, out _, cancellationToken, _settings.CalibrateToolUsage), h);
         }, cancellationToken).ConfigureAwait(false);
         if (!_settings.EnableAssistantTool) return "Context reporting is disabled.";
+        if (analysis.Revision != revision || chatContext.Data.BranchRevision != revision)
+            return "The conversation branch changed while reading the report. Request a fresh reading.";
         return Describe(analysis, history, window, Math.Clamp(lookback, 1, 40), _settings);
     }
 

@@ -14,7 +14,8 @@ internal readonly record struct ReportOptions(bool IncludeLabels, bool IncludeCo
 /// <summary>A single immutable session, written as a pair of local files. Never evaluate content loaders.</summary>
 internal static class SessionReport
 {
-    public static async Task<string?> WriteAsync(string directory, SessionSnapshot snapshot, InsightSettings settings, CancellationToken token)
+    public static async Task<string?> WriteAsync(string directory, SessionSnapshot snapshot, InsightSettings settings, CancellationToken token,
+        Func<bool>? stillCurrent = null)
     {
         token.ThrowIfCancellationRequested();
         if (!settings.AllowReportExport || snapshot.ChatId is null ||
@@ -30,7 +31,7 @@ internal static class SessionReport
             await File.WriteAllTextAsync(Path.Combine(staging, "report.md"), Markdown(snapshot, options), new UTF8Encoding(false), token).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(staging, "steps.csv"), Csv(snapshot.Analysis, options, token), new UTF8Encoding(true), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (!settings.AllowReportExport || options != ReportOptions.From(settings)) return null;
+            if (!settings.AllowReportExport || options != ReportOptions.From(settings) || stillCurrent?.Invoke() == false) return null;
             Directory.Move(staging, finished);
             return finished;
         }

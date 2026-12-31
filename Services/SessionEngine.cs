@@ -59,6 +59,7 @@ internal sealed class SessionEngine
     private int _matchingGeneration;
     private string? _matchNotice;
     private int _analysisGeneration;
+    private long _analysisRevision;
     private string? _analysisNotice;
     private SessionAnalysis _latest = SessionAnalysis.Empty(Guid.Empty);
     private SessionHistory? _history;
@@ -182,6 +183,8 @@ internal sealed class SessionEngine
             _nextAnalysis = default;
             _forceRead |= _read is not null;
             _needsMatch = false;
+            _projection = SessionProjection.Empty(_manager.Current.Data.Metadata.Id);
+            _latest = _projection.Analysis;
             Interlocked.Exchange(ref _dirty, 1);
             Publish();
         });
@@ -212,6 +215,24 @@ internal sealed class SessionEngine
         if (_window.IsVisible) { _tick.Start(); SelectCurrent(); Refresh(); } else if (_embeddedCount == 0) _tick.Stop();
     }
     private void MarkDirty(object? sender, EventArgs e) => Interlocked.Exchange(ref _dirty, 1);
+    private void UsageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Bind the measurement on the host's mutation thread before a new selection can arrive.
+        if (_root is { } root && ReferenceEquals(sender, root.ContextUsage)) _prefix.Usage.Read(root);
+        MarkDirty(sender, e);
+    }
+
+    private void BranchChanged(object? sender, EventArgs e)
+    {
+        MarkDirty(sender, e);
+        OnUi(() =>
+        {
+            if (_root?.Data != sender || sender is not ChatData data || _projection.Analysis.Revision == data.BranchRevision) return;
+            _nextAnalysis = default;
+            _matchNotice = _analysisNotice = null;
+            Publish();
+        });
+    }
     private void RootChanged(object? sender, PropertyChangedEventArgs e)
     {
         // The host publishes and clears even short generations in its own domain; copy the prefix while it is visible.
@@ -225,9 +246,9 @@ internal sealed class SessionEngine
         if (ReferenceEquals(next, _root)) return;
         Unsubscribe();
         _root = next;
-        next.ContextUsage.PropertyChanged += MarkDirty;
+        next.ContextUsage.PropertyChanged += UsageChanged;
         next.PropertyChanged += RootChanged;
-        next.Data.BranchChanged += MarkDirty;
+        next.Data.BranchChanged += BranchChanged;
         next.Data.DurableChanged += MarkDirty;
         _prefix.Observe(next);
         _generation++;
@@ -244,9 +265,9 @@ internal sealed class SessionEngine
     {
         StopWatchingAgents();
         if (_root is null) return;
-        _root.ContextUsage.PropertyChanged -= MarkDirty;
+        _root.ContextUsage.PropertyChanged -= UsageChanged;
         _root.PropertyChanged -= RootChanged;
-        _root.Data.BranchChanged -= MarkDirty;
+        _root.Data.BranchChanged -= BranchChanged;
         _root.Data.DurableChanged -= MarkDirty;
     }
 
@@ -313,7 +334,7 @@ internal sealed class SessionEngine
 
     private ContextUsageSnapshot? NestedUsage(ChatData data)
     {
-        try { return _root is { } root && !ReferenceEquals(root.Data, data) ? root.GetNested(data).ContextUsage.Snapshot : null; }
+        try { return _root is { } root && !ReferenceEquals(root.Data, data) ? _prefix.Usage.Read(root.GetNested(data)) : null; }
         catch (Exception e) when (e is KeyNotFoundException or ObjectDisposedException or InvalidOperationException) { return null; }
     }
 
@@ -322,7 +343,7 @@ internal sealed class SessionEngine
 
     private WindowInsight LiveWindow()
     {
-        var s = _root?.ContextUsage.Snapshot ?? ContextUsageSnapshot.NotMeasured;
+        var s = _root is { } root ? _prefix.Usage.Read(root) : ContextUsageSnapshot.NotMeasured;
         var assistant = _window.ViewModel.SelectedCustomAssistant;
         var model = s.ModelId ?? assistant?.Configuration.ModelId;
         long? limit = s.ContextLimit;
@@ -364,7 +385,7 @@ internal sealed class SessionEngine
             _analysis = null;
             if (done.IsCompletedSuccessfully && _analysisGeneration == _generation && done.Result.Analysis is { } analysis && analysis.ChatId == id)
             {
-                if (analysis.Revision == root.Data.BranchRevision)
+                if (analysis.Revision == _analysisRevision && analysis.Revision == root.Data.BranchRevision)
                 {
                     _activity?.Update(done.Result.Activity);
                     var children = analysis.ChildIds;
@@ -391,6 +412,7 @@ internal sealed class SessionEngine
         {
             // Streaming updates arrive many times per second; a short pause between passes keeps them cheap.
             _nextAnalysis = now.AddMilliseconds(root.IsBusy ? 900 : 200);
+            var revision = _analysisRevision = root.Data.BranchRevision;
             var settings = _window.ViewModel.Settings;
             var window = LiveWindow();
             var captured = _prefix.Capture(root, _window.ViewModel.SelectedCustomAssistant, settings.Plugin.ToolEnablementRulesets, (int)Math.Min(int.MaxValue, window.Capacity ?? 0));
@@ -406,7 +428,8 @@ internal sealed class SessionEngine
             {
                 var prefix = await _prefix.ResolveAsync(root, captured, saveCounts, token).ConfigureAwait(false);
                 var result = _analyzer.Analyze(data, prefix with { EstimateImages = estimateImages, McpServerNames = mcpNames }, token);
-                if (saveCounts && Settings.SavePrefixCounts) _prefix.Remember(data, result.Prefix, prefix.AssistantId);
+                if (saveCounts && Settings.SavePrefixCounts && revision == result.Revision && revision == data.BranchRevision)
+                    _prefix.Remember(data, result.Prefix, prefix.AssistantId);
                 return new AnalysisBatch(result, ActivityIndex.Prepare(result, temporary, scope));
             }, token);
         }
@@ -443,7 +466,8 @@ internal sealed class SessionEngine
             if (finished.IsFaulted) _ = finished.Exception;
             if (_matchingGeneration == _generation && !_needsMatch)
             {
-                if (finished.IsCompletedSuccessfully && finished.Result.Preview == Settings.AllowContentPreview)
+                if (finished.IsCompletedSuccessfully && finished.Result.Preview == Settings.AllowContentPreview &&
+                    IsSelected(finished.Result.Analysis))
                 {
                     _projection = finished.Result;
                     if (CollectAttribution && _projection.Attribution is { } batch) _activity?.Requests.Remember(batch);
@@ -458,7 +482,7 @@ internal sealed class SessionEngine
             }
         }
         // At most one worker. A burst of ledger and streaming updates collapses into the latest pair.
-        if (_needsMatch && _matching is null)
+        if (_needsMatch && _matching is null && IsSelected(_latest))
         {
             _needsMatch = false;
             _matchingGeneration = _generation;
@@ -478,26 +502,45 @@ internal sealed class SessionEngine
     {
         var root = _root;
         var window = root is null ? SessionSnapshot.NoWindow : LiveWindow();
-        var analysis = _projection.Analysis;
-        var history = _projection.History;
+        var view = _projection;
+        var pending = !IsSelected(view.Analysis);
+        // Appending a turn may retain the previous view while loading. Switching to a sibling
+        // must clear its predecessor's titles, reply summaries and detail loaders immediately.
+        if (pending && root is not null && view.Analysis.Revision >= 0)
+        {
+            var path = root.Data.SelectedNodes;
+            var end = view.Analysis.Coverage.Nodes;
+            if (end >= path.Count || path[end].Id != view.Analysis.TailId) view = SessionProjection.Empty(root.Data.Metadata.Id);
+        }
+        var analysis = view.Analysis;
+        var history = view.History;
         var reading = WindowReading.Resolve(analysis, window, Settings.UseHistoryMeasurement);
         var insights = Settings.ShowHints && (analysis.Steps.Length > 0 || analysis.Current.Total > 0)
             ? InsightRules.Evaluate(analysis, window, Settings.WarningPercent, reading) : [];
         var title = Settings.AllowContentPreview ? root?.Data.Metadata.ActualTopic ?? string.Empty : string.Empty;
-        Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, _projection.Cost,
-            (_analysis is not null || _matching is not null) && analysis.Revision < 0 || _read is not null && history is null,
-            root?.IsBusy == true, CanCompact, _analysisNotice ?? _matchNotice ?? _notice, ++_version, reading, _projection.Replies);
+        Snapshot = new(root?.Data.Metadata.Id, title, window, analysis, history, insights, view.Cost,
+            pending || _read is not null && history is null,
+            root?.IsBusy == true, CanCompact, _analysisNotice ?? _matchNotice ?? _notice, ++_version, reading, view.Replies);
         Changed?.Invoke();
     }
+
+    private bool IsSelected(SessionAnalysis analysis) => _root is { Data.IsDisposed: false } root &&
+        analysis.ChatId == root.Data.Metadata.Id && analysis.Revision == root.Data.BranchRevision;
+
+    public bool CanShare(SessionSnapshot snapshot) => !_stopped && !_stop.IsCancellationRequested && !snapshot.Loading &&
+        ReferenceEquals(snapshot, Snapshot) && IsSelected(snapshot.Analysis) &&
+        _manager.CaptureNavigationSnapshot() is { WasSwitching: false } navigation && navigation.Context == _root;
 
     public Task<string?> ExportAsync()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_stopped || !Settings.AllowReportExport) return Task.FromResult<string?>(null);
-        if (_export is { IsCompleted: false }) return _export;
         var snapshot = Snapshot;
+        if (!Settings.AllowReportExport || _export is { IsCompleted: false } || !CanShare(snapshot)) return Task.FromResult<string?>(null);
         var token = _stop.Token;
-        return _export = Task.Run(() => SessionReport.WriteAsync(DataDirectory, snapshot, Settings, token), token);
+        var root = _root!;
+        return _export = Task.Run(() => SessionReport.WriteAsync(DataDirectory, snapshot, Settings, token,
+            () => ReferenceEquals(root, Volatile.Read(ref _root)) && !root.Data.IsDisposed &&
+                  snapshot.Analysis.Revision == root.Data.BranchRevision), token);
     }
 
     public void Refresh() => OnUi(() =>
@@ -512,14 +555,14 @@ internal sealed class SessionEngine
     {
         var snapshot = Snapshot;
         if (_stopped || _context is null || _usage is null || _context.Stopping.IsCancellationRequested || !Settings.AllowReportExport ||
-            _root is not { } root || snapshot.ChatId != root.Data.Metadata.Id || root.Data.IsDisposed || root.Data.Metadata.IsArchived ||
-            _manager.CaptureNavigationSnapshot() is not { WasSwitching: false } navigation || navigation.Context != root ||
-            !_window.ViewModel.CanEdit || snapshot.Loading || snapshot.Reading.Used <= 0)
+            _root is not { } root || root.Data.Metadata.IsArchived || !CanShare(snapshot) ||
+            !_window.ViewModel.CanEdit || snapshot.Reading.Used <= 0)
             return Tr.Of("请等待当前会话的用量就绪。", "Wait for the current chat’s usage to load.");
         var draft = root.Input.ActiveDraft;
         if (draft.Attachments.Count >= _window.ViewModel.PersistentState.MaxChatAttachmentCount)
             return Tr.Of("草稿附件已满。", "Attachment limit reached.");
-        return _window.ViewModel.TryAddAttachment(_usage.Snapshot(_context, snapshot))
+        var attachment = _usage.Snapshot(_context, snapshot);
+        return CanShare(snapshot) && ReferenceEquals(draft, root.Input.ActiveDraft) && _window.ViewModel.TryAddAttachment(attachment)
             ? Tr.Of("已附加到草稿，仅包含用量数字。", "Added to draft. Counts only.")
             : Tr.Of("请先移除草稿中已有的用量快照。", "Remove the previous snapshot first.");
     }

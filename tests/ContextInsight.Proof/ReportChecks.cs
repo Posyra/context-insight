@@ -50,6 +50,9 @@ internal static class ReportChecks
         settings.AllowReportExport = false;
         check(await SessionReport.WriteAsync(profile, snapshot, settings, default) is null, "export permission is enforced at the write boundary");
         settings.AllowReportExport = true;
+        check(await SessionReport.WriteAsync(profile, snapshot, settings, default, () => false) is null &&
+            Directory.GetDirectories(Path.Combine(profile, "exports")).Length == 2,
+            "switching branches before publication discards the staged report and both output files");
         try { await SessionReport.WriteAsync(profile, snapshot, settings, new CancellationToken(true)); check(false, "canceled export"); }
         catch (OperationCanceledException)
         {

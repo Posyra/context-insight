@@ -178,6 +178,7 @@ internal sealed record SessionAnalysis(Guid ChatId, string Title, DateTimeOffset
     Mix Current, TimingMix Timing, PrefixInfo Prefix, AnalysisCoverage Coverage, ActivityReferences References)
 {
     public int SkillLoads => References.SkillLoads;
+    public Guid TailId { get; init; }
     public Mix Billed { get; init; }
     public ImmutableArray<Guid> ChildIds => [.. Agents.Select(a => a.ChatId).Where(id => id != ChatId && id != Guid.Empty).Distinct().Order()];
     public static SessionAnalysis Empty(Guid id) => new(id, string.Empty, DateTimeOffset.UtcNow, -1, [], [], [], [], [], [], [], [], [],

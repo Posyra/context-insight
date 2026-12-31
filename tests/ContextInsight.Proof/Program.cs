@@ -433,6 +433,7 @@ try
             for (var i = 0; i < 10; i++) { await host.DrainUIAsync(); await Task.Delay(60); }
             var manager = (Everywhere.Chat.IChatContextManager)host.Services.GetService(typeof(Everywhere.Chat.IChatContextManager))!;
             await AssistantChecks.RunAsync(host, chat, Check);
+            await BranchChecks.RunAsync(host, chat, Check);
             await SubagentChecks.CheckSidebarAsync(host, chat, output, Check);
             var root = manager.CreateChat(isTemporary: true);
             await DrawerChecks.StartersAsync(host, chat, output, Check);
