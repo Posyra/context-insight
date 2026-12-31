@@ -398,11 +398,11 @@ try
             // The packaged mod is loaded by the real mod engine and must mount itself on the host's chat window.
             Anim.Enabled = false;
             Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
-            if (args.Contains("--english"))
-            {
-                LocaleManager.CurrentLocale = LocaleName.En;
-                Tr.Chinese = false;
-            }
+            // The packaged mod uses the host locale in a separate load context. Match
+            // both languages explicitly, even on a machine with a different system locale.
+            var useEnglish = args.Contains("--english");
+            LocaleManager.CurrentLocale = useEnglish ? LocaleName.En : LocaleName.ZhHans;
+            Tr.Chinese = !useEnglish;
             ChatThemes.Install(Application.Current!);
             await PrefixChecks.RunAsync(host, Check);
             var originalHome = MountChecks.Home(host).Content;
