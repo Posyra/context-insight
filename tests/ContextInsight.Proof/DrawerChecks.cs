@@ -272,6 +272,15 @@ internal static class DrawerChecks
             headerStart > historyEnd && scroller.Bounds.Width > 0 && scroller.Offset.X == 0,
             $"with no inspector tab, the new-tab page still clears history ({headerStart:0} > {historyEnd:0})");
         Render($"chat-launcher-compact-{language}");
+        using (OpenCompanionTab(chat))
+        {
+            await Settle(8);
+            check(TabButton() is null && content.Child is Border { Name: "FixtureSidebar" } &&
+                scroller.TranslatePoint(default, chat)!.Value.X > historyEnd,
+                "a standalone companion tab remains readable while the inspector is closed");
+        }
+        await Settle(8);
+        launcher = Launcher();
         Click(launcher);
         await Settle(10);
         CheckCompactTitle();

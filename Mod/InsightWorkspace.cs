@@ -71,7 +71,7 @@ internal sealed class InsightWorkspace : IDisposable
             _sidebar.ActiveTabChanged += TabChanged;
             _sidebar.TabClosed += Closed;
             _engine.Window.AddHandler(InputElement.KeyDownEvent, Shortcut, RoutingStrategies.Bubble);
-            _inset = SidebarHeaderInset.Attach(chat, TabId);
+            _inset = SidebarHeaderInset.Attach(chat);
             _engine.InspectStepRequested += Inspect;
             _engine.NavigateRequested += Navigate;
             _tab = _sidebar.OpenTab(Descriptor(), shouldActivate: false);

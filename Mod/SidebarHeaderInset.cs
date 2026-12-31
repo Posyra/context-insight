@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using System.Reactive.Disposables;
 using Avalonia;
 using Avalonia.Controls;
@@ -11,7 +10,7 @@ namespace Posyra.ContextInsight;
 /// <summary>Keep the compact sidebar's scroll viewport clear of the floating history button.</summary>
 internal static class SidebarHeaderInset
 {
-    public static IDisposable Attach(IChatApi chat, string tabId)
+    public static IDisposable Attach(IChatApi chat)
     {
         if (chat.Window.ActiveWindow is not { } window ||
             window.FindControl<Border>("RightSidebarTitleBarBorder") is not { } title ||
@@ -23,9 +22,9 @@ internal static class SidebarHeaderInset
         double applied = 0;
         void Update()
         {
+            // Built-in tabs can be the only entries left after the start page closes.
             double required = 0;
             if (sidebar.IsOpened && window.Morphology == ChatWindowMorphology.Compact && title.Bounds.Width > 0 &&
-                (sidebar.ActiveTabId == "everywhere.tab.new" || sidebar.Tabs.Any(tab => tab.Id == tabId)) &&
                 chat.UI.TryGetSlotControl(ChatSlotIds.BuiltInLeftSidebarToggle) is { IsEffectivelyVisible: true } history &&
                 history.TranslatePoint(new Point(history.Bounds.Width, 0), window) is { } end)
             {
@@ -50,14 +49,11 @@ internal static class SidebarHeaderInset
         void OnSize(object? sender, SizeChangedEventArgs args) => Update();
         void OnOpen(object? sender, bool opened) => Update();
         void OnTab(object? sender, string? id) => Update();
-        // Background registration and disposal can change the strip without changing the selection.
-        void OnTabs(object? sender, NotifyCollectionChangedEventArgs args) => Update();
         void OnMode(object? sender, ChatWindowMorphology mode) => Update();
         window.SizeChanged += OnSize;
         title.SizeChanged += OnSize;
         sidebar.IsOpenedChanged += OnOpen;
         sidebar.ActiveTabChanged += OnTab;
-        strip.Children.CollectionChanged += OnTabs;
         chat.Window.MorphologyChanged += OnMode;
         Update();
         return Disposable.Create(() =>
@@ -66,7 +62,6 @@ internal static class SidebarHeaderInset
             title.SizeChanged -= OnSize;
             sidebar.IsOpenedChanged -= OnOpen;
             sidebar.ActiveTabChanged -= OnTab;
-            strip.Children.CollectionChanged -= OnTabs;
             chat.Window.MorphologyChanged -= OnMode;
             lease?.Dispose();
         });
