@@ -25,6 +25,7 @@ internal sealed class SubagentBranch
         public string Title => Data.Metadata.Topic ?? Tr.Of("子代理", "Subagent");
         public int ParentStep { get; set; } = -1;
         public int ParentTurn { get; set; } = -1;
+        public int ParentPosition { get; set; } = -1;
         public int ReportTokens { get; set; }
         public ChatTurn? LastTurn { get; set; }
         public string? Prompt { get; set; }
@@ -54,7 +55,7 @@ internal sealed class SubagentBranch
     }
 
     public Invocation? Track(string? action, string? id, string? prompt, ChatPluginDisplayBlock[] blocks,
-        ToolResultRecord? result, int step, int turn, bool? ok)
+        ToolResultRecord? result, int step, int turn, int position, bool? ok)
     {
         if (_children.Count == 0) return null;
         if (action?.Equals("stop", StringComparison.OrdinalIgnoreCase) == true)
@@ -68,6 +69,7 @@ internal sealed class SubagentBranch
             !_children.TryGetValue(agentId, out var child) || child.Data.FindTurn(turnId) is not { } childTurn) return null;
         child.ParentStep = step;
         child.ParentTurn = turn;
+        child.ParentPosition = position;
         child.LastTurn = childTurn;
         child.Prompt = prompt;
         child.Succeeded = ok;

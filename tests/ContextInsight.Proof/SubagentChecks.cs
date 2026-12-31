@@ -148,6 +148,16 @@ internal static class SubagentChecks
         check(Read().Agents is [{ Partial: true, ParentStep: -1, Steps: 0, Report: "" }] &&
             nested.SelectedNodes.Skip(1).All(n => !n.IsMessageLoaded),
             "a cold SQLite graph lists only the visible child title without forcing any conversation body to load");
+        using var earlier = await store.GetChatContextAsync(ChatMetadataMapper.Materialize(batch.Metadata.Snapshot));
+        var agent = SubagentBranch.Find(earlier, child.Metadata.Id)!;
+        await Load(earlier, earlier.SelectedTurns[0]);
+        foreach (var turn in agent.SelectedTurns) await Load(agent, turn);
+        check(analyzer.Analyze(earlier, PrefixContent.None).Agents is
+            [{ Partial: true, Report: "", Brief: "", Turns: 1, Input: 100, LastWindow: null, Running: false, Failed: false, Canceled: false }],
+            "a later unloaded parent reply prevents the earlier linked report from appearing as the last known outcome");
+        await Load(earlier, earlier.SelectedTurns[^1]);
+        check(analyzer.Analyze(earlier, PrefixContent.None).Agents is [{ Partial: false, Turns: 2, Input: 260, Report: "second report" }],
+            "loading the later parent reference reveals the cached continuation without guessing from the child selection");
         await Load(cold, cold.SelectedTurns[^1]);
         check(Read().Agents is [{ Partial: true, Turns: 2, Report: "" } a] && a.BranchNodes?.SetEquals([initial.Id, next.Id]) == true,
             "the latest parent reference selects both child turns from topology while the earlier parent body is unloaded");

@@ -100,6 +100,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
             if (depth == 0) _linked = new SubagentBranch(data, path);
             _prefix = prefix;
             AddPrefix(prefix);
+            var lastMissingAssistant = -1;
             for (var i = 1; i < path.Count; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -110,9 +111,14 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     ApplyRoundLimit(prefix.MaxContextRounds);
                     _turns.Add(new(_turn, node.Id, node.CreatedAt, _request, 0, string.Empty, false));
                 }
-                if (!node.IsMessageLoaded) { if (node.MessageKind != ChatMessageKind.Root) _unloaded++; continue; }
+                if (!node.IsMessageLoaded) { Missing(); continue; }
                 ChatMessage message;
-                try { message = node.Message; } catch (InvalidOperationException) { _unloaded++; continue; }
+                try { message = node.Message; } catch (InvalidOperationException) { Missing(); continue; }
+                void Missing()
+                {
+                    if (node.MessageKind != ChatMessageKind.Root) _unloaded++;
+                    if (node.MessageKind == ChatMessageKind.Assistant) lastMissingAssistant = i;
+                }
                 switch (message)
                 {
                     case UserChatMessage user: ReadUser(node, user, i); break;
@@ -170,6 +176,10 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     var selected = child.Path();
                     var info = Subagent(child.Data, selected, child.Title, child.Prompt ?? string.Empty,
                         child.ParentStep, child.ParentTurn, child.Succeeded, depth + 1);
+                    // A history jump can load only the earlier parent turns. A later unloaded
+                    // assistant may have continued this agent, even if its own history is cached.
+                    if (lastMissingAssistant > child.ParentPosition)
+                        info = info with { Partial = true, Brief = "", Report = "", LastWindow = null, Running = false, Failed = false, Canceled = false };
                     _agents.Add(info with
                     {
                         ReportTokens = child.ReportTokens, ParentChatId = _chatId, Partial = info.Partial || child.LastTurn is null,
@@ -576,7 +586,7 @@ internal sealed class ConversationAnalyzer(TokenCounter counter, Func<ChatData, 
                     ? ReferenceCollector.SkillPath(Arg(args, "path"), blocks, calls.Length == 1) : null;
                 var skill = skillPath is not null;
                 var invocation = plugin == "builtin.essential" && name == "manage_subagent" && calls.Length == 1
-                    ? _linked?.Track(Arg(args, "action"), Arg(args, "agentId"), Arg(args, "prompt"), blocks, result, step.Index, step.Turn, ok)
+                    ? _linked?.Track(Arg(args, "action"), Arg(args, "agentId"), Arg(args, "prompt"), blocks, result, step.Index, step.Turn, pos, ok)
                     : null;
                 var isReport = invocation?.Report == true || !mcp && name == "run_subagent" && ok == true;
                 if (result is not null)
