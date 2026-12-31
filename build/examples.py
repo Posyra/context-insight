@@ -15,6 +15,8 @@ def scenes():
         yield f'chat-compact-{language}', f'examples/chat-compact{tag}'
         for pane in ('history', 'insights'):
             yield f'shared-{pane}-{language}', f'examples/shared-{pane}{tag}'
+        for scene in ('agents', 'agent-detail', 'agent-launchers'):
+            yield f'chat-{scene}-{language}', f'examples/{scene}{tag}'
         for name in ('requests', 'activity'):
             yield f'{name}-{language}', f'images/{name}{tag}'
     yield 'dashboard-groups', 'images/groups.zh-Hans'
