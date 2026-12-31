@@ -218,7 +218,7 @@ internal sealed class SessionEngine
     private void UsageChanged(object? sender, PropertyChangedEventArgs e)
     {
         // Bind the measurement on the host's mutation thread before a new selection can arrive.
-        if (_root is { } root && ReferenceEquals(sender, root.ContextUsage)) _prefix.Usage.Read(root);
+        if (_root is { } root && ReferenceEquals(sender, root.ContextUsage)) _prefix.Usage.Observe(root);
         MarkDirty(sender, e);
     }
 
@@ -227,9 +227,10 @@ internal sealed class SessionEngine
         MarkDirty(sender, e);
         OnUi(() =>
         {
-            if (_root?.Data != sender || sender is not ChatData data || _projection.Analysis.Revision == data.BranchRevision) return;
+            if (sender is not ChatData data || _root?.Data != data || _projection.Analysis.Revision == data.BranchRevision) return;
             _nextAnalysis = default;
             _matchNotice = _analysisNotice = null;
+            if (Snapshot.Loading && Snapshot.Analysis.Revision < 0) return;
             Publish();
         });
     }

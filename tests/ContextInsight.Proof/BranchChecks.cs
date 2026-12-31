@@ -61,6 +61,8 @@ internal static class BranchChecks
             check(current.Analysis.Steps.Single().NodeId == sibling.Id && !current.Reading.IsReported &&
                 current.Reading.Used > 0 && current.Reading.Used != 9123 && root.ContextUsage.Snapshot.TotalTokenCount == 9123,
                 "the sibling uses its local estimate even though the native host retained the previous provider reading");
+            check(new BranchUsage().Read(root) is { HasUsage: false, ContextLimit: 100_000 },
+                "hot activation on an unmeasured sibling preserves model capacity without claiming the other branch's usage");
 
             // Finish the first branch's worker after the second branch has already published.
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -75,9 +77,23 @@ internal static class BranchChecks
             await Ready(original);
             check(engine.Snapshot.Reading is { Used: 9123, IsReported: true } && engine.CanShare(engine.Snapshot),
                 "returning to the measured branch restores its reading and enables sharing");
+            await root.DispatchAsync(() =>
+            {
+                var saved = ((AssistantChatMessage)original.Message).UsageDetails;
+                saved.InputTokenCount = 9000;
+                saved.OutputTokenCount = 123;
+                saved.TotalTokenCount = 9123;
+            });
+            check(new BranchUsage().Read(root).TotalTokenCount == 9123,
+                "a matching assistant reply can confirm a fork's measurement after hot activation");
             await root.DispatchAsync(() => data.StartTurn(new UserChatMessage("Continue", [])));
             check(prefix.Usage.Read(root).TotalTokenCount == 9123, "appending a turn keeps the last reading on its measured path");
             draft.Text = "";
+            var linear = window.ViewModel.ChatContextManager.CreateChat(isTemporary: true);
+            await linear.DispatchAsync(() => linear.Data.StartTurn(new UserChatMessage("Linear history", [])));
+            await linear.ReportContextUsageAsync(usage, "test", 100_000);
+            check(new BranchUsage().Read(linear).TotalTokenCount == 9123,
+                "hot activation preserves the host's last measurement on a linear history");
         }
         finally
         {
